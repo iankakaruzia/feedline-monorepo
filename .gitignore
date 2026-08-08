@@ -47,6 +47,7 @@ lerna-debug.log*
 
 # Agent worktrees
 .worktrees/
+.superpowers/brainstorm
 
 # Testing
 coverage
@@ -57,3 +58,5 @@ coverage
 .cache
 tmp
 temp
+
+.pnpm-store
