@@ -1,0 +1,3 @@
+{
+  "extends": "@feedline-monorepo/config/tsconfig.base.json"
+}

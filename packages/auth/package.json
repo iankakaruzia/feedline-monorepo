@@ -1,0 +1,24 @@
+{
+  "name": "@feedline-monorepo/auth",
+  "type": "module",
+  "exports": {
+    ".": {
+      "default": "./src/index.ts"
+    },
+    "./*": {
+      "default": "./src/*.ts"
+    }
+  },
+  "scripts": {},
+  "dependencies": {
+    "@feedline-monorepo/db": "workspace:*",
+    "@feedline-monorepo/env": "workspace:*",
+    "better-auth": "catalog:",
+    "dotenv": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@feedline-monorepo/config": "workspace:*",
+    "typescript": "catalog:"
+  }
+}

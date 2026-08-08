@@ -1,0 +1,51 @@
+{
+  "name": "feedline-monorepo",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm -r dev",
+    "build": "pnpm -r build",
+    "check-types": "pnpm -r check-types",
+    "dev:web": "pnpm --filter web dev",
+    "dev:server": "pnpm --filter server dev",
+    "db:push": "pnpm --filter @feedline-monorepo/db db:push",
+    "db:studio": "pnpm --filter @feedline-monorepo/db db:studio",
+    "db:generate": "pnpm --filter @feedline-monorepo/db db:generate",
+    "db:migrate": "pnpm --filter @feedline-monorepo/db db:migrate",
+    "db:start": "docker compose up -d postgres",
+    "db:watch": "docker compose up postgres",
+    "db:stop": "docker compose stop postgres",
+    "db:down": "docker compose down postgres",
+    "deploy:setup": "vercel link",
+    "dev:vercel": "vercel dev -L",
+    "env:preview": "tsx scripts/sync-vercel-env.ts preview",
+    "env:production": "tsx scripts/sync-vercel-env.ts production",
+    "deploy": "vercel deploy",
+    "deploy:prod": "vercel deploy --prod",
+    "deploy:check": "vercel deploy --dry",
+    "docker:build": "docker compose build",
+    "docker:up": "docker compose up -d --build",
+    "docker:down": "docker compose down",
+    "docker:logs": "docker compose logs -f",
+    "check": "biome check --write ."
+  },
+  "dependencies": {
+    "@feedline-monorepo/env": "workspace:*",
+    "dotenv": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.5.6",
+    "@feedline-monorepo/config": "workspace:*",
+    "@types/node": "catalog:",
+    "lefthook": "^2.1.10",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
+    "vercel": "^58.1.0"
+  },
+  "packageManager": "pnpm@11.17.0"
+}
