@@ -1,6 +1,15 @@
-# feedline-monorepo
+# Frontpage
 
-This project was created with [Better-T-Stack](https://github.com/AmanVarshney01/create-better-t-stack), a modern TypeScript stack that combines React, TanStack Router, Hono, TRPC, and more.
+Frontpage is a customizable RSS and Atom reader for developers, designers, and tech professionals. The application uses a React/Vite client, a Hono/Node API, PostgreSQL, and Better Auth in a pnpm monorepo.
+
+Linear is the source of truth for product requirements and architecture:
+
+- [Project Reference Index](https://linear.app/ikro-personal/document/project-reference-index-4fff4f9a0728)
+- [Application architecture and runtime](https://linear.app/ikro-personal/issue/PER-18/decide-application-architecture-and-runtime)
+- [Persistence, authentication, and guest sessions](https://linear.app/ikro-personal/issue/PER-19/decide-database-authentication-and-guest-session-architecture)
+- [Refresh, caching, observability, and hosting](https://linear.app/ikro-personal/issue/PER-16/decide-refresh-jobs-caching-observability-and-hosting-architecture)
+
+The initial portfolio hosting profile uses Vercel Hobby and Render Free. Render Free's cold start is a documented limitation, not evidence that the production performance target is met.
 
 ## Features
 
