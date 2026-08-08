@@ -38,7 +38,15 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "recommended": true,
+      "preset": "recommended",
+      "a11y": {
+        "noLabelWithoutControl": {
+          "level": "error",
+          "options": {
+            "labelComponents": ["Label"]
+          }
+        }
+      },
       "correctness": {
         "useExhaustiveDependencies": "info"
       },
