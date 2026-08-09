@@ -46,13 +46,22 @@ function RootComponent() {
       <HeadContent />
       <ThemeProvider
         attribute="class"
-        defaultTheme="dark"
+        defaultTheme="system"
+        enableSystem
         disableTransitionOnChange
         storageKey="vite-ui-theme"
       >
+        <a
+          href="#main-content"
+          className="sr-only bg-background text-foreground ring-ring focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:px-3 focus:py-2 focus:ring-2"
+        >
+          Skip to main content
+        </a>
         <div className="grid h-svh grid-rows-[auto_1fr]">
           <Header />
-          <Outlet />
+          <main id="main-content" className="min-h-0 overflow-auto">
+            <Outlet />
+          </main>
         </div>
         <Toaster richColors />
       </ThemeProvider>

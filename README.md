@@ -33,15 +33,15 @@ From a clean clone:
 ```bash
 pnpm install
 pnpm db:start
-cp tests/fixtures/ci-server.env apps/server/.env
-cp tests/fixtures/ci-web.env apps/web/.env
+cp apps/server/.env.example apps/server/.env
+cp apps/web/.env.example apps/web/.env
 pnpm db:push
 pnpm dev
 ```
 
 Open [http://localhost:3001](http://localhost:3001) for the web app and [http://localhost:3000](http://localhost:3000) for the API.
 
-Replace the copied fixture values before any shared or production use. Fixture secrets are for local and CI isolation only.
+Replace placeholder secrets before any shared or production use. For CI-like local isolation you may instead copy `tests/fixtures/ci-server.env` and `tests/fixtures/ci-web.env`; those fixture values are not for shared or production use.
 
 ## Database Setup
 
@@ -83,11 +83,57 @@ GitHub Actions installs Chromium with system dependencies and runs the same gate
 | `pnpm test:e2e` | Playwright landing-page smoke |
 | `pnpm dist:guard` | Fail if `apps/web/dist` contains challenge reference material |
 
+## Design tokens
+
+Linear Brand Kit and Design Tokens CSS are the source of truth for Frontpage visual values. Local `starter/tokens.css` is a derived sync copy ([`REFERENCE.md`](REFERENCE.md)).
+
+When Brand Kit values change:
+
+1. Update the Linear Brand Kit / Design Tokens CSS documents
+2. Refresh `starter/tokens.css`
+3. Remirror the values into the shadcn mapping in `packages/ui/src/styles/globals.css`
+
+The running app consumes Brand Kit through that shadcn mapping (not by importing `starter/tailwind.css`). Theme defaults to the operating system preference (`system`); users can override light/dark/system in the UI.
+
+## Environments
+
+| Profile | Handling |
+| --- | --- |
+| Development | Local apps + Docker PostgreSQL; copy `apps/*/.env.example` into `.env` |
+| Test | CI and Playwright inject `tests/fixtures/*`; disposable database; `NODE_ENV=test` |
+| Preview | Isolated Neon branch + preview secrets; sync web with `pnpm env:preview`; set API secrets on Render |
+| Production | Dedicated Neon + production credentials; sync web with `pnpm env:production`; set API secrets on Render |
+
+Required variables (validated by `@feedline-monorepo/env`):
+
+| App | Variable | Notes |
+| --- | --- | --- |
+| Server | `DATABASE_URL` | PostgreSQL connection string |
+| Server | `BETTER_AUTH_SECRET` | Min 32 characters |
+| Server | `BETTER_AUTH_URL` | Auth base URL (may fall back from Vercel origin) |
+| Server | `CORS_ORIGIN` | Browser origin allowed by the API |
+| Server | `NODE_ENV` | `development` \| `production` \| `test` |
+| Web | `VITE_SERVER_URL` | Public API URL for the browser client |
+
+`SKIP_ENV_VALIDATION` is for Docker image builds only. Do not set it for local `pnpm dev` or runtime deploys — missing configuration must fail clearly via Zod.
+
+Vercel sync (`pnpm env:preview` / `pnpm env:production`) uploads web public env from `apps/web/.env`. Server secrets for Render are configured in the Render dashboard and are not uploaded by that script.
+
+## Secret handling and rotation
+
+- Server secrets are read only through `@feedline-monorepo/env/server`. Never put secrets in `VITE_*` variables.
+- `.env` files are gitignored. Commit only `.env.example` placeholders and non-production CI fixtures.
+- Do not log secrets, session tokens, or authorization headers.
+- Rotate `BETTER_AUTH_SECRET` and database credentials on suspected leak or ownership change.
+- After rotating `BETTER_AUTH_SECRET`, expect existing sessions to become invalid.
+- Update Render, Vercel, and local `.env` copies in the same change window.
+- Future provider keys (QStash, Resend, Sentry) follow the same rules when those features land.
+
 ## UI Customization
 
 React web apps in this stack share shadcn/ui primitives through `packages/ui`.
 
-- Change design tokens and global styles in `packages/ui/src/styles/globals.css`
+- Change the runtime theme mapping in `packages/ui/src/styles/globals.css` (after updating Linear + `starter/tokens.css`)
 - Update shared primitives in `packages/ui/src/components/*`
 - Adjust shadcn aliases or style config in `packages/ui/components.json` and `apps/web/components.json`
 
