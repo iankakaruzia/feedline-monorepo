@@ -15,6 +15,7 @@
     "@feedline-monorepo/api": "workspace:*",
     "@feedline-monorepo/env": "workspace:*",
     "@feedline-monorepo/ui": "workspace:*",
+    "@fontsource-variable/inter": "^5.3.0",
     "@hookform/resolvers": "^5.5.7",
     "@tailwindcss/vite": "^4.3.3",
     "@tanstack/react-form": "^1.33.2",
