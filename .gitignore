@@ -8,9 +8,6 @@ dist
 build
 *.tsbuildinfo
 
-# Generated files
-apps/web/src/routeTree.gen.ts
-
 # Environment variables
 .env
 .env*.local
@@ -52,6 +49,10 @@ lerna-debug.log*
 # Testing
 coverage
 .nyc_output
+test-results
+playwright-report
+blob-report
+playwright/.cache
 
 # Misc
 *.tgz

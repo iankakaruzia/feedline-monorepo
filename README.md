@@ -28,33 +28,60 @@ The initial portfolio hosting profile uses Vercel Hobby and Render Free. Render 
 
 ## Getting Started
 
-First, install the dependencies:
+From a clean clone:
 
 ```bash
 pnpm install
+pnpm db:start
+cp tests/fixtures/ci-server.env apps/server/.env
+cp tests/fixtures/ci-web.env apps/web/.env
+pnpm db:push
+pnpm dev
 ```
+
+Open [http://localhost:3001](http://localhost:3001) for the web app and [http://localhost:3000](http://localhost:3000) for the API.
+
+Replace the copied fixture values before any shared or production use. Fixture secrets are for local and CI isolation only.
 
 ## Database Setup
 
-This project uses PostgreSQL with Drizzle ORM.
-
-1. Make sure you have a PostgreSQL database set up.
-2. Update your `apps/server/.env` file with your PostgreSQL connection details.
-
-3. Apply the schema to your database:
+PostgreSQL is provided by Docker Compose (`pnpm db:start`). Apply the schema with:
 
 ```bash
-pnpm run db:push
+pnpm db:push
 ```
 
-Then, run the development server:
+## Quality checks
+
+CI-equivalent commands (requires Postgres for integration and e2e):
 
 ```bash
-pnpm run dev
+pnpm lint
+pnpm check-types
+pnpm test:unit
+pnpm build
+pnpm dist:guard
+pnpm test:integration
+pnpm exec playwright install --with-deps chromium
+pnpm test:e2e
 ```
 
-Open [http://localhost:3001](http://localhost:3001) in your browser to see the web application.
-The API is running at [http://localhost:3000](http://localhost:3000).
+Or run the aggregate script (same gates; Playwright needs OS browser deps locally):
+
+```bash
+pnpm ci
+```
+
+GitHub Actions installs Chromium with system dependencies and runs the same gates on pull requests and `main`. Enable branch protection on the `CI` workflow jobs so failures block integration.
+
+| Script | Purpose |
+| --- | --- |
+| `pnpm lint` | Non-mutating Biome check (CI-safe) |
+| `pnpm check` / `pnpm lint:fix` | Biome with autofix |
+| `pnpm test:unit` | Vitest unit smoke |
+| `pnpm test:integration` | API smoke against disposable Postgres |
+| `pnpm test:e2e` | Playwright landing-page smoke |
+| `pnpm dist:guard` | Fail if `apps/web/dist` contains challenge reference material |
 
 ## UI Customization
 
@@ -115,7 +142,8 @@ For more details, see the guide on [Deploying to Vercel](https://www.better-t-st
 
 ## Git Hooks and Formatting
 
-- Run checks: `pnpm run check`
+- Autofix locally: `pnpm check` or `pnpm lint:fix`
+- CI-safe lint: `pnpm lint`
 
 ## Project Structure
 
@@ -133,25 +161,15 @@ feedline-monorepo/
 
 ## Available Scripts
 
-- `pnpm run dev`: Start all applications in development mode
-- `pnpm run build`: Build all applications
-- `pnpm run dev:web`: Start only the web application
-- `pnpm run dev:server`: Start only the server
-- `pnpm run check-types`: Check TypeScript types across all apps
-- `pnpm run db:push`: Push schema changes to database
-- `pnpm run db:generate`: Generate database client/types
-- `pnpm run db:migrate`: Run database migrations
-- `pnpm run db:studio`: Open database studio UI
-- `pnpm run check`: Run Biome formatting and linting
-- `cd apps/web && pnpm run generate-pwa-assets`: Generate PWA assets
-- `pnpm run docker:build`: Build the Docker Compose images
-- `pnpm run docker:up`: Build and start the Docker Compose stack
-- `pnpm run docker:logs`: Tail logs from the Docker Compose stack
-- `pnpm run docker:down`: Stop the Docker Compose stack
-- `pnpm run deploy:setup`: Link this repo to a Vercel project (first-time setup)
-- `pnpm run dev:vercel`: Run the Vercel Services dev environment locally
-- `pnpm run env:preview`: Sync local env files to the Vercel preview environment
-- `pnpm run env:production`: Sync local env files to the Vercel production environment
-- `pnpm run deploy`: Create a Vercel preview deployment
-- `pnpm run deploy:prod`: Deploy to Vercel production
-- `pnpm run deploy:check`: Dry-run a deploy to preview framework detection and included files without uploading
+- `pnpm dev`: Start all applications in development mode
+- `pnpm build`: Build all applications
+- `pnpm lint`: Non-mutating Biome check
+- `pnpm check` / `pnpm lint:fix`: Biome with autofix
+- `pnpm check-types`: Typecheck packages and apps
+- `pnpm test:unit` / `pnpm test:integration` / `pnpm test:e2e`: Test suites
+- `pnpm dist:guard`: Assert web dist has no challenge reference dumps
+- `pnpm ci`: Run the local CI-equivalent gate set
+- `pnpm dev:web` / `pnpm dev:server`: Start a single app
+- `pnpm db:start` / `pnpm db:push` / `pnpm db:studio`: Database helpers
+- `pnpm docker:*` / `pnpm deploy:*` / `pnpm env:*`: Deploy helpers
+- `cd apps/web && pnpm generate-pwa-assets`: Generate PWA assets

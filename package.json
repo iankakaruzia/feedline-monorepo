@@ -7,9 +7,17 @@
   ],
   "type": "module",
   "scripts": {
-    "dev": "pnpm -r dev",
-    "build": "pnpm -r build",
-    "check-types": "pnpm -r check-types",
+    "dev": "pnpm -r --if-present dev",
+    "build": "pnpm -r --if-present build",
+    "check-types": "pnpm -r --if-present check-types",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "test": "pnpm test:unit",
+    "test:unit": "vitest run --config vitest.unit.config.ts",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:e2e": "playwright test",
+    "dist:guard": "tsx scripts/assert-web-dist-clean.ts",
+    "ci": "pnpm lint && pnpm check-types && pnpm test:unit && pnpm build && pnpm dist:guard && pnpm test:integration && pnpm test:e2e",
     "dev:web": "pnpm --filter web dev",
     "dev:server": "pnpm --filter server dev",
     "db:push": "pnpm --filter @feedline-monorepo/db db:push",
@@ -41,11 +49,13 @@
   "devDependencies": {
     "@biomejs/biome": "^2.5.6",
     "@feedline-monorepo/config": "workspace:*",
+    "@playwright/test": "^1.62.1",
     "@types/node": "catalog:",
     "lefthook": "^2.1.10",
     "tsx": "catalog:",
     "typescript": "catalog:",
-    "vercel": "^58.1.0"
+    "vercel": "^58.1.0",
+    "vitest": "^4.1.10"
   },
   "packageManager": "pnpm@11.17.0"
 }
