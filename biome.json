@@ -12,6 +12,8 @@
       "!**/.next",
       "!**/dist",
       "!**/.turbo",
+      "!**/.worktrees",
+      "!**/.superpowers/brainstorm",
       "!**/.nx",
       "!**/dev-dist",
       "!**/.zed",

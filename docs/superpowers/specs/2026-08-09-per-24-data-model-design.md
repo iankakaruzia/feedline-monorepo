@@ -76,10 +76,10 @@ Counts are calculated at query time with owner-filtered `COUNT(*) FILTER (...)` 
 | --- | --- | --- |
 | Unlinked anonymous identity and all owned rows | Purge after 24 hours since server-maintained `last_active_at` | Delete user; foreign-key cascades remove sessions, categories, subscriptions, preferences, state, bookmarks, and activity. |
 | Registered private data | Retain until account-data deletion | Delete user; cascades remove all private rows. Canonical data remains unless orphan cleanup later removes it. |
-| Canonical items | Daily batch: prune only when `received_at` is older than 180 days, the feed has no subscription, and no `bookmark` exists for the item | Delete item; cascades read state, bookmarks (none by eligibility), and activity. Never prune a bookmarked item. |
+| Canonical items | Daily batch: prune only when `received_at` is older than 18 months and no `bookmark` exists for the item | Delete item; cascades read state, bookmarks (none by eligibility), and activity. Never prune a bookmarked item. |
 | Orphan canonical feeds | Daily batch after all items have been pruned and no subscription remains for 30 days | Delete feed; cascades remaining items and attempts. |
 | Fetch attempts | Retain immutable, sanitized records for 30 days; batch-delete by `finished_at` | Deletes diagnostics only, never content/current feed health. |
-| Reading activity | Retain 365 days; batch-delete by `occurred_at`; account deletion cascades immediately | Retains only analytics fields below; export occurs before requested deletion. |
+| Reading activity | Retain 90 days; batch-delete by `occurred_at`; account deletion cascades immediately | Retains only analytics fields below; export occurs before requested deletion. |
 
 `reading_activity` stores only owner/item/feed references, nullable category reference, event type, occurred/received timestamps, optional duration, and idempotency key. It stores no article body, search query text, IP address, user agent/device information, or arbitrary metadata. All retention batches are idempotent, ordered, bounded, and observable.
 
@@ -105,8 +105,8 @@ The later implementation must start upgrade tests from the Better Auth-only base
 - Prove read/bookmark upserts and activity idempotency are safe under repeated/multi-tab requests; category deletion leaves activity queryable with null category.
 - Prove feed/subscription/account deletions have exactly the cascade/restrict results above; prove pruning skips any bookmarked item and removes eligible private dependents.
 - Prove guest `last_active_at` changes only server-side, the indexed job removes an inactive guest after 24 hours, and guest A cannot access guest B.
-- Prove guest conversion category remapping, duplicate subscription choice, state/bookmark/activity unions, preference rule, rollback-on-error, and post-commit anonymous deletion in one transaction.
-- Prove 30-day immutable sanitized-attempt expiry and 365-day activity expiry; inspect a row to confirm prohibited data is absent.
+- Prove guest conversion category remapping, duplicate subscription choice, state/bookmark/activity unions, preference rule, and rollback-on-error are atomic in one transfer transaction; prove anonymous deletion runs only after that transaction commits.
+- Prove 30-day immutable sanitized-attempt expiry and 90-day activity expiry; inspect a row to confirm prohibited data is absent.
 
 ## Explicit non-goals
 
