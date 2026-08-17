@@ -3,10 +3,12 @@ import { Input } from "@feedline-monorepo/ui/components/input";
 import { Label } from "@feedline-monorepo/ui/components/label";
 import { useForm } from "@tanstack/react-form";
 import { useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
 import { toast } from "sonner";
 import z from "zod";
 
 import { authClient } from "@/lib/auth-client";
+import { getAuthErrorMessage } from "@/lib/auth-errors";
 
 import Loader from "./loader";
 
@@ -19,6 +21,7 @@ export default function SignInForm({
     from: "/",
   });
   const { isPending } = authClient.useSession();
+  const [serverError, setServerError] = useState<string | null>(null);
 
   const form = useForm({
     defaultValues: {
@@ -26,6 +29,8 @@ export default function SignInForm({
       password: "",
     },
     onSubmit: async ({ value }) => {
+      setServerError(null);
+
       await authClient.signIn.email(
         {
           email: value.email,
@@ -39,7 +44,7 @@ export default function SignInForm({
             toast.success("Sign in successful");
           },
           onError: (error) => {
-            toast.error(error.error.message || error.error.statusText);
+            setServerError(getAuthErrorMessage(error));
           },
         },
       );
@@ -68,6 +73,16 @@ export default function SignInForm({
         }}
         className="space-y-4"
       >
+        {serverError ? (
+          <div
+            role="alert"
+            aria-live="polite"
+            className="text-destructive text-sm"
+          >
+            {serverError}
+          </div>
+        ) : null}
+
         <div>
           <form.Field name="email">
             {(field) => (
@@ -77,15 +92,23 @@ export default function SignInForm({
                   id={field.name}
                   name={field.name}
                   type="email"
+                  autoComplete="email"
+                  aria-invalid={field.state.meta.errors.length > 0}
+                  aria-describedby={`${field.name}-error`}
                   value={field.state.value}
                   onBlur={field.handleBlur}
                   onChange={(e) => field.handleChange(e.target.value)}
                 />
-                {field.state.meta.errors.map((error) => (
-                  <p key={error?.message} className="text-red-500">
-                    {error?.message}
-                  </p>
-                ))}
+                <div id={`${field.name}-error`} aria-live="polite">
+                  {field.state.meta.errors.map((error) => (
+                    <p
+                      key={error?.message}
+                      className="text-destructive text-sm"
+                    >
+                      {error?.message}
+                    </p>
+                  ))}
+                </div>
               </div>
             )}
           </form.Field>
@@ -100,15 +123,23 @@ export default function SignInForm({
                   id={field.name}
                   name={field.name}
                   type="password"
+                  autoComplete="current-password"
+                  aria-invalid={field.state.meta.errors.length > 0}
+                  aria-describedby={`${field.name}-error`}
                   value={field.state.value}
                   onBlur={field.handleBlur}
                   onChange={(e) => field.handleChange(e.target.value)}
                 />
-                {field.state.meta.errors.map((error) => (
-                  <p key={error?.message} className="text-red-500">
-                    {error?.message}
-                  </p>
-                ))}
+                <div id={`${field.name}-error`} aria-live="polite">
+                  {field.state.meta.errors.map((error) => (
+                    <p
+                      key={error?.message}
+                      className="text-destructive text-sm"
+                    >
+                      {error?.message}
+                    </p>
+                  ))}
+                </div>
               </div>
             )}
           </form.Field>

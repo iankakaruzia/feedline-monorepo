@@ -3,10 +3,12 @@ import { Input } from "@feedline-monorepo/ui/components/input";
 import { Label } from "@feedline-monorepo/ui/components/label";
 import { useForm } from "@tanstack/react-form";
 import { useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
 import { toast } from "sonner";
 import z from "zod";
 
 import { authClient } from "@/lib/auth-client";
+import { getAuthErrorMessage } from "@/lib/auth-errors";
 
 import Loader from "./loader";
 
@@ -19,6 +21,7 @@ export default function SignUpForm({
     from: "/",
   });
   const { isPending } = authClient.useSession();
+  const [serverError, setServerError] = useState<string | null>(null);
 
   const form = useForm({
     defaultValues: {
@@ -27,6 +30,8 @@ export default function SignUpForm({
       name: "",
     },
     onSubmit: async ({ value }) => {
+      setServerError(null);
+
       await authClient.signUp.email(
         {
           email: value.email,
@@ -41,7 +46,7 @@ export default function SignUpForm({
             toast.success("Sign up successful");
           },
           onError: (error) => {
-            toast.error(error.error.message || error.error.statusText);
+            setServerError(getAuthErrorMessage(error));
           },
         },
       );
@@ -71,6 +76,16 @@ export default function SignUpForm({
         }}
         className="space-y-4"
       >
+        {serverError ? (
+          <div
+            role="alert"
+            aria-live="polite"
+            className="text-destructive text-sm"
+          >
+            {serverError}
+          </div>
+        ) : null}
+
         <div>
           <form.Field name="name">
             {(field) => (
@@ -79,15 +94,23 @@ export default function SignUpForm({
                 <Input
                   id={field.name}
                   name={field.name}
+                  autoComplete="name"
+                  aria-invalid={field.state.meta.errors.length > 0}
+                  aria-describedby={`${field.name}-error`}
                   value={field.state.value}
                   onBlur={field.handleBlur}
                   onChange={(e) => field.handleChange(e.target.value)}
                 />
-                {field.state.meta.errors.map((error) => (
-                  <p key={error?.message} className="text-red-500">
-                    {error?.message}
-                  </p>
-                ))}
+                <div id={`${field.name}-error`} aria-live="polite">
+                  {field.state.meta.errors.map((error) => (
+                    <p
+                      key={error?.message}
+                      className="text-destructive text-sm"
+                    >
+                      {error?.message}
+                    </p>
+                  ))}
+                </div>
               </div>
             )}
           </form.Field>
@@ -102,15 +125,23 @@ export default function SignUpForm({
                   id={field.name}
                   name={field.name}
                   type="email"
+                  autoComplete="email"
+                  aria-invalid={field.state.meta.errors.length > 0}
+                  aria-describedby={`${field.name}-error`}
                   value={field.state.value}
                   onBlur={field.handleBlur}
                   onChange={(e) => field.handleChange(e.target.value)}
                 />
-                {field.state.meta.errors.map((error) => (
-                  <p key={error?.message} className="text-red-500">
-                    {error?.message}
-                  </p>
-                ))}
+                <div id={`${field.name}-error`} aria-live="polite">
+                  {field.state.meta.errors.map((error) => (
+                    <p
+                      key={error?.message}
+                      className="text-destructive text-sm"
+                    >
+                      {error?.message}
+                    </p>
+                  ))}
+                </div>
               </div>
             )}
           </form.Field>
@@ -125,15 +156,29 @@ export default function SignUpForm({
                   id={field.name}
                   name={field.name}
                   type="password"
+                  autoComplete="new-password"
+                  aria-invalid={field.state.meta.errors.length > 0}
+                  aria-describedby={`${field.name}-error password-guidance`}
                   value={field.state.value}
                   onBlur={field.handleBlur}
                   onChange={(e) => field.handleChange(e.target.value)}
                 />
-                {field.state.meta.errors.map((error) => (
-                  <p key={error?.message} className="text-red-500">
-                    {error?.message}
-                  </p>
-                ))}
+                <p
+                  id="password-guidance"
+                  className="text-muted-foreground text-sm"
+                >
+                  Use at least 8 characters.
+                </p>
+                <div id={`${field.name}-error`} aria-live="polite">
+                  {field.state.meta.errors.map((error) => (
+                    <p
+                      key={error?.message}
+                      className="text-destructive text-sm"
+                    >
+                      {error?.message}
+                    </p>
+                  ))}
+                </div>
               </div>
             )}
           </form.Field>

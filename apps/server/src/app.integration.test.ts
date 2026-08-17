@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import { app } from "./app";
@@ -20,5 +21,101 @@ describe("server health boundary", () => {
         data: "OK",
       },
     });
+  });
+});
+
+function authRequest(path: string, init?: RequestInit) {
+  return app.request(path, {
+    ...init,
+    headers: {
+      origin: "http://localhost:3001",
+      "content-type": "application/json",
+      ...init?.headers,
+    },
+  });
+}
+
+function sessionCookie(response: Response) {
+  const cookie = response.headers.get("set-cookie");
+  expect(cookie).toBeTruthy();
+  return cookie?.split(";", 1)[0];
+}
+
+type SessionResponse = {
+  user: { email: string };
+};
+
+type ErrorResponse = {
+  message: string;
+};
+
+describe("email/password authentication", () => {
+  it("creates a persistent session, reads it, and invalidates it on sign-out", async () => {
+    const email = `auth-${randomUUID()}@example.com`;
+    const password = "correct horse battery staple";
+    const signUpResponse = await authRequest("/api/auth/sign-up/email", {
+      method: "POST",
+      body: JSON.stringify({ name: "Test User", email, password }),
+    });
+
+    expect(signUpResponse.status).toBe(200);
+    const cookie = sessionCookie(signUpResponse);
+
+    const sessionResponse = await authRequest("/api/auth/get-session", {
+      headers: { cookie: cookie ?? "" },
+    });
+    expect(sessionResponse.status).toBe(200);
+    const sessionBody = (await sessionResponse.json()) as SessionResponse;
+    expect(sessionBody.user.email).toBe(email);
+
+    const signOutResponse = await authRequest("/api/auth/sign-out", {
+      method: "POST",
+      headers: { cookie: cookie ?? "" },
+    });
+    expect(signOutResponse.status).toBe(200);
+
+    const expiredSessionResponse = await authRequest("/api/auth/get-session", {
+      headers: { cookie: cookie ?? "" },
+    });
+    expect(await expiredSessionResponse.json()).toBeNull();
+  });
+
+  it("returns a safe error for invalid credentials", async () => {
+    const response = await authRequest("/api/auth/sign-in/email", {
+      method: "POST",
+      body: JSON.stringify({
+        email: `missing-${randomUUID()}@example.com`,
+        password: "wrong password",
+      }),
+    });
+
+    expect(response.status).toBe(401);
+    const errorBody = (await response.json()) as ErrorResponse;
+    expect(errorBody.message).toBe("Invalid email or password");
+  });
+
+  it("rejects duplicate email registration without returning credentials", async () => {
+    const email = `duplicate-${randomUUID()}@example.com`;
+    const body = { name: "First User", email, password: "first password" };
+
+    const firstResponse = await authRequest("/api/auth/sign-up/email", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    expect(firstResponse.status).toBe(200);
+
+    const duplicateResponse = await authRequest("/api/auth/sign-up/email", {
+      method: "POST",
+      body: JSON.stringify({
+        ...body,
+        name: "Second User",
+        password: "second password",
+      }),
+    });
+    const duplicateBody = (await duplicateResponse.json()) as ErrorResponse;
+
+    expect(duplicateResponse.status).not.toBe(200);
+    expect(duplicateBody.message).toMatch(/already exists|use another email/i);
+    expect(JSON.stringify(duplicateBody)).not.toContain("second password");
   });
 });

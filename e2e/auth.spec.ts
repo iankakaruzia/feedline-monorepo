@@ -1,0 +1,44 @@
+import { expect, test } from "@playwright/test";
+
+test("sign-up persists the session through refresh and sign-out returns home", async ({
+  page,
+}) => {
+  const email = `browser-${Date.now()}@example.com`;
+
+  await page.goto("/login");
+  await page.getByRole("button", { name: "Need an account? Sign Up" }).click();
+  await page.getByLabel("Name").fill("Browser User");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill("correct horse battery staple");
+  await page.getByRole("button", { name: "Sign Up" }).click();
+
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByText("Welcome Browser User")).toBeVisible();
+
+  await page.getByRole("button", { name: "Browser User" }).click();
+  await page.getByRole("menuitem", { name: "Sign Out" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole("button", { name: "Sign In" })).toBeVisible();
+});
+
+test("sign-in preserves email and exposes invalid credentials", async ({
+  page,
+}) => {
+  const email = `missing-${Date.now()}@example.com`;
+
+  await page.goto("/login");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill("wrong password");
+  await page
+    .locator("#main-content")
+    .getByRole("button", { name: "Sign In" })
+    .click();
+
+  await expect(page.getByRole("alert")).toContainText(
+    "Invalid email or password",
+  );
+  await expect(page.getByLabel("Email")).toHaveValue(email);
+});
