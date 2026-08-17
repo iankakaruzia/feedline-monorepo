@@ -42,3 +42,31 @@ test("sign-in preserves email and exposes invalid credentials", async ({
   );
   await expect(page.getByLabel("Email")).toHaveValue(email);
 });
+
+test("duplicate sign-up shows a generic registration error", async ({
+  page,
+}) => {
+  const email = `duplicate-browser-${Date.now()}@example.com`;
+
+  await page.goto("/login");
+  await page.getByRole("button", { name: "Need an account? Sign Up" }).click();
+  await page.getByLabel("Name").fill("First Browser User");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill("correct horse battery staple");
+  await page.getByRole("button", { name: "Sign Up" }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+
+  await page.getByRole("button", { name: "First Browser User" }).click();
+  await page.getByRole("menuitem", { name: "Sign Out" }).click();
+  await expect(page).toHaveURL(/\/$/);
+
+  await page.goto("/login");
+  await page.getByRole("button", { name: "Need an account? Sign Up" }).click();
+  await page.getByLabel("Name").fill("Second Browser User");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill("another password");
+  await page.getByRole("button", { name: "Sign Up" }).click();
+
+  await expect(page.getByRole("alert")).toContainText("couldn't complete");
+  await expect(page.getByRole("alert")).not.toContainText("already exists");
+});

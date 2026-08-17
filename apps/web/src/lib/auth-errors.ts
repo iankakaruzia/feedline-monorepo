@@ -19,7 +19,7 @@ export function getAuthErrorMessage({ error, response }: AuthErrorContext) {
     error?.code === "USER_ALREADY_EXISTS" ||
     error?.code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL"
   ) {
-    return "An account with this email already exists. Try signing in instead.";
+    return "We couldn't complete that request. Please check your details and try again.";
   }
 
   if (status === 429) {

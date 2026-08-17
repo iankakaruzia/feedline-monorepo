@@ -14,7 +14,7 @@ describe("getAuthErrorMessage", () => {
     ).toBe("Invalid email or password. Check your details and try again.");
   });
 
-  it("maps duplicate email without exposing account details", () => {
+  it("maps duplicate email to a generic registration failure", () => {
     expect(
       getAuthErrorMessage({
         error: {
@@ -23,7 +23,7 @@ describe("getAuthErrorMessage", () => {
         },
       }),
     ).toBe(
-      "An account with this email already exists. Try signing in instead.",
+      "We couldn't complete that request. Please check your details and try again.",
     );
   });
 

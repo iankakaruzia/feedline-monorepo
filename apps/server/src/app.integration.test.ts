@@ -115,7 +115,13 @@ describe("email/password authentication", () => {
     const duplicateBody = (await duplicateResponse.json()) as ErrorResponse;
 
     expect(duplicateResponse.status).not.toBe(200);
-    expect(duplicateBody.message).toMatch(/already exists|use another email/i);
+    expect(duplicateBody.message).not.toMatch(
+      /already exists|use another email/i,
+    );
+    expect(duplicateBody).not.toHaveProperty(
+      "code",
+      "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL",
+    );
     expect(JSON.stringify(duplicateBody)).not.toContain("second password");
   });
 });
