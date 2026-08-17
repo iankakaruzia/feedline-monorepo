@@ -10,7 +10,7 @@ describe("findForbiddenDistContent", () => {
     const dir = mkdtempSync(join(tmpdir(), "web-dist-clean-"));
     writeFileSync(
       join(dir, "index.html"),
-      "<!doctype html><title>Frontpage</title>",
+      "<!doctype html><title>Feedline</title>",
     );
 
     expect(findForbiddenDistContent(dir)).toEqual([]);

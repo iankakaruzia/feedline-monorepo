@@ -10,7 +10,7 @@
 
 ## Global Constraints
 
-- Linear is the sole source of truth for Frontpage requirements and Brand Kit values.
+- Linear is the sole source of truth for Feedline requirements and Brand Kit values.
 - Do not import `starter/tailwind.css` as the live theme.
 - Do not create local `spec/` or `guidance/` trees.
 - Do not add QStash, Resend, or Sentry env vars yet.
@@ -235,7 +235,7 @@ git add packages/ui/src/styles/globals.css apps/web/package.json apps/web/src/ma
 git commit -m "$(cat <<'EOF'
 Map Brand Kit tokens into the shared UI theme.
 
-Establish Frontpage colors, type scales, focus-visible, and reduced-motion foundations while keeping shadcn component token names.
+Establish Feedline colors, type scales, focus-visible, and reduced-motion foundations while keeping shadcn component token names.
 EOF
 )"
 ```

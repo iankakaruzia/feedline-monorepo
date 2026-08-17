@@ -1,6 +1,6 @@
-# Frontpage
+# Feedline
 
-Frontpage is a customizable RSS and Atom reader for developers, designers, and tech professionals. The application uses a React/Vite client, a Hono/Node API, PostgreSQL, and Better Auth in a pnpm monorepo.
+Feedline is a customizable RSS and Atom reader for developers, designers, and tech professionals. The application uses a React/Vite client, a Hono/Node API, PostgreSQL, and Better Auth in a pnpm monorepo.
 
 Linear is the source of truth for product requirements and architecture:
 
@@ -85,7 +85,7 @@ GitHub Actions installs Chromium with system dependencies and runs the same gate
 
 ## Design tokens
 
-Linear Brand Kit and Design Tokens CSS are the source of truth for Frontpage visual values. Local `starter/tokens.css` is a derived sync copy ([`REFERENCE.md`](REFERENCE.md)).
+Linear Brand Kit and Design Tokens CSS are the source of truth for Feedline visual values. Local `starter/tokens.css` is a derived sync copy ([`REFERENCE.md`](REFERENCE.md)).
 
 When Brand Kit values change:
 

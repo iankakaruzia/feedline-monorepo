@@ -1,4 +1,4 @@
-# Frontpage Design Tokens, Environments & Secrets Design
+# Feedline Design Tokens, Environments & Secrets Design
 
 Status: Approved on 2026-08-08
 
@@ -11,7 +11,7 @@ Authoritative requirements remain in Linear ([Brand Kit](https://linear.app/ikro
 
 ## 1. Scope
 
-This design establishes a brand-aligned UI foundation and safe environment conventions for Frontpage. It is the final Workstream 1 delivery after architecture ADRs (PER-18, PER-19, PER-16) and the quality scaffold (PER-17).
+This design establishes a brand-aligned UI foundation and safe environment conventions for Feedline. It is the final Workstream 1 delivery after architecture ADRs (PER-18, PER-19, PER-16) and the quality scaffold (PER-17).
 
 In scope:
 

@@ -10,7 +10,7 @@
 
 ## Global Constraints
 
-- Linear is the sole source of truth for Frontpage requirements and guidance.
+- Linear is the sole source of truth for Feedline requirements and guidance.
 - Preserve React 19, Vite, TanStack Router, Hono on Node.js, tRPC, Drizzle, PostgreSQL, and Better Auth.
 - Production browser API traffic uses same-origin Vercel rewrites to the Render server.
 - Canonical feeds and items are global; subscriptions and user state are private and owned by the verified Better Auth user ID.
@@ -74,7 +74,7 @@ Date: 2026-08-08
 
 ## Context
 
-Frontpage requires a fast React client, authenticated server APIs, PostgreSQL access, server-only feed fetching with a hard 10-second timeout, background refresh work, and public HTTPS deployment. The existing scaffold already uses React/Vite, TanStack Router, Hono/Node, tRPC, Drizzle, and Better Auth.
+Feedline requires a fast React client, authenticated server APIs, PostgreSQL access, server-only feed fetching with a hard 10-second timeout, background refresh work, and public HTTPS deployment. The existing scaffold already uses React/Vite, TanStack Router, Hono/Node, tRPC, Drizzle, and Better Auth.
 
 ## Decision
 
@@ -453,9 +453,9 @@ Expected: FAIL to find all four required references; the current README is Bette
 Replace the current title and opening paragraph with:
 
 ```markdown
-# Frontpage
+# Feedline
 
-Frontpage is a customizable RSS and Atom reader for developers, designers, and tech professionals. The application uses a React/Vite client, a Hono/Node API, PostgreSQL, and Better Auth in a pnpm monorepo.
+Feedline is a customizable RSS and Atom reader for developers, designers, and tech professionals. The application uses a React/Vite client, a Hono/Node API, PostgreSQL, and Better Auth in a pnpm monorepo.
 
 Linear is the source of truth for product requirements and architecture:
 

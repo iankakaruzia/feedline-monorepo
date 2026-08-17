@@ -1,6 +1,6 @@
-# Frontpage Reference Sources
+# Feedline Reference Sources
 
-Linear is the sole source of truth for Frontpage requirements, guidance, sample data definitions, and starter definitions.
+Linear is the sole source of truth for Feedline requirements, guidance, sample data definitions, and starter definitions.
 
 - [RSS Feed Reader project](https://linear.app/ikro-personal/project/rss-feed-reader-10522fb29f08)
 - [Project Reference Index](https://linear.app/ikro-personal/document/project-reference-index-4fff4f9a0728)

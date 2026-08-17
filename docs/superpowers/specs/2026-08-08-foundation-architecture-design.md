@@ -1,4 +1,4 @@
-# Frontpage Foundation Architecture Design
+# Feedline Foundation Architecture Design
 
 Status: Approved on 2026-08-08
 
@@ -167,7 +167,7 @@ Production cookies are HTTP-only, secure, and same-site because browser auth tra
 
 “Try as Guest” calls a dedicated server endpoint that uses Better Auth's anonymous plugin to create an anonymous user and session.
 
-Better Auth applies one session policy by default. Frontpage needs persistent registered sessions but browser-session guest cookies. The guest-entry endpoint therefore forwards the Better Auth session cookie after removing its `Expires` and `Max-Age` attributes. The underlying database session remains time-bounded. An integration test treats this cookie transformation as a security-sensitive contract.
+Better Auth applies one session policy by default. Feedline needs persistent registered sessions but browser-session guest cookies. The guest-entry endpoint therefore forwards the Better Auth session cookie after removing its `Expires` and `Max-Age` attributes. The underlying database session remains time-bounded. An integration test treats this cookie transformation as a security-sensitive contract.
 
 The guest receives private category and subscription rows referencing the 19 global curated feeds. This allows guest read state, layout choices, and other exploration to remain isolated.
 

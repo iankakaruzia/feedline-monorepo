@@ -2,7 +2,7 @@
 <!-- Derived asset. Source of truth: https://linear.app/ikro-personal/document/data-sample-feeds-opml-a53b82cbbbce -->
 <opml version="2.0">
   <head>
-    <title>Frontpage Sample Feeds</title>
+    <title>Feedline Sample Feeds</title>
     <dateCreated>2026-02-12T00:00:00Z</dateCreated>
     <docs>https://opml.org/spec2.opml</docs>
   </head>
