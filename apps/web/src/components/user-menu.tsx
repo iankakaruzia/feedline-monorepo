@@ -10,12 +10,16 @@ import {
 } from "@feedline-monorepo/ui/components/dropdown-menu";
 import { Skeleton } from "@feedline-monorepo/ui/components/skeleton";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
+import { toast } from "sonner";
 
 import { authClient } from "@/lib/auth-client";
+import { getAuthErrorMessage } from "@/lib/auth-errors";
 
 export default function UserMenu() {
   const navigate = useNavigate();
   const { data: session, isPending } = authClient.useSession();
+  const [isSigningOut, setIsSigningOut] = useState(false);
 
   if (isPending) {
     return <Skeleton className="h-9 w-24" />;
@@ -41,19 +45,26 @@ export default function UserMenu() {
           <DropdownMenuItem>{session.user.email}</DropdownMenuItem>
           <DropdownMenuItem
             variant="destructive"
+            disabled={isSigningOut}
             onClick={() => {
+              setIsSigningOut(true);
               authClient.signOut({
                 fetchOptions: {
                   onSuccess: () => {
+                    setIsSigningOut(false);
                     navigate({
                       to: "/",
                     });
+                  },
+                  onError: (error) => {
+                    setIsSigningOut(false);
+                    toast.error(getAuthErrorMessage(error));
                   },
                 },
               });
             }}
           >
-            Sign Out
+            {isSigningOut ? "Signing Out..." : "Sign Out"}
           </DropdownMenuItem>
         </DropdownMenuGroup>
       </DropdownMenuContent>
