@@ -8,6 +8,34 @@
       "when": 1786230142731,
       "tag": "0000_bizarre_romulus",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1787003716238,
+      "tag": "0001_opposite_king_cobra",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1787003738114,
+      "tag": "0002_flowery_pride",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1787003936648,
+      "tag": "0003_clever_doctor_faustus",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1787004510392,
+      "tag": "0004_blue_tombstone",
+      "breakpoints": true
     }
   ]
 }

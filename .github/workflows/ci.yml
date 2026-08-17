@@ -111,7 +111,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Apply database schema
-        run: pnpm db:push
+        run: pnpm db:migrate
 
       - name: Integration tests
         run: pnpm test:integration
@@ -177,7 +177,7 @@ jobs:
           path: apps/server/dist
 
       - name: Apply database schema
-        run: pnpm db:push
+        run: pnpm db:migrate
 
       - name: Install Playwright browsers
         run: pnpm exec playwright install --with-deps chromium

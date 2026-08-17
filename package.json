@@ -24,6 +24,7 @@
     "db:studio": "pnpm --filter @feedline-monorepo/db db:studio",
     "db:generate": "pnpm --filter @feedline-monorepo/db db:generate",
     "db:migrate": "pnpm --filter @feedline-monorepo/db db:migrate",
+    "db:fixtures": "pnpm --filter @feedline-monorepo/db db:fixtures",
     "db:start": "docker compose up -d postgres",
     "db:watch": "docker compose up postgres",
     "db:stop": "docker compose stop postgres",
