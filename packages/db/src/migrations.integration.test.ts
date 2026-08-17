@@ -10,6 +10,14 @@ describe("PER-24 migrated database", () => {
     await seedPer24Fixtures();
   });
 
+  it("has applied the complete forward migration chain", async () => {
+    const migrations = await pool.query<{ count: string }>(
+      "SELECT count(*) FROM drizzle.__drizzle_migrations",
+    );
+
+    expect(Number(migrations.rows[0]?.count)).toBeGreaterThanOrEqual(5);
+  });
+
   it("contains the owner-scoped schema and critical indexes", async () => {
     const tables = await pool.query<{ table_name: string }>(`
       SELECT table_name
@@ -93,6 +101,43 @@ describe("PER-24 migrated database", () => {
     ).rejects.toThrow();
 
     await pool.query(`DELETE FROM "user" WHERE id = $1`, [userId]);
+  });
+
+  it("uncategorizes subscriptions when a category is deleted", async () => {
+    const userId = `category-test-${Date.now()}`;
+    const categoryId = crypto.randomUUID();
+    const feedId = crypto.randomUUID();
+
+    await pool.query(
+      `INSERT INTO "user" (id, name, email, is_anonymous, last_active_at)
+       VALUES ($1, 'Category Test', $2, false, now())`,
+      [userId, `${userId}@example.test`],
+    );
+    await pool.query(
+      `INSERT INTO category (id, owner_id, name, normalized_name, position)
+       VALUES ($1, $2, 'Temporary', 'temporary', 1)`,
+      [categoryId, userId],
+    );
+    await pool.query(
+      `INSERT INTO feed (id, canonical_url, title) VALUES ($1, $2, 'Category feed')`,
+      [feedId, `https://category.example/${feedId}`],
+    );
+    await pool.query(
+      `INSERT INTO subscription (owner_id, feed_id, category_id)
+       VALUES ($1, $2, $3)`,
+      [userId, feedId, categoryId],
+    );
+
+    await pool.query("DELETE FROM category WHERE id = $1", [categoryId]);
+
+    const subscription = await pool.query<{ category_id: string | null }>(
+      "SELECT category_id FROM subscription WHERE owner_id = $1 AND feed_id = $2",
+      [userId, feedId],
+    );
+    expect(subscription.rows[0]?.category_id).toBeNull();
+
+    await pool.query(`DELETE FROM "user" WHERE id = $1`, [userId]);
+    await pool.query("DELETE FROM feed WHERE id = $1", [feedId]);
   });
 
   it("loads the representative fixture scale without changing ownership", async () => {

@@ -97,6 +97,7 @@ export const feedItem = pgTable(
       table.identityKind,
       table.identityValue,
     ),
+    unique("feed_item_id_feed_unique").on(table.id, table.feedId),
     index("feed_item_published_idx").on(
       table.feedId,
       table.publishedAt.desc().nullsLast(),
@@ -176,7 +177,9 @@ export const subscription = pgTable(
     feedId: uuid("feed_id")
       .notNull()
       .references(() => feed.id, { onDelete: "restrict" }),
-    categoryId: uuid("category_id"),
+    categoryId: uuid("category_id").references(() => category.id, {
+      onDelete: "set null",
+    }),
     customTitle: text("custom_title"),
     refreshInterval: integer("refresh_interval").default(1800).notNull(),
     createdAt: instant("created_at").defaultNow().notNull(),
@@ -193,7 +196,7 @@ export const subscription = pgTable(
       columns: [table.ownerId, table.categoryId],
       foreignColumns: [category.ownerId, category.id],
       name: "subscription_owner_category_fk",
-    }).onDelete("set null"),
+    }),
   ],
 );
 
@@ -289,6 +292,16 @@ export const readingActivity = pgTable(
       table.feedId,
       table.occurredAt.desc(),
     ),
+    foreignKey({
+      columns: [table.itemId, table.feedId],
+      foreignColumns: [feedItem.id, feedItem.feedId],
+      name: "reading_activity_item_feed_fk",
+    }),
+    foreignKey({
+      columns: [table.ownerId, table.categoryId],
+      foreignColumns: [category.ownerId, category.id],
+      name: "reading_activity_owner_category_fk",
+    }),
   ],
 );
 

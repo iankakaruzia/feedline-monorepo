@@ -111,7 +111,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Apply database schema
-        run: pnpm db:push
+        run: pnpm db:migrate
 
       - name: Integration tests
         run: pnpm test:integration

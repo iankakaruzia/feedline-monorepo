@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 
 import dotenv from "dotenv";
-import { eq, like } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import {
   bookmark,
@@ -20,6 +20,7 @@ dotenv.config({
 });
 
 const ownerId = "per24-fixture-owner";
+const guestId = "per24-fixture-guest";
 const feedCount = 100;
 const itemsPerFeed = 100;
 
@@ -28,9 +29,15 @@ export async function seedPer24Fixtures() {
 
   await db.transaction(async (tx) => {
     await tx.delete(user).where(eq(user.id, ownerId));
-    await tx
-      .delete(feed)
-      .where(like(feed.canonicalUrl, "https://fixtures.example/%"));
+    await tx.delete(user).where(eq(user.id, guestId));
+    await tx.execute(sql`
+      DELETE FROM feed
+      WHERE canonical_url LIKE 'https://fixtures.example/%'
+        AND NOT EXISTS (
+          SELECT 1 FROM subscription
+          WHERE subscription.feed_id = feed.id
+        )
+    `);
 
     await tx.insert(user).values({
       id: ownerId,
@@ -38,6 +45,13 @@ export async function seedPer24Fixtures() {
       email: "per24-fixture-owner@example.test",
       emailVerified: true,
       isAnonymous: false,
+    });
+    await tx.insert(user).values({
+      id: guestId,
+      name: "PER-24 Fixture Guest",
+      email: "per24-fixture-guest@example.test",
+      emailVerified: false,
+      isAnonymous: true,
     });
 
     const categories = Array.from({ length: 5 }, (_, index) => ({
@@ -82,7 +96,10 @@ export async function seedPer24Fixtures() {
         summary:
           "A realistic searchable fixture article for PER-24 query plans.",
         itemUrl: `https://fixtures.example/articles/${feedIndex + 1}/${itemIndex + 1}`,
-        publishedAt: new Date(Date.now() - itemIndex * 86_400_000),
+        publishedAt:
+          itemIndex % 25 === 0
+            ? null
+            : new Date(Date.now() - itemIndex * 86_400_000),
       })),
     );
 
