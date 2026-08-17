@@ -80,6 +80,71 @@ describe("email/password authentication", () => {
     expect(await expiredSessionResponse.json()).toBeNull();
   });
 
+  it("scopes private procedures to the session owner", async () => {
+    const email = `private-${randomUUID()}@example.com`;
+    const signUpResponse = await authRequest("/api/auth/sign-up/email", {
+      method: "POST",
+      body: JSON.stringify({
+        name: "Private User",
+        email,
+        password: "correct horse battery staple",
+      }),
+    });
+    const cookie = sessionCookie(signUpResponse);
+
+    const privateResponse = await authRequest("/trpc/privateData", {
+      headers: { cookie: cookie ?? "" },
+    });
+
+    expect(privateResponse.status).toBe(200);
+    const privateBody = await privateResponse.json();
+    expect(privateBody).toMatchObject({
+      result: {
+        data: {
+          isGuest: false,
+        },
+      },
+    });
+    expect(JSON.stringify(privateBody)).not.toContain(email);
+  });
+
+  it("rejects private procedures without a valid session", async () => {
+    const response = await authRequest("/trpc/privateData");
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({
+      error: {
+        data: {
+          code: "UNAUTHORIZED",
+        },
+      },
+    });
+  });
+
+  it("rejects a signed-out session from private procedures", async () => {
+    const email = `expired-private-${randomUUID()}@example.com`;
+    const signUpResponse = await authRequest("/api/auth/sign-up/email", {
+      method: "POST",
+      body: JSON.stringify({
+        name: "Expired Private User",
+        email,
+        password: "correct horse battery staple",
+      }),
+    });
+    const cookie = sessionCookie(signUpResponse);
+
+    await authRequest("/api/auth/sign-out", {
+      method: "POST",
+      headers: { cookie: cookie ?? "" },
+    });
+
+    const response = await authRequest("/trpc/privateData", {
+      headers: { cookie: cookie ?? "" },
+    });
+
+    expect(response.status).toBe(401);
+  });
+
   it("returns a safe error for invalid credentials", async () => {
     const response = await authRequest("/api/auth/sign-in/email", {
       method: "POST",

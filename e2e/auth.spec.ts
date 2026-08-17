@@ -1,5 +1,36 @@
 import { expect, test } from "@playwright/test";
 
+test("protected routes preserve a safe return destination after sign-up", async ({
+  page,
+}) => {
+  const email = `return-${Date.now()}@example.com`;
+
+  await page.goto("/dashboard");
+  await expect(page).toHaveURL(/\/login\?returnTo=%2Fdashboard$/);
+  await page.getByRole("button", { name: "Need an account? Sign Up" }).click();
+  await page.getByLabel("Name").fill("Return User");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill("correct horse battery staple");
+  await page.getByRole("button", { name: "Sign Up" }).click();
+
+  await expect(page).toHaveURL(/\/dashboard$/);
+});
+
+test("unsafe return destinations fall back to the dashboard", async ({
+  page,
+}) => {
+  const email = `safe-return-${Date.now()}@example.com`;
+
+  await page.goto("/login?returnTo=https%3A%2F%2Fattacker.example");
+  await page.getByRole("button", { name: "Need an account? Sign Up" }).click();
+  await page.getByLabel("Name").fill("Safe Return User");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill("correct horse battery staple");
+  await page.getByRole("button", { name: "Sign Up" }).click();
+
+  await expect(page).toHaveURL(/\/dashboard$/);
+});
+
 test("sign-up persists the session through refresh and sign-out returns home", async ({
   page,
 }) => {
