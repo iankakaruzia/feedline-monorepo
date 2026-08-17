@@ -164,6 +164,36 @@ describe("PER-24 migrated database", () => {
     });
   });
 
+  it("can reseed while another owner shares a fixture feed", async () => {
+    const userId = `fixture-sharing-${Date.now()}`;
+    const feed = await pool.query<{ id: string }>(
+      "SELECT id FROM feed WHERE canonical_url = $1",
+      ["https://fixtures.example/feed-1.xml"],
+    );
+    const feedId = feed.rows[0]?.id;
+    if (!feedId) {
+      throw new Error("Fixture feed was not seeded");
+    }
+
+    await pool.query(
+      `INSERT INTO "user" (id, name, email, is_anonymous, last_active_at)
+       VALUES ($1, 'Sharing Test', $2, false, now())`,
+      [userId, `${userId}@example.test`],
+    );
+    await pool.query(
+      "INSERT INTO subscription (owner_id, feed_id) VALUES ($1, $2)",
+      [userId, feedId],
+    );
+
+    await seedPer24Fixtures();
+
+    const subscriptions = await pool.query<{ count: string }>(
+      "SELECT count(*) FROM subscription WHERE owner_id = 'per24-fixture-owner'",
+    );
+    expect(subscriptions.rows[0]?.count).toBe("100");
+    await pool.query('DELETE FROM "user" WHERE id = $1', [userId]);
+  });
+
   it("produces analyzable owner-first timeline and search plans", async () => {
     const timeline = await pool.query<{ "QUERY PLAN": unknown }>(`
       EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)

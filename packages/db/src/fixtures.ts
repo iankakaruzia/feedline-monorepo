@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 
 import dotenv from "dotenv";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, inArray, like, sql } from "drizzle-orm";
 
 import {
   bookmark,
@@ -61,7 +61,14 @@ export async function seedPer24Fixtures() {
       normalizedName: `category-${index + 1}`,
       position: index + 1,
     }));
-    await tx.insert(category).values(categories);
+    const guestCategory = {
+      id: randomUUID(),
+      ownerId: guestId,
+      name: "Guest Discovery",
+      normalizedName: "guest-discovery",
+      position: 1,
+    };
+    await tx.insert(category).values([...categories, guestCategory]);
 
     const feeds = Array.from({ length: feedCount }, (_, index) => ({
       id: randomUUID(),
@@ -71,17 +78,35 @@ export async function seedPer24Fixtures() {
       siteUrl: `https://fixtures.example/site-${index + 1}`,
       nextFetchAt: new Date(),
     }));
-    await tx.insert(feed).values(feeds);
+    await tx.insert(feed).values(feeds).onConflictDoNothing();
+
+    const fixtureFeeds = (
+      await tx
+        .select()
+        .from(feed)
+        .where(like(feed.canonicalUrl, "https://fixtures.example/%"))
+    ).sort((left, right) =>
+      left.canonicalUrl.localeCompare(right.canonicalUrl),
+    );
+    const firstFixtureFeed = fixtureFeeds[0];
+    if (!firstFixtureFeed) {
+      throw new Error("Fixture feed creation returned no feeds");
+    }
 
     await tx.insert(subscription).values(
-      feeds.map((currentFeed, index) => ({
+      fixtureFeeds.map((currentFeed, index) => ({
         ownerId,
         feedId: currentFeed.id,
         categoryId: categories[index % categories.length]?.id,
       })),
     );
+    await tx.insert(subscription).values({
+      ownerId: guestId,
+      feedId: firstFixtureFeed.id,
+      categoryId: guestCategory.id,
+    });
 
-    const items = feeds.flatMap((currentFeed, feedIndex) =>
+    const items = fixtureFeeds.flatMap((currentFeed, feedIndex) =>
       Array.from({ length: itemsPerFeed }, (_, itemIndex) => ({
         id: randomUUID(),
         feedId: currentFeed.id,
@@ -104,15 +129,35 @@ export async function seedPer24Fixtures() {
     );
 
     for (let offset = 0; offset < items.length; offset += 500) {
-      await tx.insert(feedItem).values(items.slice(offset, offset + 500));
+      await tx
+        .insert(feedItem)
+        .values(items.slice(offset, offset + 500))
+        .onConflictDoNothing();
     }
 
-    const savedItems = items.filter((_, index) => index % 20 === 0);
+    const persistedItems = (
+      await tx
+        .select()
+        .from(feedItem)
+        .where(
+          and(
+            inArray(
+              feedItem.feedId,
+              fixtureFeeds.map((currentFeed) => currentFeed.id),
+            ),
+            like(feedItem.identityValue, "fixture-%"),
+          ),
+        )
+    ).sort((left, right) =>
+      left.identityValue.localeCompare(right.identityValue),
+    );
+
+    const savedItems = persistedItems.filter((_, index) => index % 20 === 0);
     await tx
       .insert(bookmark)
       .values(savedItems.map((item) => ({ ownerId, itemId: item.id })));
     await tx.insert(itemReadState).values(
-      items
+      persistedItems
         .filter((_, index) => index % 4 === 0)
         .map((item) => ({
           ownerId,
@@ -122,7 +167,7 @@ export async function seedPer24Fixtures() {
         })),
     );
     await tx.insert(readingActivity).values(
-      items
+      persistedItems
         .filter((_, index) => index % 10 === 0)
         .map((item, index) => ({
           ownerId,

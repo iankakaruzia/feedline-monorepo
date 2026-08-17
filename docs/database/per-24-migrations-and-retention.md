@@ -9,8 +9,8 @@ Run migrations with `pnpm db:migrate`. Production must never use `pnpm db:push`.
 The current chain is:
 
 1. `0000_bizarre_romulus.sql` creates the Better Auth baseline.
-2. `0001_opposite_king_cobra.sql` expands the schema with nullable/additive columns and canonical/private tables.
-3. `0002_flowery_pride.sql` performs the restartable user backfill and creates the partial anonymous-user expiry index.
+2. `0001_opposite_king_cobra.sql` expands the schema, performs the bounded user backfill, and creates the canonical/private tables and initial constraints.
+3. `0002_flowery_pride.sql` creates the partial anonymous-user expiry index.
 4. `0003_clever_doctor_faustus.sql` installs the owner-first and descending keyset-pagination indexes.
 5. `0004_blue_tombstone.sql` applies the final nullability and foreign-key contract after validation.
 
