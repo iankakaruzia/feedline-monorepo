@@ -15,6 +15,14 @@ export function getAuthErrorMessage({ error, response }: AuthErrorContext) {
     return "Invalid email or password. Check your details and try again.";
   }
 
+  if (error?.code === "INVALID_TOKEN") {
+    return "This reset link is invalid or has expired. Request a new one and try again.";
+  }
+
+  if (error?.code === "PASSWORD_TOO_SHORT") {
+    return "Password must be at least 8 characters.";
+  }
+
   if (
     error?.code === "USER_ALREADY_EXISTS" ||
     error?.code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL"

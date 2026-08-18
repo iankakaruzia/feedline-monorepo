@@ -17,6 +17,8 @@ const runtimeEnv = {
   ...process.env,
   BETTER_AUTH_URL: process.env.BETTER_AUTH_URL ?? vercelOrigin,
   CORS_ORIGIN: process.env.CORS_ORIGIN ?? vercelOrigin,
+  RESEND_FROM_EMAIL:
+    process.env.RESEND_FROM_EMAIL ?? "Feedline <auth@ikro.app>",
 };
 
 export const env = createEnv({
@@ -28,6 +30,8 @@ export const env = createEnv({
     NODE_ENV: z
       .enum(["development", "production", "test"])
       .default("development"),
+    RESEND_API_KEY: z.string().min(1),
+    RESEND_FROM_EMAIL: z.string().min(1),
   },
   runtimeEnv: runtimeEnv,
   skipValidation: !!process.env.SKIP_ENV_VALIDATION,

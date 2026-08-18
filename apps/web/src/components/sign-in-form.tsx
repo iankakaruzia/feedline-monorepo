@@ -2,7 +2,7 @@ import { Button } from "@feedline-monorepo/ui/components/button";
 import { Input } from "@feedline-monorepo/ui/components/input";
 import { Label } from "@feedline-monorepo/ui/components/label";
 import { useForm } from "@tanstack/react-form";
-import { useRouter } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
 import z from "zod";
@@ -161,6 +161,12 @@ export default function SignInForm({
           )}
         </form.Subscribe>
       </form>
+
+      <div className="mt-4 text-center">
+        <Link to="/forgot-password" className="text-primary text-sm underline">
+          Forgot your password?
+        </Link>
+      </div>
 
       <div className="mt-4 text-center">
         <Button

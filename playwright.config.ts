@@ -35,7 +35,10 @@ export default defineConfig({
           "test-secret-with-at-least-32-characters!!",
         BETTER_AUTH_URL: process.env.BETTER_AUTH_URL ?? "http://localhost:3000",
         CORS_ORIGIN: process.env.CORS_ORIGIN ?? "http://localhost:3001",
-        NODE_ENV: process.env.NODE_ENV ?? (isCi ? "production" : "development"),
+        NODE_ENV: process.env.NODE_ENV ?? "test",
+        RESEND_API_KEY: process.env.RESEND_API_KEY ?? "re_test_key",
+        RESEND_FROM_EMAIL:
+          process.env.RESEND_FROM_EMAIL ?? "Feedline <auth@ikro.app>",
       },
     },
     {

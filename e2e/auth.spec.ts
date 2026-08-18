@@ -10,7 +10,9 @@ test("protected routes preserve a safe return destination after sign-up", async 
   await page.getByRole("button", { name: "Need an account? Sign Up" }).click();
   await page.getByLabel("Name").fill("Return User");
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill("correct horse battery staple");
+  await page
+    .getByLabel("Password", { exact: true })
+    .fill("correct horse battery staple");
   await page.getByRole("button", { name: "Sign Up" }).click();
 
   await expect(page).toHaveURL(/\/dashboard$/);
@@ -25,7 +27,9 @@ test("unsafe return destinations fall back to the dashboard", async ({
   await page.getByRole("button", { name: "Need an account? Sign Up" }).click();
   await page.getByLabel("Name").fill("Safe Return User");
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill("correct horse battery staple");
+  await page
+    .getByLabel("Password", { exact: true })
+    .fill("correct horse battery staple");
   await page.getByRole("button", { name: "Sign Up" }).click();
 
   await expect(page).toHaveURL(/\/dashboard$/);
@@ -39,7 +43,7 @@ test("sign-in preserves a safe return destination", async ({ page }) => {
   await page.getByRole("button", { name: "Need an account? Sign Up" }).click();
   await page.getByLabel("Name").fill("Sign In Return User");
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill(password);
+  await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign Up" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
 
@@ -47,7 +51,7 @@ test("sign-in preserves a safe return destination", async ({ page }) => {
   await page.getByRole("menuitem", { name: "Sign Out" }).click();
   await page.goto("/login?returnTo=%2Fdashboard");
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill(password);
+  await page.getByLabel("Password", { exact: true }).fill(password);
   await page
     .locator("#main-content")
     .getByRole("button", { name: "Sign In" })
@@ -75,7 +79,9 @@ test("sign-up persists the session through refresh and sign-out returns home", a
   await page.getByRole("button", { name: "Need an account? Sign Up" }).click();
   await page.getByLabel("Name").fill("Browser User");
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill("correct horse battery staple");
+  await page
+    .getByLabel("Password", { exact: true })
+    .fill("correct horse battery staple");
   await page.getByRole("button", { name: "Sign Up" }).click();
 
   await expect(page).toHaveURL(/\/dashboard$/);
@@ -97,7 +103,7 @@ test("sign-in preserves email and exposes invalid credentials", async ({
 
   await page.goto("/login");
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill("wrong password");
+  await page.getByLabel("Password", { exact: true }).fill("wrong password");
   await page
     .locator("#main-content")
     .getByRole("button", { name: "Sign In" })
@@ -109,6 +115,61 @@ test("sign-in preserves email and exposes invalid credentials", async ({
   await expect(page.getByLabel("Email")).toHaveValue(email);
 });
 
+test("password reset request avoids account enumeration", async ({ page }) => {
+  await page.goto("/forgot-password");
+  await page.getByLabel("Email").fill(`unknown-${Date.now()}@example.com`);
+  await page.getByRole("button", { name: "Send reset instructions" }).click();
+
+  await expect(
+    page.getByRole("heading", { name: "Check your email" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/If an account matches that email/),
+  ).toBeVisible();
+});
+
+test("invalid password reset links explain how to recover", async ({
+  page,
+}) => {
+  await page.goto("/reset-password?error=INVALID_TOKEN");
+
+  await expect(
+    page.getByRole("heading", { name: "This reset link is not valid" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Request a new link" }),
+  ).toBeVisible();
+});
+
+test("signing out in one tab invalidates another tab", async ({ browser }) => {
+  const context = await browser.newContext();
+  const firstTab = await context.newPage();
+  const secondTab = await context.newPage();
+  const email = `multi-tab-${Date.now()}@example.com`;
+  const password = "correct horse battery staple";
+
+  await firstTab.goto("/login");
+  await firstTab
+    .getByRole("button", { name: "Need an account? Sign Up" })
+    .click();
+  await firstTab.getByLabel("Name").fill("Multi Tab User");
+  await firstTab.getByLabel("Email").fill(email);
+  await firstTab.getByLabel("Password", { exact: true }).fill(password);
+  await firstTab.getByRole("button", { name: "Sign Up" }).click();
+  await expect(firstTab).toHaveURL(/\/dashboard$/);
+
+  await secondTab.goto("/dashboard");
+  await expect(
+    secondTab.getByRole("heading", { name: "Dashboard" }),
+  ).toBeVisible();
+  await firstTab.getByRole("button", { name: "Multi Tab User" }).click();
+  await firstTab.getByRole("menuitem", { name: "Sign Out" }).click();
+
+  await secondTab.reload();
+  await expect(secondTab).toHaveURL(/\/login\?returnTo=/);
+  await context.close();
+});
+
 test("duplicate sign-up shows a generic registration error", async ({
   page,
 }) => {
@@ -118,7 +179,9 @@ test("duplicate sign-up shows a generic registration error", async ({
   await page.getByRole("button", { name: "Need an account? Sign Up" }).click();
   await page.getByLabel("Name").fill("First Browser User");
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill("correct horse battery staple");
+  await page
+    .getByLabel("Password", { exact: true })
+    .fill("correct horse battery staple");
   await page.getByRole("button", { name: "Sign Up" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
 
@@ -130,7 +193,7 @@ test("duplicate sign-up shows a generic registration error", async ({
   await page.getByRole("button", { name: "Need an account? Sign Up" }).click();
   await page.getByLabel("Name").fill("Second Browser User");
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill("another password");
+  await page.getByLabel("Password", { exact: true }).fill("another password");
   await page.getByRole("button", { name: "Sign Up" }).click();
 
   await expect(page.getByRole("alert")).toContainText("couldn't complete");

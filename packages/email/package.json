@@ -1,0 +1,23 @@
+{
+  "name": "@feedline-monorepo/email",
+  "type": "module",
+  "exports": {
+    ".": {
+      "default": "./src/index.ts"
+    },
+    "./*": {
+      "default": "./src/*.ts"
+    }
+  },
+  "scripts": {
+    "check-types": "tsc -b --pretty false"
+  },
+  "dependencies": {
+    "resend": "^6.9.1"
+  },
+  "devDependencies": {
+    "@feedline-monorepo/config": "workspace:*",
+    "typescript": "catalog:",
+    "vitest": "^4.1.10"
+  }
+}
