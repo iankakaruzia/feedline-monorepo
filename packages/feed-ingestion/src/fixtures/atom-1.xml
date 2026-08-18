@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Atom Journal</title>
+  <subtitle>Atom description</subtitle>
+  <link rel="alternate" href="https://atom.example/" />
+  <icon>https://atom.example/icon.svg</icon>
+  <entry>
+    <id>tag:atom.example,2024:one</id>
+    <link rel="alternate" href="/one" />
+    <title>Atom entry</title>
+    <author><name>Grace Hopper</name></author>
+    <published>2024-01-15T10:30:00Z</published>
+    <summary>Atom summary</summary>
+    <content type="html">&lt;p&gt;Atom content&lt;/p&gt;</content>
+  </entry>
+</feed>

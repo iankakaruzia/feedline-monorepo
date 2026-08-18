@@ -1,0 +1,22 @@
+{
+  "name": "@feedline-monorepo/feed-ingestion",
+  "type": "module",
+  "exports": {
+    ".": {
+      "default": "./src/index.ts"
+    },
+    "./*": {
+      "default": "./src/*.ts"
+    }
+  },
+  "scripts": {
+    "check-types": "tsc -b --pretty false"
+  },
+  "dependencies": {
+    "@xmldom/xmldom": "^0.8.11"
+  },
+  "devDependencies": {
+    "@feedline-monorepo/config": "workspace:*",
+    "typescript": "catalog:"
+  }
+}
