@@ -37,9 +37,13 @@ export async function purgeExpiredGuests(now = new Date()) {
     if (expiredGuests.length === 0) return;
 
     await db.delete(user).where(
-      inArray(
-        user.id,
-        expiredGuests.map((guest) => guest.id),
+      and(
+        inArray(
+          user.id,
+          expiredGuests.map((guest) => guest.id),
+        ),
+        eq(user.isAnonymous, true),
+        lt(user.lastActiveAt, expiryCutoff),
       ),
     );
   }
