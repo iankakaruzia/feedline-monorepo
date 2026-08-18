@@ -1,10 +1,16 @@
 import { createDb } from "@feedline-monorepo/db";
 import * as schema from "@feedline-monorepo/db/schema/auth";
+import {
+  createResendEmailSender,
+  type TransactionalEmail,
+} from "@feedline-monorepo/email";
 import { env } from "@feedline-monorepo/env/server";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { createAuthMiddleware } from "better-auth/api";
 import { anonymous } from "better-auth/plugins";
+
+import { handleBackgroundTask } from "./background-tasks";
 
 const DUPLICATE_SIGN_UP_CODES = new Set([
   "USER_ALREADY_EXISTS",
@@ -24,8 +30,14 @@ function isDuplicateSignUpError(value: unknown) {
   return typeof code === "string" && DUPLICATE_SIGN_UP_CODES.has(code);
 }
 
-export function createAuth() {
+export function createAuth(dependencies?: { email?: TransactionalEmail }) {
   const db = createDb();
+  const email =
+    dependencies?.email ??
+    createResendEmailSender({
+      apiKey: env.RESEND_API_KEY,
+      from: env.RESEND_FROM_EMAIL,
+    });
 
   return betterAuth({
     database: drizzleAdapter(db, {
@@ -39,6 +51,18 @@ export function createAuth() {
     },
     emailAndPassword: {
       enabled: true,
+      resetPasswordTokenExpiresIn: 60 * 60,
+      revokeSessionsOnPasswordReset: true,
+      sendResetPassword: async ({ user, url }) => {
+        await email.sendPasswordResetEmail({
+          recipient: user.email,
+          resetUrl: url,
+        });
+      },
+    },
+    session: {
+      expiresIn: 60 * 60 * 24 * 30,
+      updateAge: 60 * 60 * 24,
     },
     hooks: {
       after: createAuthMiddleware(async (ctx) => {
@@ -58,6 +82,9 @@ export function createAuth() {
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.BETTER_AUTH_URL,
     advanced: {
+      backgroundTasks: {
+        handler: handleBackgroundTask,
+      },
       defaultCookieAttributes: {
         sameSite: "lax",
         secure: env.NODE_ENV === "production",

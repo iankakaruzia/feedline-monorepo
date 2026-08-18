@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-
+import { createAuth } from "@feedline-monorepo/auth";
 import { db } from "@feedline-monorepo/db";
 import { category } from "@feedline-monorepo/db/schema/data-model";
 import { describe, expect, it } from "vitest";
@@ -46,6 +46,7 @@ function sessionCookie(response: Response) {
 
 type SessionResponse = {
   user: { email: string };
+  session: { expiresAt: string };
 };
 
 type ErrorResponse = {
@@ -53,6 +54,217 @@ type ErrorResponse = {
 };
 
 describe("email/password authentication", () => {
+  it("hands password reset delivery to the configured email sender", async () => {
+    const emails: Array<{ recipient: string; resetUrl: string }> = [];
+    const testAuth = createAuth({
+      email: {
+        sendPasswordResetEmail: async (message) => {
+          emails.push(message);
+        },
+      },
+    });
+    const email = `reset-${randomUUID()}@example.com`;
+    const password = "correct horse battery staple";
+
+    const signUpResponse = await testAuth.handler(
+      new Request("http://localhost:3000/api/auth/sign-up/email", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "Reset User", email, password }),
+      }),
+    );
+    expect(signUpResponse.status).toBe(200);
+
+    const resetResponse = await testAuth.handler(
+      new Request("http://localhost:3000/api/auth/request-password-reset", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          email,
+          redirectTo: "http://localhost:3001/reset-password",
+        }),
+      }),
+    );
+
+    expect(resetResponse.status).toBe(200);
+    const resetBody = await resetResponse.json();
+    expect(resetBody).toMatchObject({ status: true });
+    expect(emails).toHaveLength(1);
+    expect(emails[0]).toMatchObject({ recipient: email });
+    expect(emails[0]?.resetUrl).toContain(
+      "http://localhost:3000/api/auth/reset-password/",
+    );
+    expect(emails[0]?.resetUrl).toContain(
+      encodeURIComponent("http://localhost:3001/reset-password"),
+    );
+
+    const unknownResetResponse = await testAuth.handler(
+      new Request("http://localhost:3000/api/auth/request-password-reset", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: `unknown-${randomUUID()}@example.com` }),
+      }),
+    );
+    expect(unknownResetResponse.status).toBe(resetResponse.status);
+    expect(await unknownResetResponse.json()).toEqual(resetBody);
+  });
+
+  it("does not wait for password reset delivery before responding", async () => {
+    let releaseDelivery!: () => void;
+    const delivery = new Promise<void>((resolve) => {
+      releaseDelivery = resolve;
+    });
+    const testAuth = createAuth({
+      email: {
+        sendPasswordResetEmail: async () => {
+          await delivery;
+        },
+      },
+    });
+    const email = `delayed-reset-${randomUUID()}@example.com`;
+
+    await testAuth.handler(
+      new Request("http://localhost:3000/api/auth/sign-up/email", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: "Delayed Reset User",
+          email,
+          password: "correct horse battery staple",
+        }),
+      }),
+    );
+
+    const existingResponse = testAuth.handler(
+      new Request("http://localhost:3000/api/auth/request-password-reset", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email }),
+      }),
+    );
+    const existingCompleted = await Promise.race([
+      existingResponse.then(() => true),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 500)),
+    ]);
+    expect(existingCompleted).toBe(true);
+
+    const unknownResponse = testAuth.handler(
+      new Request("http://localhost:3000/api/auth/request-password-reset", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: `missing-${randomUUID()}@example.com` }),
+      }),
+    );
+    const unknownCompleted = await Promise.race([
+      unknownResponse.then(() => true),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 500)),
+    ]);
+    expect(unknownCompleted).toBe(true);
+    releaseDelivery();
+  });
+
+  it("accepts a reset token once and revokes existing sessions", async () => {
+    const emails: Array<{ recipient: string; resetUrl: string }> = [];
+    const testAuth = createAuth({
+      email: {
+        sendPasswordResetEmail: async (message) => {
+          emails.push(message);
+        },
+      },
+    });
+    const email = `reset-once-${randomUUID()}@example.com`;
+    const oldPassword = "correct horse battery staple";
+    const newPassword = "new correct horse battery staple";
+
+    await testAuth.handler(
+      new Request("http://localhost:3000/api/auth/sign-up/email", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: "Reset Once User",
+          email,
+          password: oldPassword,
+        }),
+      }),
+    );
+    const firstSignIn = await testAuth.handler(
+      new Request("http://localhost:3000/api/auth/sign-in/email", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email, password: oldPassword }),
+      }),
+    );
+    const secondSignIn = await testAuth.handler(
+      new Request("http://localhost:3000/api/auth/sign-in/email", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email, password: oldPassword }),
+      }),
+    );
+    const firstCookie = sessionCookie(firstSignIn);
+    const secondCookie = sessionCookie(secondSignIn);
+
+    await testAuth.handler(
+      new Request("http://localhost:3000/api/auth/request-password-reset", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email }),
+      }),
+    );
+    const resetUrl = emails[0]?.resetUrl;
+    expect(resetUrl).toBeTruthy();
+    const token = new URL(resetUrl ?? "").pathname.split("/").pop();
+
+    const resetResponse = await testAuth.handler(
+      new Request("http://localhost:3000/api/auth/reset-password", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ token, newPassword }),
+      }),
+    );
+    expect(resetResponse.status).toBe(200);
+
+    const reusedResponse = await testAuth.handler(
+      new Request("http://localhost:3000/api/auth/reset-password", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ token, newPassword: "another password" }),
+      }),
+    );
+    expect(reusedResponse.status).toBe(400);
+
+    const revokedFirstSession = await testAuth.handler(
+      new Request("http://localhost:3000/api/auth/get-session", {
+        headers: { cookie: firstCookie ?? "" },
+      }),
+    );
+    const revokedSecondSession = await testAuth.handler(
+      new Request("http://localhost:3000/api/auth/get-session", {
+        headers: { cookie: secondCookie ?? "" },
+      }),
+    );
+    expect(await revokedFirstSession.json()).toBeNull();
+    expect(await revokedSecondSession.json()).toBeNull();
+
+    const oldPasswordResponse = await testAuth.handler(
+      new Request("http://localhost:3000/api/auth/sign-in/email", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email, password: oldPassword }),
+      }),
+    );
+    expect(oldPasswordResponse.status).toBe(401);
+
+    const newPasswordResponse = await testAuth.handler(
+      new Request("http://localhost:3000/api/auth/sign-in/email", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email, password: newPassword }),
+      }),
+    );
+    expect(newPasswordResponse.status).toBe(200);
+  });
+
   it("creates a persistent session, reads it, and invalidates it on sign-out", async () => {
     const email = `auth-${randomUUID()}@example.com`;
     const password = "correct horse battery staple";
@@ -70,6 +282,9 @@ describe("email/password authentication", () => {
     expect(sessionResponse.status).toBe(200);
     const sessionBody = (await sessionResponse.json()) as SessionResponse;
     expect(sessionBody.user.email).toBe(email);
+    expect(new Date(sessionBody.session.expiresAt).getTime()).toBeGreaterThan(
+      Date.now() + 1000 * 60 * 60 * 24 * 29,
+    );
 
     const signOutResponse = await authRequest("/api/auth/sign-out", {
       method: "POST",

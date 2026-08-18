@@ -113,6 +113,8 @@ Required variables (validated by `@feedline-monorepo/env`):
 | Server | `BETTER_AUTH_URL` | Auth base URL (may fall back from Vercel origin) |
 | Server | `CORS_ORIGIN` | Browser origin allowed by the API |
 | Server | `NODE_ENV` | `development` \| `production` \| `test` |
+| Server | `RESEND_API_KEY` | Resend API credential; server-only |
+| Server | `RESEND_FROM_EMAIL` | Verified sender, e.g. `Feedline <auth@ikro.app>` |
 | Web | `VITE_SERVER_URL` | Public API URL for the browser client |
 
 `SKIP_ENV_VALIDATION` is for Docker image builds only. Do not set it for local `pnpm dev` or runtime deploys — missing configuration must fail clearly via Zod.
