@@ -91,6 +91,9 @@ describe("email/password authentication", () => {
       }),
     });
     const cookie = sessionCookie(signUpResponse);
+    const signUpBody = (await signUpResponse.clone().json()) as {
+      user: { id: string };
+    };
 
     const privateResponse = await authRequest("/trpc/privateData", {
       headers: { cookie: cookie ?? "" },
@@ -101,6 +104,7 @@ describe("email/password authentication", () => {
     expect(privateBody).toMatchObject({
       result: {
         data: {
+          ownerId: signUpBody.user.id,
           isGuest: false,
         },
       },
@@ -143,6 +147,29 @@ describe("email/password authentication", () => {
     });
 
     expect(response.status).toBe(401);
+  });
+
+  it("creates an anonymous session with guest authorization context", async () => {
+    const response = await authRequest("/api/auth/sign-in/anonymous", {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+    const cookie = sessionCookie(response);
+
+    expect(response.status).toBe(200);
+
+    const privateResponse = await authRequest("/trpc/privateData", {
+      headers: { cookie: cookie ?? "" },
+    });
+
+    expect(privateResponse.status).toBe(200);
+    expect(await privateResponse.json()).toMatchObject({
+      result: {
+        data: {
+          isGuest: true,
+        },
+      },
+    });
   });
 
   it("returns a safe error for invalid credentials", async () => {

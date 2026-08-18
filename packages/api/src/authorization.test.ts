@@ -38,6 +38,9 @@ describe("return path validation", () => {
     "javascript:alert(1)",
     "dashboard",
     "",
+    "/\\attacker.example",
+    "/dashboard\u0000",
+    "/dashboard\u007f",
   ])("rejects unsafe return path %s", (path) => {
     expect(isSafeReturnPath(path)).toBe(false);
   });

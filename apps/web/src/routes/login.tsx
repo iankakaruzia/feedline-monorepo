@@ -7,7 +7,10 @@ import SignUpForm from "@/components/sign-up-form";
 
 export const Route = createFileRoute("/login")({
   validateSearch: z.object({
-    returnTo: z.string().optional(),
+    returnTo: z.preprocess(
+      (value) => (typeof value === "string" ? value : undefined),
+      z.string().optional(),
+    ),
   }),
   component: RouteComponent,
 });
