@@ -32,7 +32,25 @@ export function normalizeRdf(root: Element, sourceUrl?: string): ParsedFeed {
     ? childElements(sequence, "li")
         .map((reference) => {
           const resource = attributeOf(reference, "resource");
-          return resource ? itemsByResource.get(resource) : undefined;
+          if (!resource) {
+            diagnostics.push({
+              code: "sequence_item_missing",
+              message: "RDF sequence member has no resource reference",
+            });
+            return undefined;
+          }
+          const normalizedResource =
+            resolveUrl(resource, sourceUrl) ?? resource;
+          const item =
+            itemsByResource.get(normalizedResource) ??
+            itemsByResource.get(resource);
+          if (!item) {
+            diagnostics.push({
+              code: "sequence_item_missing",
+              message: `RDF sequence member does not resolve to an item: ${resource}`,
+            });
+          }
+          return item;
         })
         .filter((item): item is Element => item !== undefined)
     : physicalItems;
@@ -41,13 +59,14 @@ export function normalizeRdf(root: Element, sourceUrl?: string): ParsedFeed {
       const title = childText(item, "title");
       const url = resolveUrl(childText(item, "link"), sourceUrl);
       const about = attributeOf(item, "about") ?? childText(item, "about");
+      const normalizedAbout = resolveUrl(about, sourceUrl) ?? about;
       const guid = childText(item, "guid");
       const publishedText = firstNonEmpty(
         childText(item, "date"),
         childText(item, "pubdate"),
       );
       const publishedAt = parseDate(publishedText);
-      const identity = firstNonEmpty(about, guid, url, title);
+      const identity = firstNonEmpty(normalizedAbout, guid, url, title);
       if (!identity || !title) {
         diagnostics.push({
           code: "entry_skipped",
@@ -57,7 +76,7 @@ export function normalizeRdf(root: Element, sourceUrl?: string): ParsedFeed {
       }
       return {
         identity:
-          about ??
+          normalizedAbout ??
           guid ??
           url ??
           fingerprint(
@@ -65,7 +84,8 @@ export function normalizeRdf(root: Element, sourceUrl?: string): ParsedFeed {
             textOf(firstChild(item, "description")),
             htmlContentOf(firstChild(item, "encoded")),
           ),
-        identityKind: about || guid ? "guid" : url ? "url" : "fingerprint",
+        identityKind:
+          normalizedAbout || guid ? "guid" : url ? "url" : "fingerprint",
         url,
         title,
         author: firstNonEmpty(

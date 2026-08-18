@@ -323,6 +323,23 @@ describe("parseFeed", () => {
     ]);
   });
 
+  it("diagnoses RDF sequence references that do not resolve to an item", () => {
+    const result = parseFeed(
+      `<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+        <channel><title>RDF</title><items><rdf:Seq>
+          <rdf:li rdf:resource="missing-item" />
+        </rdf:Seq></items></channel>
+        <item rdf:about="present-item"><title>Present</title></item>
+      </rdf:RDF>`,
+      { sourceUrl: "https://rdf.example/feed.xml" },
+    );
+
+    expect(result.entries).toEqual([]);
+    expect(result.diagnostics).toEqual([
+      expect.objectContaining({ code: "sequence_item_missing" }),
+    ]);
+  });
+
   it("uses rich RSS descriptions as full HTML when no encoded content exists", () => {
     const result = parseFeed(
       `<rss><channel><title>Feed</title><item><guid>1</guid><title>Entry</title>
