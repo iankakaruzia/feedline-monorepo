@@ -1,4 +1,5 @@
 import { protectedProcedure, publicProcedure, router } from "../index";
+import { preferencesRouter } from "./preferences";
 
 export const appRouter = router({
   healthCheck: publicProcedure.query(() => {
@@ -11,5 +12,6 @@ export const appRouter = router({
       isGuest: ctx.isGuest,
     };
   }),
+  preferences: preferencesRouter,
 });
 export type AppRouter = typeof appRouter;

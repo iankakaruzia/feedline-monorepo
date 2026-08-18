@@ -96,6 +96,83 @@ test("sign-up persists the session through refresh and sign-out returns home", a
   await expect(page.getByRole("button", { name: "Sign In" })).toBeVisible();
 });
 
+test("dashboard preferences persist through reload and announce success", async ({
+  page,
+}) => {
+  const email = `dashboard-preferences-${Date.now()}@example.com`;
+
+  await page.goto("/login");
+  await page.getByRole("button", { name: "Need an account? Sign Up" }).click();
+  await page.getByLabel("Name").fill("Preference Browser User");
+  await page.getByLabel("Email").fill(email);
+  await page
+    .getByLabel("Password", { exact: true })
+    .fill("correct horse battery staple");
+  await page.getByRole("button", { name: "Sign Up" }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+
+  await page.getByLabel("Layout").selectOption("split");
+  await expect(page.getByRole("status")).toContainText("Preferences saved");
+
+  await page.reload();
+  await expect(page.getByLabel("Layout")).toHaveValue("split");
+});
+
+test("dashboard preferences reconcile changes made in another tab", async ({
+  page,
+}) => {
+  const email = `dashboard-tabs-${Date.now()}@example.com`;
+
+  await page.goto("/login");
+  await page.getByRole("button", { name: "Need an account? Sign Up" }).click();
+  await page.getByLabel("Name").fill("Preference Tabs User");
+  await page.getByLabel("Email").fill(email);
+  await page
+    .getByLabel("Password", { exact: true })
+    .fill("correct horse battery staple");
+  await page.getByRole("button", { name: "Sign Up" }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+
+  const secondTab = await page.context().newPage();
+  await secondTab.goto("/dashboard");
+  await expect(secondTab.getByLabel("Layout")).toHaveValue("comfortable");
+
+  await page.getByLabel("Layout").selectOption("compact");
+  await expect(secondTab.getByRole("status")).toContainText(
+    "Preferences changed in another tab or device",
+  );
+  await expect(secondTab.getByLabel("Layout")).toHaveValue("compact");
+  await secondTab.close();
+});
+
+test("dashboard preferences roll back offline failures and support retry", async ({
+  page,
+}) => {
+  const email = `dashboard-offline-${Date.now()}@example.com`;
+
+  await page.goto("/login");
+  await page.getByRole("button", { name: "Need an account? Sign Up" }).click();
+  await page.getByLabel("Name").fill("Preference Offline User");
+  await page.getByLabel("Email").fill(email);
+  await page
+    .getByLabel("Password", { exact: true })
+    .fill("correct horse battery staple");
+  await page.getByRole("button", { name: "Sign Up" }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+
+  await page.route("**/trpc/preferences.update*", (route) => route.abort());
+  await page.getByLabel("Layout").selectOption("split");
+  await expect(page.getByRole("status")).toContainText(
+    "Previous values were restored",
+  );
+  await expect(page.getByLabel("Layout")).toHaveValue("comfortable");
+
+  await page.unroute("**/trpc/preferences.update*");
+  await page.getByRole("button", { name: "Retry save" }).click();
+  await expect(page.getByRole("status")).toContainText("Preferences saved");
+  await expect(page.getByLabel("Layout")).toHaveValue("split");
+});
+
 test("sign-in preserves email and exposes invalid credentials", async ({
   page,
 }) => {

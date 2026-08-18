@@ -2,7 +2,27 @@ import { initTRPC, TRPCError } from "@trpc/server";
 
 import type { Context } from "./context";
 
-export const t = initTRPC.context<Context>().create();
+export const t = initTRPC.context<Context>().create({
+  errorFormatter({ shape, error }) {
+    const cause = error.cause;
+    const preferenceConflict =
+      cause &&
+      typeof cause === "object" &&
+      "type" in cause &&
+      cause.type === "preference-conflict" &&
+      "snapshot" in cause
+        ? cause.snapshot
+        : null;
+
+    return {
+      ...shape,
+      data: {
+        ...shape.data,
+        preferenceConflict,
+      },
+    };
+  },
+});
 
 export const router = t.router;
 
