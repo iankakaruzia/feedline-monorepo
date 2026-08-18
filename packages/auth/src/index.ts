@@ -10,6 +10,8 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { createAuthMiddleware } from "better-auth/api";
 import { anonymous } from "better-auth/plugins";
 
+import { handleBackgroundTask } from "./background-tasks";
+
 const DUPLICATE_SIGN_UP_CODES = new Set([
   "USER_ALREADY_EXISTS",
   "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL",
@@ -81,9 +83,7 @@ export function createAuth(dependencies?: { email?: TransactionalEmail }) {
     baseURL: env.BETTER_AUTH_URL,
     advanced: {
       backgroundTasks: {
-        handler: (promise) => {
-          void promise;
-        },
+        handler: handleBackgroundTask,
       },
       defaultCookieAttributes: {
         sameSite: "lax",
