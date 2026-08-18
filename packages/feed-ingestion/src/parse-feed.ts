@@ -1,11 +1,11 @@
 import { DOMParser } from "@xmldom/xmldom";
 
-import type { ParsedFeed, ParseFeedOptions } from "./contract";
-import { FeedParserError } from "./errors";
-import { normalizeAtom } from "./formats/atom";
-import { normalizeRdf } from "./formats/rdf";
-import { normalizeRss } from "./formats/rss";
-import { localName } from "./xml";
+import type { ParsedFeed, ParseFeedOptions } from "./contract.js";
+import { FeedParserError } from "./errors.js";
+import { normalizeAtom } from "./formats/atom.js";
+import { normalizeRdf } from "./formats/rdf.js";
+import { normalizeRss } from "./formats/rss.js";
+import { localName } from "./xml.js";
 
 export function parseFeed(
   xml: string,
@@ -15,8 +15,11 @@ export function parseFeed(
     throw new FeedParserError("empty_input", "Feed XML is empty");
   const parserErrors: string[] = [];
   const document = new DOMParser({
-    errorHandler: (message) => {
-      if (!isRecoverableEntityError(message)) parserErrors.push(message);
+    errorHandler: (levelOrMessage, message) => {
+      const errorMessage = message ?? levelOrMessage;
+      if (!isRecoverableEntityError(errorMessage)) {
+        parserErrors.push(errorMessage);
+      }
     },
   }).parseFromString(xml, "application/xml");
   const root = document.documentElement;

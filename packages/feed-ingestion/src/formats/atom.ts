@@ -1,4 +1,4 @@
-import type { FeedDiagnostic, ParsedEntry, ParsedFeed } from "../contract";
+import type { FeedDiagnostic, ParsedEntry, ParsedFeed } from "../contract.js";
 import {
   atomLink,
   childElements,
@@ -10,12 +10,13 @@ import {
   parseDate,
   resolveUrl,
   textOf,
-} from "../xml";
+} from "../xml.js";
 
 function parseEntry(
   entry: Element,
   sourceUrl: string | undefined,
   diagnostics: FeedDiagnostic[],
+  feedAuthor: string | null,
 ): ParsedEntry | null {
   const title = childText(entry, "title");
   const url = atomLink(entry, "alternate", sourceUrl);
@@ -44,7 +45,11 @@ function parseEntry(
     identityKind: atomId ? "guid" : url ? "url" : "fingerprint",
     url,
     title,
-    author: firstNonEmpty(childText(author ?? entry, "name"), textOf(author)),
+    author: firstNonEmpty(
+      childText(author ?? entry, "name"),
+      textOf(author),
+      feedAuthor,
+    ),
     publishedAt,
     summary: textOf(summary),
     contentHtml: htmlContentOf(content),
@@ -53,8 +58,13 @@ function parseEntry(
 
 export function normalizeAtom(root: Element, sourceUrl?: string): ParsedFeed {
   const diagnostics: FeedDiagnostic[] = [];
+  const feedAuthorElement = firstChild(root, "author");
+  const feedAuthor = firstNonEmpty(
+    childText(feedAuthorElement ?? root, "name"),
+    textOf(feedAuthorElement),
+  );
   const entries = childElements(root, "entry")
-    .map((entry) => parseEntry(entry, sourceUrl, diagnostics))
+    .map((entry) => parseEntry(entry, sourceUrl, diagnostics, feedAuthor))
     .filter((entry): entry is ParsedEntry => entry !== null);
   const logo = childText(root, "logo") ?? childText(root, "icon");
   return {

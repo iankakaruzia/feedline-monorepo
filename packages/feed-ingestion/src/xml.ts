@@ -52,13 +52,30 @@ function decodeEntities(value: string): string {
     /&(#x[\da-f]+|#\d+|[a-z][a-z\d]+);/gi,
     (entity, name: string) => {
       if (name.startsWith("#x")) {
-        return String.fromCodePoint(Number.parseInt(name.slice(2), 16));
+        const codePoint = Number.parseInt(name.slice(2), 16);
+        return isValidXmlCodePoint(codePoint)
+          ? String.fromCodePoint(codePoint)
+          : entity;
       }
       if (name.startsWith("#")) {
-        return String.fromCodePoint(Number.parseInt(name.slice(1), 10));
+        const codePoint = Number.parseInt(name.slice(1), 10);
+        return isValidXmlCodePoint(codePoint)
+          ? String.fromCodePoint(codePoint)
+          : entity;
       }
       return namedEntities[name.toLowerCase()] ?? entity;
     },
+  );
+}
+
+function isValidXmlCodePoint(codePoint: number): boolean {
+  return (
+    codePoint === 0x9 ||
+    codePoint === 0xa ||
+    codePoint === 0xd ||
+    (codePoint >= 0x20 && codePoint <= 0xd7ff) ||
+    (codePoint >= 0xe000 && codePoint <= 0xfffd) ||
+    (codePoint >= 0x10000 && codePoint <= 0x10ffff)
   );
 }
 
@@ -157,8 +174,50 @@ export function parseDate(value: string | null): Date | null {
     )
       ? `${normalizedValue} UTC`
       : normalizedValue;
+  const calendar = calendarComponents(dateValue);
+  if (calendar && calendar.day > daysInMonth(calendar.year, calendar.month)) {
+    return null;
+  }
   const date = new Date(dateValue);
   return Number.isNaN(date.valueOf()) ? null : date;
+}
+
+function calendarComponents(
+  value: string,
+): { year: number; month: number; day: number } | null {
+  const iso = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) {
+    return {
+      year: Number(iso[1]),
+      month: Number(iso[2]),
+      day: Number(iso[3]),
+    };
+  }
+  const rfc = value.match(
+    /^(?:[A-Za-z]{3},?\s+)?(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})\s/,
+  );
+  if (!rfc) return null;
+  const month = [
+    "jan",
+    "feb",
+    "mar",
+    "apr",
+    "may",
+    "jun",
+    "jul",
+    "aug",
+    "sep",
+    "oct",
+    "nov",
+    "dec",
+  ].indexOf(rfc[2]?.toLowerCase() ?? "");
+  return month < 0
+    ? null
+    : { year: Number(rfc[3]), month: month + 1, day: Number(rfc[1]) };
+}
+
+function daysInMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
 export function fingerprint(...values: Array<string | null>): string {

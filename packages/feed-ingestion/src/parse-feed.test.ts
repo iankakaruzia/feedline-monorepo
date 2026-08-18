@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { FeedParserError } from "./errors";
-import { parseFeed } from "./index";
+import { FeedParserError } from "./errors.js";
+import { parseFeed } from "./index.js";
 
 function fixture(name: string): string {
   return readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
@@ -60,6 +60,7 @@ describe("parseFeed", () => {
     expect(result.title).toBe("Example & News");
     expect(result.siteUrl).toBe("https://example.com/");
     expect(result.iconUrl).toBe("https://example.com/icon.png");
+    expect(result.diagnostics).toEqual([]);
     expect(result.entries).toEqual([
       {
         identity: "item-1",
@@ -125,13 +126,23 @@ describe("parseFeed", () => {
     });
     expect(result.entries).toEqual([
       {
-        identity: "https://rdf.example/item",
+        identity: "https://rdf.example/item-2",
         identityKind: "guid",
-        url: "https://rdf.example/item",
-        title: "RDF item",
+        url: "https://rdf.example/item-2",
+        title: "RDF item two",
+        author: "Linus",
+        publishedAt: new Date("2024-01-16T10:30:00.000Z"),
+        summary: "RDF summary two",
+        contentHtml: null,
+      },
+      {
+        identity: "https://rdf.example/item-1",
+        identityKind: "guid",
+        url: "https://rdf.example/item-1",
+        title: "RDF item one",
         author: "Linus",
         publishedAt: new Date("2024-01-15T10:30:00.000Z"),
-        summary: "RDF summary",
+        summary: "RDF summary one",
         contentHtml: "<p>RDF content</p>",
       },
     ]);
@@ -202,6 +213,16 @@ describe("parseFeed", () => {
     expect(result.entries[0]?.author).toBe("Ada Lovelace");
   });
 
+  it("falls back to the Atom feed author", () => {
+    const result = parseFeed(
+      `<feed><title>Feed</title><author><name>Feed Author</name></author>
+        <entry><id>1</id><title>Entry</title></entry>
+      </feed>`,
+    );
+
+    expect(result.entries[0]?.author).toBe("Feed Author");
+  });
+
   it("normalizes timezone-less dates as UTC", () => {
     const result = parseFeed(
       `<rss><channel><title>Feed</title><item><guid>1</guid><title>Entry</title>
@@ -268,6 +289,38 @@ describe("parseFeed", () => {
     expect(result.entries[0]?.publishedAt).toEqual(
       new Date("2024-01-15T10:30:00.123Z"),
     );
+  });
+
+  it("rejects impossible calendar dates", () => {
+    const result = parseFeed(
+      `<rss><channel><title>Feed</title><item><guid>1</guid><title>Entry</title>
+        <pubDate>2024-02-30T10:30:00Z</pubDate>
+      </item></channel></rss>`,
+    );
+
+    expect(result.entries[0]?.publishedAt).toBeNull();
+  });
+
+  it("preserves invalid numeric entities without throwing", () => {
+    const result = parseFeed(
+      `<rss><channel><title>Bad &#x110000; title</title>
+        <item><guid>1</guid><title>Good &#x1F600;</title></item>
+      </channel></rss>`,
+    );
+
+    expect(result.title).toBeTruthy();
+    expect(result.entries[0]?.title).toContain("😀");
+  });
+
+  it("orders RDF entries according to rdf:Seq references", () => {
+    const result = parseFeed(fixture("rss-1-rdf.xml"), {
+      sourceUrl: "https://rdf.example/feed.xml",
+    });
+
+    expect(result.entries.map((entry) => entry.identity)).toEqual([
+      "https://rdf.example/item-2",
+      "https://rdf.example/item-1",
+    ]);
   });
 
   it("uses rich RSS descriptions as full HTML when no encoded content exists", () => {

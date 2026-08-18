@@ -5,6 +5,6 @@ export type {
   ParsedEntry,
   ParsedFeed,
   ParseFeedOptions,
-} from "./contract";
-export { FeedParserError } from "./errors";
-export { parseFeed } from "./parse-feed";
+} from "./contract.js";
+export { FeedParserError } from "./errors.js";
+export { parseFeed } from "./parse-feed.js";

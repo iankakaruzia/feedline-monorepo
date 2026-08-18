@@ -1,4 +1,4 @@
-import type { FeedDiagnostic, ParsedEntry, ParsedFeed } from "../contract";
+import type { FeedDiagnostic, ParsedEntry, ParsedFeed } from "../contract.js";
 import {
   childElements,
   childText,
@@ -10,7 +10,7 @@ import {
   resolveUrl,
   richHtmlContentOf,
   textOf,
-} from "../xml";
+} from "../xml.js";
 
 function parseItem(
   item: Element,

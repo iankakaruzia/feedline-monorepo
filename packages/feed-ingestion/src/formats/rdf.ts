@@ -1,4 +1,4 @@
-import type { FeedDiagnostic, ParsedEntry, ParsedFeed } from "../contract";
+import type { FeedDiagnostic, ParsedEntry, ParsedFeed } from "../contract.js";
 import {
   attributeOf,
   childElements,
@@ -10,13 +10,33 @@ import {
   parseDate,
   resolveUrl,
   textOf,
-} from "../xml";
+} from "../xml.js";
 
 export function normalizeRdf(root: Element, sourceUrl?: string): ParsedFeed {
   const channel = firstChild(root, "channel");
   if (!channel) throw new Error("missing channel");
   const diagnostics: FeedDiagnostic[] = [];
-  const entries = childElements(root, "item")
+  const physicalItems = childElements(root, "item");
+  const itemsByResource = new Map<string, Element>();
+  for (const item of physicalItems) {
+    const resource = attributeOf(item, "about");
+    if (resource) {
+      itemsByResource.set(resource, item);
+      const resolvedResource = resolveUrl(resource, sourceUrl);
+      if (resolvedResource) itemsByResource.set(resolvedResource, item);
+    }
+  }
+  const itemsContainer = firstChild(channel, "items");
+  const sequence = firstChild(itemsContainer ?? channel, "seq");
+  const items = sequence
+    ? childElements(sequence, "li")
+        .map((reference) => {
+          const resource = attributeOf(reference, "resource");
+          return resource ? itemsByResource.get(resource) : undefined;
+        })
+        .filter((item): item is Element => item !== undefined)
+    : physicalItems;
+  const entries = items
     .map((item): ParsedEntry | null => {
       const title = childText(item, "title");
       const url = resolveUrl(childText(item, "link"), sourceUrl);
