@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+
+import { db } from "@feedline-monorepo/db";
+import { category } from "@feedline-monorepo/db/schema/data-model";
 import { describe, expect, it } from "vitest";
 
 import { app } from "./app";
@@ -78,6 +81,144 @@ describe("email/password authentication", () => {
       headers: { cookie: cookie ?? "" },
     });
     expect(await expiredSessionResponse.json()).toBeNull();
+  });
+
+  it("scopes private procedures to the session owner", async () => {
+    const email = `private-${randomUUID()}@example.com`;
+    const signUpResponse = await authRequest("/api/auth/sign-up/email", {
+      method: "POST",
+      body: JSON.stringify({
+        name: "Private User",
+        email,
+        password: "correct horse battery staple",
+      }),
+    });
+    const cookie = sessionCookie(signUpResponse);
+    const signUpBody = (await signUpResponse.clone().json()) as {
+      user: { id: string };
+    };
+
+    const privateResponse = await authRequest("/trpc/privateData", {
+      headers: { cookie: cookie ?? "" },
+    });
+
+    expect(privateResponse.status).toBe(200);
+    const privateBody = await privateResponse.json();
+    expect(privateBody).toMatchObject({
+      result: {
+        data: {
+          ownerId: signUpBody.user.id,
+          isGuest: false,
+        },
+      },
+    });
+    expect(JSON.stringify(privateBody)).not.toContain(email);
+  });
+
+  it("rejects private procedures without a valid session", async () => {
+    const response = await authRequest("/trpc/privateData");
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({
+      error: {
+        data: {
+          code: "UNAUTHORIZED",
+        },
+      },
+    });
+  });
+
+  it("rejects a signed-out session from private procedures", async () => {
+    const email = `expired-private-${randomUUID()}@example.com`;
+    const signUpResponse = await authRequest("/api/auth/sign-up/email", {
+      method: "POST",
+      body: JSON.stringify({
+        name: "Expired Private User",
+        email,
+        password: "correct horse battery staple",
+      }),
+    });
+    const cookie = sessionCookie(signUpResponse);
+
+    await authRequest("/api/auth/sign-out", {
+      method: "POST",
+      headers: { cookie: cookie ?? "" },
+    });
+
+    const response = await authRequest("/trpc/privateData", {
+      headers: { cookie: cookie ?? "" },
+    });
+
+    expect(response.status).toBe(401);
+  });
+
+  it("creates an anonymous session with guest authorization context", async () => {
+    const response = await authRequest("/api/auth/sign-in/anonymous", {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+    const cookie = sessionCookie(response);
+
+    expect(response.status).toBe(200);
+
+    const privateResponse = await authRequest("/trpc/privateData", {
+      headers: { cookie: cookie ?? "" },
+    });
+
+    expect(privateResponse.status).toBe(200);
+    expect(await privateResponse.json()).toMatchObject({
+      result: {
+        data: {
+          isGuest: true,
+        },
+      },
+    });
+  });
+
+  it("retains guest-owned rows when linking an anonymous account", async () => {
+    const anonymousResponse = await authRequest("/api/auth/sign-in/anonymous", {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+    const cookie = sessionCookie(anonymousResponse);
+    const anonymousSession = (await anonymousResponse.clone().json()) as {
+      user: { id: string };
+    };
+    const guestCategory = {
+      id: randomUUID(),
+      ownerId: anonymousSession.user.id,
+      name: "Guest Retained",
+      normalizedName: `guest-retained-${randomUUID()}`,
+      position: 1,
+    };
+    await db.insert(category).values(guestCategory);
+
+    const email = `linked-${randomUUID()}@example.com`;
+    const signUpResponse = await authRequest("/api/auth/sign-up/email", {
+      method: "POST",
+      body: JSON.stringify({
+        name: "Linked User",
+        email,
+        password: "correct horse battery staple",
+      }),
+      headers: { cookie: cookie ?? "" },
+    });
+
+    expect(signUpResponse.status).toBe(200);
+    expect(
+      await db.query.user.findFirst({
+        where: (fields, operators) =>
+          operators.eq(fields.id, anonymousSession.user.id),
+      }),
+    ).toMatchObject({
+      id: anonymousSession.user.id,
+      isAnonymous: true,
+    });
+    expect(
+      await db.query.category.findFirst({
+        where: (fields, operators) => operators.eq(fields.id, guestCategory.id),
+      }),
+    ).toMatchObject(guestCategory);
   });
 
   it("returns a safe error for invalid credentials", async () => {

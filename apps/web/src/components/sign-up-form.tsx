@@ -2,24 +2,25 @@ import { Button } from "@feedline-monorepo/ui/components/button";
 import { Input } from "@feedline-monorepo/ui/components/input";
 import { Label } from "@feedline-monorepo/ui/components/label";
 import { useForm } from "@tanstack/react-form";
-import { useNavigate } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
 import z from "zod";
 
 import { authClient } from "@/lib/auth-client";
 import { getAuthErrorMessage } from "@/lib/auth-errors";
+import { getSafeReturnPath } from "@/lib/return-path";
 
 import Loader from "./loader";
 
 export default function SignUpForm({
+  returnTo,
   onSwitchToSignIn,
 }: {
+  returnTo?: string;
   onSwitchToSignIn: () => void;
 }) {
-  const navigate = useNavigate({
-    from: "/",
-  });
+  const router = useRouter();
   const { isPending } = authClient.useSession();
   const [serverError, setServerError] = useState<string | null>(null);
 
@@ -40,9 +41,7 @@ export default function SignUpForm({
         },
         {
           onSuccess: () => {
-            navigate({
-              to: "/dashboard",
-            });
+            router.history.push(getSafeReturnPath(returnTo));
             toast.success("Sign up successful");
           },
           onError: (error) => {

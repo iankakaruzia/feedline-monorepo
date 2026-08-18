@@ -4,6 +4,7 @@ import { env } from "@feedline-monorepo/env/server";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { createAuthMiddleware } from "better-auth/api";
+import { anonymous } from "better-auth/plugins";
 
 const DUPLICATE_SIGN_UP_CODES = new Set([
   "USER_ALREADY_EXISTS",
@@ -33,6 +34,9 @@ export function createAuth() {
       schema: schema,
     }),
     trustedOrigins: [env.CORS_ORIGIN],
+    rateLimit: {
+      enabled: env.NODE_ENV !== "test",
+    },
     emailAndPassword: {
       enabled: true,
     },
@@ -60,7 +64,7 @@ export function createAuth() {
         httpOnly: true,
       },
     },
-    plugins: [],
+    plugins: [anonymous({ disableDeleteAnonymousUser: true })],
   });
 }
 
