@@ -42,4 +42,29 @@ describe("preferences", () => {
       }),
     ).toEqual({ revision: 4, layout: "compact" });
   });
+
+  it("falls back when persisted scalar values are no longer supported", () => {
+    expect(
+      buildPreferenceSnapshot(
+        {
+          layout: "legacy",
+          refreshInterval: 999,
+          timezone: "Not/AZone",
+          revision: 7,
+        },
+        [],
+      ),
+    ).toMatchObject({
+      layout: "comfortable",
+      refreshInterval: 1800,
+      timezone: "UTC",
+      revision: 7,
+    });
+  });
+
+  it("rejects unknown timezone values", () => {
+    expect(() =>
+      preferencePatchSchema.parse({ revision: 0, timezone: "Not/AZone" }),
+    ).toThrow("Unknown time zone");
+  });
 });

@@ -7,6 +7,9 @@ import {
   type PreferenceStatus,
   preferenceStatusMessage,
 } from "@/lib/preferences";
+
+const TIME_ZONE_OPTIONS = ["UTC", ...Intl.supportedValuesOf("timeZone")];
+
 import { trpc } from "@/utils/trpc";
 
 export const Route = createFileRoute("/_auth/dashboard")({
@@ -143,6 +146,7 @@ function RouteComponent() {
   const updatePreference = (patch: {
     layout?: "comfortable" | "compact" | "split";
     refreshInterval?: 0 | 900 | 1800 | 3600;
+    timezone?: string;
   }) => {
     const revision = preferences.data?.revision;
     if (revision === undefined || isSaving) return;
@@ -244,6 +248,25 @@ function RouteComponent() {
                 <option value="900">Every 15 minutes</option>
                 <option value="1800">Every 30 minutes</option>
                 <option value="3600">Every hour</option>
+              </select>
+            </label>
+            <label className="grid gap-2 text-sm">
+              Timezone
+              <select
+                className="rounded-md border bg-background px-3 py-2"
+                value={preferences.data.timezone}
+                disabled={isSaving}
+                onChange={(event) =>
+                  updatePreference({ timezone: event.target.value })
+                }
+              >
+                {[
+                  ...new Set([preferences.data.timezone, ...TIME_ZONE_OPTIONS]),
+                ].map((timezone) => (
+                  <option key={timezone} value={timezone}>
+                    {timezone}
+                  </option>
+                ))}
               </select>
             </label>
           </div>

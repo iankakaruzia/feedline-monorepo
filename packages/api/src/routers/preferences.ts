@@ -4,13 +4,15 @@ import {
   userPreference,
 } from "@feedline-monorepo/db/schema/data-model";
 import { TRPCError } from "@trpc/server";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { protectedProcedure, router } from "../index";
 import {
   assertCompleteCategoryOrder,
   buildPreferenceSnapshot,
   type PreferenceCategory,
+  PreferenceConflictError,
+  type PreferenceSnapshot,
   preferencePatchSchema,
 } from "../preferences";
 
@@ -19,21 +21,16 @@ const reorderCategoriesSchema = z.object({
   orderedCategoryIds: z.array(z.string().uuid()),
 });
 
-function conflict(snapshot: unknown): never {
+function conflict(snapshot: PreferenceSnapshot): never {
   throw new TRPCError({
     code: "CONFLICT",
     message:
       "Preferences changed elsewhere. Review the latest values and try again.",
-    cause: { type: "preference-conflict", snapshot },
+    cause: new PreferenceConflictError(snapshot),
   });
 }
 
 async function readSnapshot(ownerId: string) {
-  await db
-    .insert(userPreference)
-    .values({ ownerId })
-    .onConflictDoNothing({ target: userPreference.ownerId });
-
   const [preference] = await db
     .select()
     .from(userPreference)
@@ -167,20 +164,25 @@ export const preferencesRouter = router({
             .set({ position: sql`${category.position} + ${temporaryOffset}` })
             .where(eq(category.ownerId, ctx.ownerId));
 
-          for (const [
-            position,
-            categoryId,
-          ] of input.orderedCategoryIds.entries()) {
-            await tx
-              .update(category)
-              .set({ position, updatedAt: new Date() })
-              .where(
-                and(
-                  eq(category.ownerId, ctx.ownerId),
-                  eq(category.id, categoryId),
-                ),
-              );
-          }
+          const positions = sql.join(
+            input.orderedCategoryIds.map(
+              (categoryId, position) =>
+                sql`WHEN ${category.id} = ${categoryId} THEN ${position}`,
+            ),
+            sql.raw(" "),
+          );
+          await tx
+            .update(category)
+            .set({
+              position: sql`CASE ${positions} ELSE ${category.position} END`,
+              updatedAt: new Date(),
+            })
+            .where(
+              and(
+                eq(category.ownerId, ctx.ownerId),
+                inArray(category.id, input.orderedCategoryIds),
+              ),
+            );
         }
 
         await tx

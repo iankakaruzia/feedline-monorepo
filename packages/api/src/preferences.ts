@@ -14,12 +14,27 @@ export const refreshIntervalSchema = z.union([
   z.literal(3600),
 ]);
 
+function isValidTimeZone(value: string) {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export const preferencePatchSchema = z
   .object({
     revision: z.number().int().nonnegative(),
     layout: layoutSchema.optional(),
     refreshInterval: refreshIntervalSchema.optional(),
-    timezone: z.string().trim().min(1).max(100).optional(),
+    timezone: z
+      .string()
+      .trim()
+      .min(1)
+      .max(100)
+      .refine(isValidTimeZone, { message: "Unknown time zone" })
+      .optional(),
   })
   .refine(
     ({ layout, refreshInterval, timezone }) =>
@@ -43,6 +58,16 @@ export type PreferenceSnapshot = {
   categories: PreferenceCategory[];
 };
 
+export class PreferenceConflictError extends Error {
+  readonly snapshot: PreferenceSnapshot;
+
+  constructor(snapshot: PreferenceSnapshot) {
+    super("Preferences changed elsewhere");
+    this.name = "PreferenceConflictError";
+    this.snapshot = snapshot;
+  }
+}
+
 type PersistedPreference = {
   layout: string;
   refreshInterval: number;
@@ -56,11 +81,19 @@ export function buildPreferenceSnapshot(
 ): PreferenceSnapshot {
   const parsed = preference
     ? {
-        layout: layoutSchema.parse(preference.layout),
-        refreshInterval: refreshIntervalSchema.parse(
-          preference.refreshInterval,
-        ),
-        timezone: preference.timezone,
+        layout:
+          layoutSchema.safeParse(preference.layout).data ??
+          DEFAULT_PREFERENCES.layout,
+        refreshInterval:
+          refreshIntervalSchema.safeParse(preference.refreshInterval).data ??
+          DEFAULT_PREFERENCES.refreshInterval,
+        timezone:
+          z
+            .string()
+            .trim()
+            .refine(isValidTimeZone)
+            .safeParse(preference.timezone).data ??
+          DEFAULT_PREFERENCES.timezone,
         revision: preference.revision,
       }
     : { ...DEFAULT_PREFERENCES, revision: 0 };

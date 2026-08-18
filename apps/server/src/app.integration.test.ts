@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { purgeExpiredGuests } from "@feedline-monorepo/api/guest-lifecycle";
 import { createAuth } from "@feedline-monorepo/auth";
 import { db } from "@feedline-monorepo/db";
 import { user } from "@feedline-monorepo/db/schema/auth";
@@ -561,7 +562,7 @@ describe("preference persistence", () => {
       }),
     });
     const cookie = sessionCookie(signUpResponse);
-    const user = (await signUpResponse.clone().json()) as {
+    const signUpBody = (await signUpResponse.clone().json()) as {
       user: { id: string };
     };
     const firstId = randomUUID();
@@ -570,14 +571,14 @@ describe("preference persistence", () => {
     await db.insert(category).values([
       {
         id: firstId,
-        ownerId: user.user.id,
+        ownerId: signUpBody.user.id,
         name: "First",
         normalizedName: `first-${firstId}`,
         position: 0,
       },
       {
         id: secondId,
-        ownerId: user.user.id,
+        ownerId: signUpBody.user.id,
         name: "Second",
         normalizedName: `second-${secondId}`,
         position: 1,
@@ -693,8 +694,7 @@ describe("preference persistence", () => {
       lastActiveAt: new Date(Date.now() - 25 * 60 * 60 * 1000),
     });
 
-    const response = await authRequest("/trpc/healthCheck");
-    expect(response.status).toBe(200);
+    await purgeExpiredGuests();
     expect(
       await db.query.user.findFirst({
         where: (fields, operators) => operators.eq(fields.id, ownerId),

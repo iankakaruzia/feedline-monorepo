@@ -113,9 +113,12 @@ test("dashboard preferences persist through reload and announce success", async 
 
   await page.getByLabel("Layout").selectOption("split");
   await expect(page.getByRole("status")).toContainText("Preferences saved");
+  await page.getByLabel("Timezone").selectOption("America/Los_Angeles");
+  await expect(page.getByRole("status")).toContainText("Preferences saved");
 
   await page.reload();
   await expect(page.getByLabel("Layout")).toHaveValue("split");
+  await expect(page.getByLabel("Timezone")).toHaveValue("America/Los_Angeles");
 });
 
 test("dashboard preferences reconcile changes made in another tab", async ({
