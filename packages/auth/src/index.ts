@@ -61,7 +61,7 @@ export function createAuth() {
         httpOnly: true,
       },
     },
-    plugins: [anonymous()],
+    plugins: [anonymous({ disableDeleteAnonymousUser: true })],
   });
 }
 

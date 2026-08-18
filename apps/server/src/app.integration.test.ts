@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+
+import { db } from "@feedline-monorepo/db";
+import { category } from "@feedline-monorepo/db/schema/data-model";
 import { describe, expect, it } from "vitest";
 
 import { app } from "./app";
@@ -170,6 +173,52 @@ describe("email/password authentication", () => {
         },
       },
     });
+  });
+
+  it("retains guest-owned rows when linking an anonymous account", async () => {
+    const anonymousResponse = await authRequest("/api/auth/sign-in/anonymous", {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+    const cookie = sessionCookie(anonymousResponse);
+    const anonymousSession = (await anonymousResponse.clone().json()) as {
+      user: { id: string };
+    };
+    const guestCategory = {
+      id: randomUUID(),
+      ownerId: anonymousSession.user.id,
+      name: "Guest Retained",
+      normalizedName: `guest-retained-${randomUUID()}`,
+      position: 1,
+    };
+    await db.insert(category).values(guestCategory);
+
+    const email = `linked-${randomUUID()}@example.com`;
+    const signUpResponse = await authRequest("/api/auth/sign-up/email", {
+      method: "POST",
+      body: JSON.stringify({
+        name: "Linked User",
+        email,
+        password: "correct horse battery staple",
+      }),
+      headers: { cookie: cookie ?? "" },
+    });
+
+    expect(signUpResponse.status).toBe(200);
+    expect(
+      await db.query.user.findFirst({
+        where: (fields, operators) =>
+          operators.eq(fields.id, anonymousSession.user.id),
+      }),
+    ).toMatchObject({
+      id: anonymousSession.user.id,
+      isAnonymous: true,
+    });
+    expect(
+      await db.query.category.findFirst({
+        where: (fields, operators) => operators.eq(fields.id, guestCategory.id),
+      }),
+    ).toMatchObject(guestCategory);
   });
 
   it("returns a safe error for invalid credentials", async () => {
