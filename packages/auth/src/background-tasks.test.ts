@@ -9,12 +9,17 @@ describe("auth background tasks", () => {
 
   it("reports rejected tasks without creating an unhandled rejection", async () => {
     const report = vi.spyOn(console, "error").mockImplementation(() => {});
-    const task = Promise.reject(new Error("delivery failed"));
+    const unhandledRejection = vi.fn();
+    process.on("unhandledRejection", unhandledRejection);
 
-    handleBackgroundTask(task);
-    await task.catch(() => {});
-    await Promise.resolve();
+    try {
+      handleBackgroundTask(Promise.reject(new Error("delivery failed")));
+      await new Promise((resolve) => setImmediate(resolve));
 
-    expect(report).toHaveBeenCalledWith("Better Auth background task failed");
+      expect(report).toHaveBeenCalledWith("Better Auth background task failed");
+      expect(unhandledRejection).not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", unhandledRejection);
+    }
   });
 });
