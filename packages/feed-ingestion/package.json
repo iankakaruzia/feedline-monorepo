@@ -1,0 +1,30 @@
+{
+  "name": "@feedline-monorepo/feed-ingestion",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "import": "./dist/*.js",
+      "default": "./dist/*.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b --pretty false",
+    "check-types": "tsc -b --pretty false"
+  },
+  "dependencies": {
+    "@xmldom/xmldom": "^0.8.11"
+  },
+  "devDependencies": {
+    "@feedline-monorepo/config": "workspace:*",
+    "typescript": "catalog:"
+  }
+}

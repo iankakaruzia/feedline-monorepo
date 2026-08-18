@@ -1,0 +1,362 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+import { FeedParserError } from "./errors.js";
+import { parseFeed } from "./index.js";
+
+function fixture(name: string): string {
+  return readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
+}
+
+describe("parseFeed", () => {
+  it("normalizes an RSS 2.0 channel and item", () => {
+    const result = parseFeed(
+      `<?xml version="1.0"?>
+      <rss version="2.0">
+        <channel>
+          <title>Example &amp; News</title>
+          <description>A useful feed</description>
+          <link>https://example.com/</link>
+          <item>
+            <guid>post-1</guid>
+            <link>https://example.com/post-1</link>
+            <title>Hello &amp; goodbye</title>
+            <author>Ada Lovelace</author>
+            <pubDate>Mon, 15 Jan 2024 10:30:00 GMT</pubDate>
+            <description>Short summary</description>
+          </item>
+        </channel>
+      </rss>`,
+    );
+
+    expect(result).toEqual({
+      format: "rss2",
+      title: "Example & News",
+      description: "A useful feed",
+      siteUrl: "https://example.com/",
+      iconUrl: null,
+      entries: [
+        {
+          identity: "post-1",
+          identityKind: "guid",
+          url: "https://example.com/post-1",
+          title: "Hello & goodbye",
+          author: "Ada Lovelace",
+          publishedAt: new Date("2024-01-15T10:30:00.000Z"),
+          summary: "Short summary",
+          contentHtml: null,
+        },
+      ],
+      diagnostics: [],
+    });
+  });
+
+  it("normalizes RSS 2.0 content, namespaces, fallbacks, and relative URLs", () => {
+    const result = parseFeed(fixture("rss-2.xml"), {
+      sourceUrl: "https://example.com/feed.xml",
+    });
+
+    expect(result.format).toBe("rss2");
+    expect(result.title).toBe("Example & News");
+    expect(result.siteUrl).toBe("https://example.com/");
+    expect(result.iconUrl).toBe("https://example.com/icon.png");
+    expect(result.diagnostics).toEqual([]);
+    expect(result.entries).toEqual([
+      {
+        identity: "item-1",
+        identityKind: "guid",
+        url: "https://example.com/posts/one",
+        title: "First — post",
+        author: "Ada",
+        publishedAt: new Date("2024-01-15T10:30:00.000Z"),
+        summary: "Summary",
+        contentHtml: "<p>Full content</p>",
+      },
+      {
+        identity:
+          "b5db15c9cf2464ad83e010170526ab34f43c6a837947917c33ac02a7cb70edc2",
+        identityKind: "fingerprint",
+        url: null,
+        title: "Second post",
+        author: null,
+        publishedAt: null,
+        summary: "No optional metadata",
+        contentHtml: null,
+      },
+    ]);
+  });
+
+  it("normalizes Atom entries and prefers alternate links", () => {
+    const result = parseFeed(fixture("atom-1.xml"), {
+      sourceUrl: "https://atom.example/feed.xml",
+    });
+
+    expect(result).toMatchObject({
+      format: "atom1",
+      title: "Atom Journal",
+      description: "Atom description",
+      siteUrl: "https://atom.example/",
+      iconUrl: "https://atom.example/icon.svg",
+    });
+    expect(result.entries).toEqual([
+      {
+        identity: "tag:atom.example,2024:one",
+        identityKind: "guid",
+        url: "https://atom.example/one",
+        title: "Atom entry",
+        author: "Grace Hopper",
+        publishedAt: new Date("2024-01-15T10:30:00.000Z"),
+        summary: "Atom summary",
+        contentHtml: "<p>Atom content</p>",
+      },
+    ]);
+  });
+
+  it("normalizes RSS 1.0 RDF channel and items", () => {
+    const result = parseFeed(fixture("rss-1-rdf.xml"), {
+      sourceUrl: "https://rdf.example/feed.xml",
+    });
+
+    expect(result).toMatchObject({
+      format: "rss1",
+      title: "RDF Journal",
+      description: "RDF description",
+      siteUrl: "https://rdf.example/",
+      iconUrl: "https://rdf.example/icon.png",
+    });
+    expect(result.entries).toEqual([
+      {
+        identity: "https://rdf.example/item-2",
+        identityKind: "guid",
+        url: "https://rdf.example/item-2",
+        title: "RDF item two",
+        author: "Linus",
+        publishedAt: new Date("2024-01-16T10:30:00.000Z"),
+        summary: "RDF summary two",
+        contentHtml: null,
+      },
+      {
+        identity: "https://rdf.example/item-1",
+        identityKind: "guid",
+        url: "https://rdf.example/item-1",
+        title: "RDF item one",
+        author: "Linus",
+        publishedAt: new Date("2024-01-15T10:30:00.000Z"),
+        summary: "RDF summary one",
+        contentHtml: "<p>RDF content</p>",
+      },
+    ]);
+  });
+
+  it("returns usable entries and diagnostics for partially malformed XML", () => {
+    const result = parseFeed(fixture("malformed-partial.xml"));
+
+    expect(result.entries.map((entry) => entry.identity)).toEqual([
+      "safe-1",
+      "safe-2",
+    ]);
+    expect(result.diagnostics).toEqual([
+      expect.objectContaining({ code: "malformed_xml" }),
+    ]);
+  });
+
+  it("throws a clear typed error for fully broken XML", () => {
+    expect(() => parseFeed(fixture("malformed-broken.xml"))).toThrowError(
+      expect.objectContaining({
+        name: "FeedParserError",
+        code: "malformed_xml",
+      }),
+    );
+  });
+
+  it("throws a clear typed error for unsupported XML roots", () => {
+    expect(() =>
+      parseFeed("<html><body>not a feed</body></html>"),
+    ).toThrowError(
+      new FeedParserError(
+        "unsupported_format",
+        "Unsupported feed root element: html",
+      ),
+    );
+  });
+
+  it("throws stable errors for empty and structurally incomplete feeds", () => {
+    expect(() => parseFeed(" \n ")).toThrowError(
+      expect.objectContaining({ code: "empty_input" }),
+    );
+    expect(() => parseFeed("<rss><not-channel /></rss>")).toThrowError(
+      expect.objectContaining({ code: "missing_feed_structure" }),
+    );
+  });
+
+  it("creates stable fingerprints when entries have no GUID or URL", () => {
+    const result = parseFeed(
+      `<rss><channel><title>Feed</title>
+        <item><title>Same title</title><description>First</description></item>
+        <item><title>Same title</title><description>Second</description></item>
+      </channel></rss>`,
+    );
+
+    expect(result.entries[0]?.identityKind).toBe("fingerprint");
+    expect(result.entries[1]?.identityKind).toBe("fingerprint");
+    expect(result.entries[0]?.identity).toMatch(/^[a-f0-9]{64}$/);
+    expect(result.entries[0]?.identity).not.toBe(result.entries[1]?.identity);
+  });
+
+  it("prefers an Atom author name over email metadata", () => {
+    const result = parseFeed(
+      `<feed><title>Feed</title><entry><id>1</id><title>Entry</title>
+        <author><name>Ada Lovelace</name><email>ada@example.com</email></author>
+      </entry></feed>`,
+    );
+
+    expect(result.entries[0]?.author).toBe("Ada Lovelace");
+  });
+
+  it("falls back to the Atom feed author", () => {
+    const result = parseFeed(
+      `<feed><title>Feed</title><author><name>Feed Author</name></author>
+        <entry><id>1</id><title>Entry</title></entry>
+      </feed>`,
+    );
+
+    expect(result.entries[0]?.author).toBe("Feed Author");
+  });
+
+  it("normalizes timezone-less dates as UTC", () => {
+    const result = parseFeed(
+      `<rss><channel><title>Feed</title><item><guid>1</guid><title>Entry</title>
+        <pubDate>2024-01-15T10:30:00</pubDate>
+      </item></channel></rss>`,
+    );
+
+    expect(result.entries[0]?.publishedAt).toEqual(
+      new Date("2024-01-15T10:30:00.000Z"),
+    );
+  });
+
+  it("decodes escaped RSS full HTML content", () => {
+    const result = parseFeed(
+      `<rss><channel><title>Feed</title><item><guid>1</guid><title>Entry</title>
+        <content:encoded xmlns:content="http://purl.org/rss/1.0/modules/content/">&lt;p&gt;HTML&lt;/p&gt;</content:encoded>
+      </item></channel></rss>`,
+    );
+
+    expect(result.entries[0]?.contentHtml).toBe("<p>HTML</p>");
+  });
+
+  it("decodes escaped RSS HTML when text precedes the markup", () => {
+    const result = parseFeed(
+      `<rss><channel><title>Feed</title><item><guid>1</guid><title>Entry</title>
+        <content:encoded xmlns:content="http://purl.org/rss/1.0/modules/content/">Intro &lt;p&gt;HTML&lt;/p&gt;</content:encoded>
+      </item></channel></rss>`,
+    );
+
+    expect(result.entries[0]?.contentHtml).toBe("Intro <p>HTML</p>");
+  });
+
+  it("normalizes timezone-less RFC dates as UTC", () => {
+    const result = parseFeed(
+      `<rss><channel><title>Feed</title><item><guid>1</guid><title>Entry</title>
+        <pubDate>Mon, 15 Jan 2024 10:30:00</pubDate>
+      </item></channel></rss>`,
+    );
+
+    expect(result.entries[0]?.publishedAt).toEqual(
+      new Date("2024-01-15T10:30:00.000Z"),
+    );
+  });
+
+  it("normalizes space-separated timezone-less timestamps as UTC", () => {
+    const result = parseFeed(
+      `<rss><channel><title>Feed</title><item><guid>1</guid><title>Entry</title>
+        <pubDate>2024-01-15 10:30:00</pubDate>
+      </item></channel></rss>`,
+    );
+
+    expect(result.entries[0]?.publishedAt).toEqual(
+      new Date("2024-01-15T10:30:00.000Z"),
+    );
+  });
+
+  it("normalizes fractional space-separated timestamps as UTC", () => {
+    const result = parseFeed(
+      `<rss><channel><title>Feed</title><item><guid>1</guid><title>Entry</title>
+        <pubDate>2024-01-15 10:30:00.123</pubDate>
+      </item></channel></rss>`,
+    );
+
+    expect(result.entries[0]?.publishedAt).toEqual(
+      new Date("2024-01-15T10:30:00.123Z"),
+    );
+  });
+
+  it("rejects impossible calendar dates", () => {
+    const result = parseFeed(
+      `<rss><channel><title>Feed</title><item><guid>1</guid><title>Entry</title>
+        <pubDate>2024-02-30T10:30:00Z</pubDate>
+      </item></channel></rss>`,
+    );
+
+    expect(result.entries[0]?.publishedAt).toBeNull();
+  });
+
+  it("preserves invalid numeric entities without throwing", () => {
+    const result = parseFeed(
+      `<rss><channel><title>Bad &#x110000; title</title>
+        <item><guid>1</guid><title>Good &#x1F600;</title></item>
+      </channel></rss>`,
+    );
+
+    expect(result.title).toBeTruthy();
+    expect(result.entries[0]?.title).toContain("😀");
+  });
+
+  it("orders RDF entries according to rdf:Seq references", () => {
+    const result = parseFeed(fixture("rss-1-rdf.xml"), {
+      sourceUrl: "https://rdf.example/feed.xml",
+    });
+
+    expect(result.entries.map((entry) => entry.identity)).toEqual([
+      "https://rdf.example/item-2",
+      "https://rdf.example/item-1",
+    ]);
+  });
+
+  it("diagnoses RDF sequence references that do not resolve to an item", () => {
+    const result = parseFeed(
+      `<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+        <channel><title>RDF</title><items><rdf:Seq>
+          <rdf:li rdf:resource="missing-item" />
+        </rdf:Seq></items></channel>
+        <item rdf:about="present-item"><title>Present</title></item>
+      </rdf:RDF>`,
+      { sourceUrl: "https://rdf.example/feed.xml" },
+    );
+
+    expect(result.entries).toEqual([]);
+    expect(result.diagnostics).toEqual([
+      expect.objectContaining({ code: "sequence_item_missing" }),
+    ]);
+  });
+
+  it("uses rich RSS descriptions as full HTML when no encoded content exists", () => {
+    const result = parseFeed(
+      `<rss><channel><title>Feed</title><item><guid>1</guid><title>Entry</title>
+        <description><![CDATA[<p>Article body</p>]]></description>
+      </item></channel></rss>`,
+    );
+
+    expect(result.entries[0]?.contentHtml).toBe("<p>Article body</p>");
+  });
+
+  it("preserves escaped text inside CDATA HTML", () => {
+    const result = parseFeed(
+      `<rss><channel><title>Feed</title><item><guid>1</guid><title>Entry</title>
+        <content:encoded xmlns:content="http://purl.org/rss/1.0/modules/content/"><![CDATA[<p>&lt;tag&gt;</p>]]></content:encoded>
+      </item></channel></rss>`,
+    );
+
+    expect(result.entries[0]?.contentHtml).toBe("<p>&lt;tag&gt;</p>");
+  });
+});

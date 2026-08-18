@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+  xmlns="http://purl.org/rss/1.0/"
+  xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel rdf:about="https://rdf.example/">
+    <title>RDF Journal</title>
+    <description>RDF description</description>
+    <link>https://rdf.example/</link>
+    <items>
+      <rdf:Seq>
+        <rdf:li rdf:resource="item-2" />
+        <rdf:li rdf:resource="item-1" />
+      </rdf:Seq>
+    </items>
+  </channel>
+  <image rdf:resource="/icon.png" />
+  <item rdf:about="item-1">
+    <title>RDF item one</title>
+    <link>https://rdf.example/item-1</link>
+    <dc:creator>Linus</dc:creator>
+    <dc:date>2024-01-15T10:30:00Z</dc:date>
+    <description>RDF summary one</description>
+    <content:encoded xmlns:content="http://purl.org/rss/1.0/modules/content/"><![CDATA[<p>RDF content</p>]]></content:encoded>
+  </item>
+  <item rdf:about="item-2">
+    <title>RDF item two</title>
+    <link>https://rdf.example/item-2</link>
+    <dc:creator>Linus</dc:creator>
+    <dc:date>2024-01-16T10:30:00Z</dc:date>
+    <description>RDF summary two</description>
+  </item>
+</rdf:RDF>
