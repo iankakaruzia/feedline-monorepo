@@ -60,6 +60,18 @@ describe("PER-24 migrated database", () => {
     ]);
   });
 
+  it("adds a default revision for preference compare-and-swap writes", async () => {
+    const columns = await pool.query<{ column_default: string | null }>(`
+      SELECT column_default
+      FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND table_name = 'user_preference'
+        AND column_name = 'revision'
+    `);
+
+    expect(columns.rows).toEqual([{ column_default: "0" }]);
+  });
+
   it("creates a generated search document and enforces owner/category pairing", async () => {
     const userId = `schema-test-${Date.now()}`;
     const categoryId = crypto.randomUUID();

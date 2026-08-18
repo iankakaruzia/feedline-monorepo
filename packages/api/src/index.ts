@@ -1,8 +1,32 @@
 import { initTRPC, TRPCError } from "@trpc/server";
 
 import type { Context } from "./context";
+import { PreferenceConflictError } from "./preferences";
 
-export const t = initTRPC.context<Context>().create();
+function getPreferenceConflictSnapshot(error: unknown) {
+  let current: unknown = error;
+  while (current && typeof current === "object") {
+    if (current instanceof PreferenceConflictError) {
+      return current.snapshot;
+    }
+    current = "cause" in current ? current.cause : null;
+  }
+  return null;
+}
+
+export const t = initTRPC.context<Context>().create({
+  errorFormatter({ shape, error }) {
+    const preferenceConflict = getPreferenceConflictSnapshot(error);
+
+    return {
+      ...shape,
+      data: {
+        ...shape.data,
+        preferenceConflict,
+      },
+    };
+  },
+});
 
 export const router = t.router;
 

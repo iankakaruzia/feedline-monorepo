@@ -251,6 +251,7 @@ export const userPreference = pgTable("user_preference", {
   layout: text("layout").default("comfortable").notNull(),
   refreshInterval: integer("refresh_interval").default(1800).notNull(),
   timezone: text("timezone").default("UTC").notNull(),
+  revision: integer("revision").default(0).notNull(),
   createdAt: instant("created_at").defaultNow().notNull(),
   updatedAt: instant("updated_at").defaultNow().notNull(),
 });

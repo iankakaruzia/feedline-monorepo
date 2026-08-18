@@ -2,6 +2,7 @@ import { auth } from "@feedline-monorepo/auth";
 import type { Context as HonoContext } from "hono";
 
 import { getAuthorizationContext } from "./authorization";
+import { scheduleGuestPurge, touchGuest } from "./guest-lifecycle";
 
 export type CreateContextOptions = {
   context: HonoContext;
@@ -12,6 +13,10 @@ export async function createContext({ context }: CreateContextOptions) {
     headers: context.req.raw.headers,
   });
   const authorization = getAuthorizationContext(session);
+  if (authorization?.isGuest) {
+    await touchGuest(authorization.ownerId);
+  }
+  scheduleGuestPurge();
 
   return {
     auth: authorization,

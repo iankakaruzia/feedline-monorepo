@@ -284,6 +284,9 @@ importers:
       dotenv:
         specifier: 'catalog:'
         version: 17.4.2
+      drizzle-orm:
+        specifier: ^0.45.2
+        version: 0.45.2(@types/pg@8.20.4)(kysely@0.29.4)(pg@8.22.0)
       zod:
         specifier: 'catalog:'
         version: 4.4.3

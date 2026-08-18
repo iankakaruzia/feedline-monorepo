@@ -34,4 +34,8 @@ describe("PER-24 data model", () => {
     expect(getTableName(subscription)).toBe("subscription");
     expect(getTableName(readingActivity)).toBe("reading_activity");
   });
+
+  it("tracks a monotonic revision for concurrent preference writes", () => {
+    expect(userPreference.revision).toBeDefined();
+  });
 });

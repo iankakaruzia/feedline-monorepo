@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { purgeExpiredGuests } from "@feedline-monorepo/api/guest-lifecycle";
 import { createAuth } from "@feedline-monorepo/auth";
 import { db } from "@feedline-monorepo/db";
+import { user } from "@feedline-monorepo/db/schema/auth";
 import { category } from "@feedline-monorepo/db/schema/data-model";
 import { describe, expect, it } from "vitest";
 
@@ -479,5 +481,224 @@ describe("email/password authentication", () => {
       "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL",
     );
     expect(JSON.stringify(duplicateBody)).not.toContain("second password");
+  });
+});
+
+describe("preference persistence", () => {
+  it("persists preferences and rejects stale revisions", async () => {
+    const signUpResponse = await authRequest("/api/auth/sign-up/email", {
+      method: "POST",
+      body: JSON.stringify({
+        name: "Preference User",
+        email: `preferences-${randomUUID()}@example.com`,
+        password: "correct horse battery staple",
+      }),
+    });
+    const cookie = sessionCookie(signUpResponse);
+
+    const initialResponse = await authRequest("/trpc/preferences.get", {
+      headers: { cookie: cookie ?? "" },
+    });
+    expect(initialResponse.status).toBe(200);
+    const initialBody = (await initialResponse.json()) as {
+      result: { data: { layout: string; revision: number } };
+    };
+    expect(initialBody.result.data).toMatchObject({
+      layout: "comfortable",
+      refreshInterval: 1800,
+      revision: 0,
+    });
+
+    const updateResponse = await authRequest(
+      "/trpc/preferences.update?batch=1",
+      {
+        method: "POST",
+        headers: { cookie: cookie ?? "" },
+        body: JSON.stringify({
+          0: { revision: 0, layout: "compact" },
+        }),
+      },
+    );
+    expect(updateResponse.status).toBe(200);
+    expect(await updateResponse.json()).toMatchObject([
+      {
+        result: { data: { layout: "compact", revision: 1 } },
+      },
+    ]);
+
+    const staleResponse = await authRequest(
+      "/trpc/preferences.update?batch=1",
+      {
+        method: "POST",
+        headers: { cookie: cookie ?? "" },
+        body: JSON.stringify({
+          0: { revision: 0, layout: "split" },
+        }),
+      },
+    );
+    expect(staleResponse.status).toBe(409);
+    expect(await staleResponse.json()).toMatchObject([
+      {
+        error: {
+          data: {
+            code: "CONFLICT",
+            preferenceConflict: {
+              layout: "compact",
+              revision: 1,
+            },
+          },
+        },
+      },
+    ]);
+  });
+
+  it("reorders only the current owner's categories in one revisioned write", async () => {
+    const signUpResponse = await authRequest("/api/auth/sign-up/email", {
+      method: "POST",
+      body: JSON.stringify({
+        name: "Category Preference User",
+        email: `category-preferences-${randomUUID()}@example.com`,
+        password: "correct horse battery staple",
+      }),
+    });
+    const cookie = sessionCookie(signUpResponse);
+    const signUpBody = (await signUpResponse.clone().json()) as {
+      user: { id: string };
+    };
+    const firstId = randomUUID();
+    const secondId = randomUUID();
+
+    await db.insert(category).values([
+      {
+        id: firstId,
+        ownerId: signUpBody.user.id,
+        name: "First",
+        normalizedName: `first-${firstId}`,
+        position: 0,
+      },
+      {
+        id: secondId,
+        ownerId: signUpBody.user.id,
+        name: "Second",
+        normalizedName: `second-${secondId}`,
+        position: 1,
+      },
+    ]);
+
+    const response = await authRequest(
+      "/trpc/preferences.reorderCategories?batch=1",
+      {
+        method: "POST",
+        headers: { cookie: cookie ?? "" },
+        body: JSON.stringify({
+          0: { revision: 0, orderedCategoryIds: [secondId, firstId] },
+        }),
+      },
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject([
+      {
+        result: {
+          data: {
+            revision: 1,
+            categories: [
+              { id: secondId, position: 0 },
+              { id: firstId, position: 1 },
+            ],
+          },
+        },
+      },
+    ]);
+  });
+
+  it("serializes concurrent writes so one stale mutation is rejected", async () => {
+    const signUpResponse = await authRequest("/api/auth/sign-up/email", {
+      method: "POST",
+      body: JSON.stringify({
+        name: "Concurrent Preference User",
+        email: `concurrent-preferences-${randomUUID()}@example.com`,
+        password: "correct horse battery staple",
+      }),
+    });
+    const cookie = sessionCookie(signUpResponse);
+    const request = (layout: "compact" | "split") =>
+      authRequest("/trpc/preferences.update?batch=1", {
+        method: "POST",
+        headers: { cookie: cookie ?? "" },
+        body: JSON.stringify({
+          0: { revision: 0, layout },
+        }),
+      });
+
+    const responses = await Promise.all([request("compact"), request("split")]);
+
+    expect(responses.map((response) => response.status).sort()).toEqual([
+      200, 409,
+    ]);
+  });
+
+  it("keeps guest preferences behind the guest session boundary", async () => {
+    const guestResponse = await authRequest("/api/auth/sign-in/anonymous", {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+    const cookie = sessionCookie(guestResponse);
+
+    const preferenceResponse = await authRequest("/trpc/preferences.get", {
+      headers: { cookie: cookie ?? "" },
+    });
+    expect(preferenceResponse.status).toBe(200);
+    const updateResponse = await authRequest(
+      "/trpc/preferences.update?batch=1",
+      {
+        method: "POST",
+        headers: { cookie: cookie ?? "" },
+        body: JSON.stringify({
+          0: { revision: 0, layout: "split" },
+        }),
+      },
+    );
+    expect(updateResponse.status).toBe(200);
+
+    await authRequest("/api/auth/sign-out", {
+      method: "POST",
+      headers: { cookie: cookie ?? "" },
+    });
+
+    const expiredResponse = await authRequest("/trpc/preferences.get", {
+      headers: { cookie: cookie ?? "" },
+    });
+    expect(expiredResponse.status).toBe(401);
+
+    const newGuestResponse = await authRequest("/api/auth/sign-in/anonymous", {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+    const newGuestCookie = sessionCookie(newGuestResponse);
+    const newGuestPreferences = await authRequest("/trpc/preferences.get", {
+      headers: { cookie: newGuestCookie ?? "" },
+    });
+    expect(await newGuestPreferences.json()).toMatchObject({
+      result: { data: { layout: "comfortable", revision: 0 } },
+    });
+  });
+
+  it("purges anonymous owners after 24 hours of inactivity", async () => {
+    const ownerId = `expired-guest-${randomUUID()}`;
+    await db.insert(user).values({
+      id: ownerId,
+      name: "Expired Guest",
+      email: `${ownerId}@example.com`,
+      isAnonymous: true,
+      lastActiveAt: new Date(Date.now() - 25 * 60 * 60 * 1000),
+    });
+
+    await purgeExpiredGuests();
+    expect(
+      await db.query.user.findFirst({
+        where: (fields, operators) => operators.eq(fields.id, ownerId),
+      }),
+    ).toBeUndefined();
   });
 });
