@@ -144,7 +144,7 @@ jobs:
       BETTER_AUTH_URL: http://localhost:3000
       CORS_ORIGIN: http://localhost:3001
       VITE_SERVER_URL: http://localhost:3000
-      NODE_ENV: production
+      NODE_ENV: test
 
     steps:
       - name: Checkout

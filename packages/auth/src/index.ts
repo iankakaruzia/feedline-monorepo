@@ -34,6 +34,9 @@ export function createAuth() {
       schema: schema,
     }),
     trustedOrigins: [env.CORS_ORIGIN],
+    rateLimit: {
+      enabled: env.NODE_ENV !== "test",
+    },
     emailAndPassword: {
       enabled: true,
     },
