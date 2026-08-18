@@ -109,6 +109,60 @@ describe("email/password authentication", () => {
     expect(await unknownResetResponse.json()).toEqual(resetBody);
   });
 
+  it("does not wait for password reset delivery before responding", async () => {
+    let releaseDelivery!: () => void;
+    const delivery = new Promise<void>((resolve) => {
+      releaseDelivery = resolve;
+    });
+    const testAuth = createAuth({
+      email: {
+        sendPasswordResetEmail: async () => {
+          await delivery;
+        },
+      },
+    });
+    const email = `delayed-reset-${randomUUID()}@example.com`;
+
+    await testAuth.handler(
+      new Request("http://localhost:3000/api/auth/sign-up/email", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: "Delayed Reset User",
+          email,
+          password: "correct horse battery staple",
+        }),
+      }),
+    );
+
+    const existingResponse = testAuth.handler(
+      new Request("http://localhost:3000/api/auth/request-password-reset", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email }),
+      }),
+    );
+    const existingCompleted = await Promise.race([
+      existingResponse.then(() => true),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 500)),
+    ]);
+    expect(existingCompleted).toBe(true);
+
+    const unknownResponse = testAuth.handler(
+      new Request("http://localhost:3000/api/auth/request-password-reset", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: `missing-${randomUUID()}@example.com` }),
+      }),
+    );
+    const unknownCompleted = await Promise.race([
+      unknownResponse.then(() => true),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 500)),
+    ]);
+    expect(unknownCompleted).toBe(true);
+    releaseDelivery();
+  });
+
   it("accepts a reset token once and revokes existing sessions", async () => {
     const emails: Array<{ recipient: string; resetUrl: string }> = [];
     const testAuth = createAuth({

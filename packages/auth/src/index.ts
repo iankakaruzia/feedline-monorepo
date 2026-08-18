@@ -80,6 +80,11 @@ export function createAuth(dependencies?: { email?: TransactionalEmail }) {
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.BETTER_AUTH_URL,
     advanced: {
+      backgroundTasks: {
+        handler: (promise) => {
+          void promise;
+        },
+      },
       defaultCookieAttributes: {
         sameSite: "lax",
         secure: env.NODE_ENV === "production",
