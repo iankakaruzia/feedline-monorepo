@@ -23,9 +23,7 @@ export function firstChild(element: Element, name: string): Element | null {
 }
 
 export function textOf(element: Element | null): string | null {
-  const rawValue = element?.textContent?.trim() ?? "";
-  const value =
-    element && hasCdata(element) ? decodeCdataEntities(rawValue) : rawValue;
+  const value = element ? textContentOf(element).trim() : "";
   return value ? value : null;
 }
 
@@ -128,24 +126,33 @@ export function innerXml(element: Element | null): string | null {
 
 export function htmlContentOf(element: Element | null): string | null {
   if (!element) return null;
-  const text = element.textContent?.trim() || null;
-  const content = hasCdata(element) && text ? decodeCdataEntities(text) : text;
+  const content = textContentOf(element).trim() || null;
   return attributeOf(element, "type") === "html"
     ? content
-    : hasCdata(element)
+    : content?.startsWith("<") || content?.match(/<\/?[a-z][^>]*>/i)
       ? content
-      : content?.startsWith("<") || content?.match(/<\/?[a-z][^>]*>/i)
-        ? content
-        : innerXml(element);
+      : innerXml(element);
 }
 
-function hasCdata(element: Element): boolean {
-  return Array.from(element.childNodes).some((child) => child.nodeType === 4);
+function textContentOf(element: Element): string {
+  let value = "";
+  for (let index = 0; index < element.childNodes.length; index += 1) {
+    const child = element.childNodes.item(index);
+    if (!child) continue;
+    if (child.nodeType === 4) {
+      value += decodeCdataEntities(child.nodeValue ?? "");
+    } else if (child.nodeType === 1) {
+      value += textContentOf(child as Element);
+    } else {
+      value += child.nodeValue ?? "";
+    }
+  }
+  return value;
 }
 
 export function richHtmlContentOf(element: Element | null): string | null {
   if (!element) return null;
-  const text = element.textContent?.trim() ?? "";
+  const text = textContentOf(element).trim();
   const hasMarkup =
     Array.from(element.childNodes).some((child) => child.nodeType === 4) ||
     childElements(element).length > 0 ||

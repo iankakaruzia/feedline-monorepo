@@ -103,6 +103,16 @@ describe("parseFeed", () => {
     expect(result.entries[0]?.summary).toBe("Summary …");
   });
 
+  it("does not double-decode ordinary text next to CDATA", () => {
+    const result = parseFeed(
+      `<rss><channel><title>Feed</title><item><guid>1</guid>
+        <title>A &amp;amp; <![CDATA[B &amp;amp;]]></title>
+      </item></channel></rss>`,
+    );
+
+    expect(result.entries[0]?.title).toBe("A &amp; B &amp;");
+  });
+
   it.each([
     ["Monday, 15 Jan 2024 10:30:00 +0530", "2024-01-15T05:00:00.000Z"],
     ["15 Jan 2024 10:30:00 -0400", "2024-01-15T14:30:00.000Z"],
