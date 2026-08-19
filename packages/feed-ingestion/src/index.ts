@@ -2,6 +2,7 @@ export type {
   EntryIdentityKind,
   FeedDiagnostic,
   FeedFormat,
+  FeedInput,
   ParsedEntry,
   ParsedFeed,
   ParseFeedOptions,

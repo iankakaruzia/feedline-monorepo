@@ -23,31 +23,39 @@ export function firstChild(element: Element, name: string): Element | null {
 }
 
 export function textOf(element: Element | null): string | null {
-  const value = decodeEntities(element?.textContent?.trim() ?? "");
+  const value = element ? textContentOf(element).trim() : "";
   return value ? value : null;
 }
 
-function decodeEntities(value: string): string {
-  const namedEntities: Record<string, string> = {
-    amp: "&",
-    apos: "'",
-    bull: "•",
-    copy: "©",
-    gt: ">",
-    hellip: "…",
-    ldquo: "“",
-    laquo: "«",
-    lsquo: "‘",
-    lt: "<",
-    mdash: "—",
-    nbsp: "\u00a0",
-    ndash: "–",
-    quot: '"',
-    raquo: "»",
-    rdquo: "”",
-    rsquo: "’",
-    trade: "™",
-  };
+const htmlEntities: Record<string, number> = {
+  bull: 0x2022,
+  copy: 0xa9,
+  hellip: 0x2026,
+  ldquo: 0x201c,
+  laquo: 0xab,
+  lsquo: 0x2018,
+  mdash: 0x2014,
+  nbsp: 0xa0,
+  ndash: 0x2013,
+  raquo: 0xbb,
+  rdquo: 0x201d,
+  rsquo: 0x2019,
+  trade: 0x2122,
+};
+
+const xmlEntities = new Set(["amp", "apos", "gt", "lt", "quot"]);
+
+export function normalizeHtmlEntities(value: string): string {
+  return value.replace(/&([a-z][a-z\d]+);/gi, (entity, name: string) => {
+    const normalizedName = name.toLowerCase();
+    if (xmlEntities.has(normalizedName)) return entity;
+    return htmlEntities[normalizedName]
+      ? `&#${htmlEntities[normalizedName]};`
+      : entity;
+  });
+}
+
+function decodeCdataEntities(value: string): string {
   return value.replace(
     /&(#x[\da-f]+|#\d+|[a-z][a-z\d]+);/gi,
     (entity, name: string) => {
@@ -63,7 +71,11 @@ function decodeEntities(value: string): string {
           ? String.fromCodePoint(codePoint)
           : entity;
       }
-      return namedEntities[name.toLowerCase()] ?? entity;
+      const normalizedName = name.toLowerCase();
+      if (normalizedName === "amp") return "&";
+      if (xmlEntities.has(normalizedName)) return entity;
+      const codePoint = htmlEntities[normalizedName];
+      return codePoint ? String.fromCodePoint(codePoint) : entity;
     },
   );
 }
@@ -114,23 +126,33 @@ export function innerXml(element: Element | null): string | null {
 
 export function htmlContentOf(element: Element | null): string | null {
   if (!element) return null;
-  const text = element.textContent?.trim() || null;
-  const decodedText = text ? decodeEntities(text) : null;
-  const hasCdata = Array.from(element.childNodes).some(
-    (child) => child.nodeType === 4,
-  );
+  const content = textContentOf(element).trim() || null;
   return attributeOf(element, "type") === "html"
-    ? decodedText
-    : hasCdata
-      ? text
-      : decodedText?.startsWith("<") || decodedText?.match(/<\/?[a-z][^>]*>/i)
-        ? decodedText
-        : innerXml(element);
+    ? content
+    : content?.startsWith("<") || content?.match(/<\/?[a-z][^>]*>/i)
+      ? content
+      : innerXml(element);
+}
+
+function textContentOf(element: Element): string {
+  let value = "";
+  for (let index = 0; index < element.childNodes.length; index += 1) {
+    const child = element.childNodes.item(index);
+    if (!child) continue;
+    if (child.nodeType === 4) {
+      value += decodeCdataEntities(child.nodeValue ?? "");
+    } else if (child.nodeType === 1) {
+      value += textContentOf(child as Element);
+    } else {
+      value += child.nodeValue ?? "";
+    }
+  }
+  return value;
 }
 
 export function richHtmlContentOf(element: Element | null): string | null {
   if (!element) return null;
-  const text = decodeEntities(element.textContent?.trim() ?? "");
+  const text = textContentOf(element).trim();
   const hasMarkup =
     Array.from(element.childNodes).some((child) => child.nodeType === 4) ||
     childElements(element).length > 0 ||
@@ -164,16 +186,33 @@ export function parseDate(value: string | null): Date | null {
           )
         ? `${normalized.replace(" ", "T")}Z`
         : normalized.replace(
-            /^(\d{4})\/(\d{2})\/(\d{2})(?:\s+(\d{2}:\d{2}(?::\d{2})?))?$/,
+            /^(\d{4})[/.](\d{2})[/.](\d{2})(?:\s+(\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?))?$/,
             (_, year: string, month: string, day: string, time?: string) =>
               `${year}-${month}-${day}T${time ?? "00:00:00"}Z`,
           );
+  const timezoneOffsets: Record<string, string> = {
+    CDT: "-0500",
+    CST: "-0600",
+    EDT: "-0400",
+    EST: "-0500",
+    MDT: "-0600",
+    MST: "-0700",
+    PDT: "-0700",
+    PST: "-0800",
+  };
+  const dateWithNumericTimezone = normalizedValue.replace(
+    /\s+(CDT|CST|EDT|EST|MDT|MST|PDT|PST)$/i,
+    (_, timezone: string) => ` ${timezoneOffsets[timezone.toUpperCase()]}`,
+  );
+  const hasTimezone = /(?:Z|[+-]\d{2}:?\d{2}|\b(?:UTC|GMT)\b)$/i.test(
+    dateWithNumericTimezone,
+  );
   const dateValue =
-    /^(?:[A-Za-z]{3},?\s+)?\d{1,2}\s+[A-Za-z]{3}\s+\d{4}\s+\d{2}:\d{2}(?::\d{2})?$/.test(
-      normalizedValue,
-    )
-      ? `${normalizedValue} UTC`
-      : normalizedValue;
+    /^(?:[A-Za-z]+,?\s+)?\d{1,2}\s+[A-Za-z]{3}\s+\d{4}\s+\d{2}:\d{2}(?::\d{2})?(?:\s+(?:[+-]\d{4}|[+-]\d{2}:\d{2}|[A-Za-z]{2,5}))?$/.test(
+      dateWithNumericTimezone,
+    ) && !hasTimezone
+      ? `${dateWithNumericTimezone} UTC`
+      : dateWithNumericTimezone;
   const calendar = calendarComponents(dateValue);
   if (calendar && calendar.day > daysInMonth(calendar.year, calendar.month)) {
     return null;

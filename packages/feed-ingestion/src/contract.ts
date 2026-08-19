@@ -30,3 +30,5 @@ export type ParsedFeed = {
 export type ParseFeedOptions = {
   sourceUrl?: string;
 };
+
+export type FeedInput = string | Uint8Array;

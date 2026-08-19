@@ -51,6 +51,101 @@ describe("parseFeed", () => {
     });
   });
 
+  it("decodes declared Windows-1252 byte input before parsing", () => {
+    const xml = `<?xml version="1.0" encoding="windows-1252"?>
+      <rss><channel><title>Caf\u00e9 \u20ac</title>
+        <item><guid>1</guid><title>Cr\u00e8me br\u00fbl\u00e9</title></item>
+      </channel></rss>`;
+    const bytes = Uint8Array.from(
+      Array.from(xml, (character) => character.charCodeAt(0)).map((code) =>
+        code === 0x20ac ? 0x80 : code > 0xff ? 0x3f : code,
+      ),
+    );
+
+    expect(parseFeed(bytes).title).toBe("Café €");
+    expect(parseFeed(bytes).entries[0]?.title).toBe("Crème brûlé");
+  });
+
+  it("decodes declared ISO-8859-1 bytes with ISO-8859-1 semantics", () => {
+    const prefix = `<?xml version="1.0" encoding="iso-8859-1"?>
+      <rss><channel><title>Latin `;
+    const suffix = `</title><item><guid>1</guid><title>Entry</title>
+      </item></channel></rss>`;
+    const bytes = Uint8Array.from([
+      ...Array.from(prefix, (character) => character.charCodeAt(0)),
+      0x80,
+      ...Array.from(suffix, (character) => character.charCodeAt(0)),
+    ]);
+
+    expect(parseFeed(bytes).title).toBe("Latin \u0080");
+  });
+
+  it("decodes HTML entities once without decoding escaped entities twice", () => {
+    const result = parseFeed(
+      `<rss><channel><title>A &amp;amp; B &amp;mdash; C &amp;</title>
+        <item><guid>1</guid><title>R&amp;D &#8217; notes</title></item>
+      </channel></rss>`,
+    );
+
+    expect(result.title).toBe("A &amp; B &mdash; C &");
+    expect(result.entries[0]?.title).toBe("R&D ’ notes");
+  });
+
+  it("decodes named and numeric entities inside CDATA once", () => {
+    const result = parseFeed(
+      `<rss><channel><title>Feed</title><item><guid>1</guid>
+        <title><![CDATA[A &mdash; B &#8217; C &amp;amp;]]></title>
+        <description><![CDATA[Summary &hellip;]]></description>
+      </item></channel></rss>`,
+    );
+
+    expect(result.entries[0]?.title).toBe("A — B ’ C &amp;");
+    expect(result.entries[0]?.summary).toBe("Summary …");
+  });
+
+  it("does not double-decode ordinary text next to CDATA", () => {
+    const result = parseFeed(
+      `<rss><channel><title>Feed</title><item><guid>1</guid>
+        <title>A &amp;amp; <![CDATA[B &amp;amp;]]></title>
+      </item></channel></rss>`,
+    );
+
+    expect(result.entries[0]?.title).toBe("A &amp; B &amp;");
+  });
+
+  it.each([
+    ["Monday, 15 Jan 2024 10:30:00 +0530", "2024-01-15T05:00:00.000Z"],
+    ["15 Jan 2024 10:30:00 -0400", "2024-01-15T14:30:00.000Z"],
+    ["Mon, 15 Jan 2024 10:30:00 PST", "2024-01-15T18:30:00.000Z"],
+    ["2024.01.15 10:30:00", "2024-01-15T10:30:00.000Z"],
+  ])("parses common date variant %s", (value, expected) => {
+    const result = parseFeed(
+      `<rss><channel><title>Feed</title><item><guid>1</guid>
+        <title>Entry</title><pubDate>${value}</pubDate>
+      </item></channel></rss>`,
+    );
+
+    expect(result.entries[0]?.publishedAt).toEqual(new Date(expected));
+  });
+
+  it("keeps valid entries when optional fields contain invalid values", () => {
+    const result = parseFeed(
+      `<feed><title>Feed</title><entry><id>1</id><title>Entry</title>
+        <published>not-a-date</published><author></author>
+      </entry></feed>`,
+    );
+
+    expect(result.entries).toEqual([
+      expect.objectContaining({
+        identity: "1",
+        author: null,
+        summary: null,
+        contentHtml: null,
+        publishedAt: null,
+      }),
+    ]);
+  });
+
   it("normalizes RSS 2.0 content, namespaces, fallbacks, and relative URLs", () => {
     const result = parseFeed(fixture("rss-2.xml"), {
       sourceUrl: "https://example.com/feed.xml",
