@@ -114,6 +114,9 @@ importers:
       '@feedline-monorepo/env':
         specifier: workspace:*
         version: link:../../packages/env
+      '@feedline-monorepo/feed-ingestion':
+        specifier: workspace:*
+        version: link:../../packages/feed-ingestion
       '@hono/node-server':
         specifier: ^2.0.12
         version: 2.1.0(hono@4.13.1)

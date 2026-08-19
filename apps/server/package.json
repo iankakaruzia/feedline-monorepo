@@ -14,6 +14,7 @@
     "@feedline-monorepo/auth": "workspace:*",
     "@feedline-monorepo/db": "workspace:*",
     "@feedline-monorepo/env": "workspace:*",
+    "@feedline-monorepo/feed-ingestion": "workspace:*",
     "@hono/node-server": "^2.0.12",
     "@hono/trpc-server": "^0.4.2",
     "@trpc/server": "catalog:",

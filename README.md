@@ -115,6 +115,11 @@ Required variables (validated by `@feedline-monorepo/env`):
 | Server | `NODE_ENV` | `development` \| `production` \| `test` |
 | Server | `RESEND_API_KEY` | Resend API credential; server-only |
 | Server | `RESEND_FROM_EMAIL` | Verified sender, e.g. `Feedline <auth@ikro.app>` |
+| Server | `FEED_FETCH_TIMEOUT_MS` | Feed request timeout; defaults to `10000` |
+| Server | `FEED_FETCH_MAX_RESPONSE_BYTES` | Maximum feed response size; defaults to `2097152` |
+| Server | `FEED_FETCH_MAX_REDIRECTS` | Maximum validated redirects; defaults to `5` |
+| Server | `FEED_FETCH_GLOBAL_CONCURRENCY` | Maximum global feed requests; defaults to `4` |
+| Server | `FEED_FETCH_ORIGIN_CONCURRENCY` | Maximum requests per origin; defaults to `1` |
 | Web | `VITE_SERVER_URL` | Public API URL for the browser client |
 
 `SKIP_ENV_VALIDATION` is for Docker image builds only. Do not set it for local `pnpm dev` or runtime deploys — missing configuration must fail clearly via Zod.
