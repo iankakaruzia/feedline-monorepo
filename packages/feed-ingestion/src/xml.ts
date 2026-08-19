@@ -23,60 +23,36 @@ export function firstChild(element: Element, name: string): Element | null {
 }
 
 export function textOf(element: Element | null): string | null {
-  const value = decodeEntities(element?.textContent?.trim() ?? "");
+  const value = element?.textContent?.trim() ?? "";
   return value ? value : null;
 }
 
-function decodeEntities(value: string): string {
-  const namedEntities: Record<string, string> = {
-    amp: "&",
-    apos: "'",
-    bull: "•",
-    copy: "©",
-    gt: ">",
-    hellip: "…",
-    ldquo: "“",
-    laquo: "«",
-    lsquo: "‘",
-    lt: "<",
-    mdash: "—",
-    nbsp: "\u00a0",
-    ndash: "–",
-    quot: '"',
-    raquo: "»",
-    rdquo: "”",
-    rsquo: "’",
-    trade: "™",
-  };
-  return value.replace(
-    /&(#x[\da-f]+|#\d+|[a-z][a-z\d]+);/gi,
-    (entity, name: string) => {
-      if (name.startsWith("#x")) {
-        const codePoint = Number.parseInt(name.slice(2), 16);
-        return isValidXmlCodePoint(codePoint)
-          ? String.fromCodePoint(codePoint)
-          : entity;
-      }
-      if (name.startsWith("#")) {
-        const codePoint = Number.parseInt(name.slice(1), 10);
-        return isValidXmlCodePoint(codePoint)
-          ? String.fromCodePoint(codePoint)
-          : entity;
-      }
-      return namedEntities[name.toLowerCase()] ?? entity;
-    },
-  );
-}
+const htmlEntities: Record<string, number> = {
+  bull: 0x2022,
+  copy: 0xa9,
+  hellip: 0x2026,
+  ldquo: 0x201c,
+  laquo: 0xab,
+  lsquo: 0x2018,
+  mdash: 0x2014,
+  nbsp: 0xa0,
+  ndash: 0x2013,
+  raquo: 0xbb,
+  rdquo: 0x201d,
+  rsquo: 0x2019,
+  trade: 0x2122,
+};
 
-function isValidXmlCodePoint(codePoint: number): boolean {
-  return (
-    codePoint === 0x9 ||
-    codePoint === 0xa ||
-    codePoint === 0xd ||
-    (codePoint >= 0x20 && codePoint <= 0xd7ff) ||
-    (codePoint >= 0xe000 && codePoint <= 0xfffd) ||
-    (codePoint >= 0x10000 && codePoint <= 0x10ffff)
-  );
+const xmlEntities = new Set(["amp", "apos", "gt", "lt", "quot"]);
+
+export function normalizeHtmlEntities(value: string): string {
+  return value.replace(/&([a-z][a-z\d]+);/gi, (entity, name: string) => {
+    const normalizedName = name.toLowerCase();
+    if (xmlEntities.has(normalizedName)) return entity;
+    return htmlEntities[normalizedName]
+      ? `&#${htmlEntities[normalizedName]};`
+      : entity;
+  });
 }
 
 export function childText(element: Element, name: string): string | null {
@@ -115,22 +91,21 @@ export function innerXml(element: Element | null): string | null {
 export function htmlContentOf(element: Element | null): string | null {
   if (!element) return null;
   const text = element.textContent?.trim() || null;
-  const decodedText = text ? decodeEntities(text) : null;
   const hasCdata = Array.from(element.childNodes).some(
     (child) => child.nodeType === 4,
   );
   return attributeOf(element, "type") === "html"
-    ? decodedText
+    ? text
     : hasCdata
       ? text
-      : decodedText?.startsWith("<") || decodedText?.match(/<\/?[a-z][^>]*>/i)
-        ? decodedText
+      : text?.startsWith("<") || text?.match(/<\/?[a-z][^>]*>/i)
+        ? text
         : innerXml(element);
 }
 
 export function richHtmlContentOf(element: Element | null): string | null {
   if (!element) return null;
-  const text = decodeEntities(element.textContent?.trim() ?? "");
+  const text = element.textContent?.trim() ?? "";
   const hasMarkup =
     Array.from(element.childNodes).some((child) => child.nodeType === 4) ||
     childElements(element).length > 0 ||
@@ -164,14 +139,17 @@ export function parseDate(value: string | null): Date | null {
           )
         ? `${normalized.replace(" ", "T")}Z`
         : normalized.replace(
-            /^(\d{4})\/(\d{2})\/(\d{2})(?:\s+(\d{2}:\d{2}(?::\d{2})?))?$/,
+            /^(\d{4})[/.](\d{2})[/.](\d{2})(?:\s+(\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?))?$/,
             (_, year: string, month: string, day: string, time?: string) =>
               `${year}-${month}-${day}T${time ?? "00:00:00"}Z`,
           );
+  const hasTimezone = /(?:Z|[+-]\d{2}:?\d{2}|\b(?:UTC|GMT)\b)$/i.test(
+    normalizedValue,
+  );
   const dateValue =
-    /^(?:[A-Za-z]{3},?\s+)?\d{1,2}\s+[A-Za-z]{3}\s+\d{4}\s+\d{2}:\d{2}(?::\d{2})?$/.test(
+    /^(?:[A-Za-z]+,?\s+)?\d{1,2}\s+[A-Za-z]{3}\s+\d{4}\s+\d{2}:\d{2}(?::\d{2})?(?:\s+(?:[+-]\d{4}|[+-]\d{2}:\d{2}|[A-Za-z]{2,5}))?$/.test(
       normalizedValue,
-    )
+    ) && !hasTimezone
       ? `${normalizedValue} UTC`
       : normalizedValue;
   const calendar = calendarComponents(dateValue);

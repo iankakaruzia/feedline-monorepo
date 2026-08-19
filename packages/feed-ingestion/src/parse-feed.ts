@@ -1,16 +1,17 @@
 import { DOMParser } from "@xmldom/xmldom";
 
-import type { ParsedFeed, ParseFeedOptions } from "./contract.js";
+import type { FeedInput, ParsedFeed, ParseFeedOptions } from "./contract.js";
 import { FeedParserError } from "./errors.js";
 import { normalizeAtom } from "./formats/atom.js";
 import { normalizeRdf } from "./formats/rdf.js";
 import { normalizeRss } from "./formats/rss.js";
-import { localName } from "./xml.js";
+import { localName, normalizeHtmlEntities } from "./xml.js";
 
 export function parseFeed(
-  xml: string,
+  input: FeedInput,
   options: ParseFeedOptions = {},
 ): ParsedFeed {
+  const xml = decodeFeedInput(input);
   if (!xml.trim())
     throw new FeedParserError("empty_input", "Feed XML is empty");
   const parserErrors: string[] = [];
@@ -21,7 +22,7 @@ export function parseFeed(
         parserErrors.push(errorMessage);
       }
     },
-  }).parseFromString(xml, "application/xml");
+  }).parseFromString(normalizeHtmlEntities(xml), "application/xml");
   const root = document.documentElement;
   if (!root || localName(root) === "parsererror") {
     throw new FeedParserError(
@@ -70,6 +71,28 @@ export function parseFeed(
     "unsupported_format",
     `Unsupported feed root element: ${root.nodeName}`,
   );
+}
+
+function decodeFeedInput(input: FeedInput): string {
+  if (typeof input === "string") return input;
+  const bytes = input;
+  const declaration = new TextDecoder("ascii").decode(bytes.slice(0, 256));
+  const declaredEncoding = declaration.match(
+    /<\?xml[^>]+encoding=["']\s*([^"']+)\s*["']/i,
+  )?.[1];
+  const encoding =
+    bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf
+      ? "utf-8"
+      : bytes[0] === 0xff && bytes[1] === 0xfe
+        ? "utf-16le"
+        : bytes[0] === 0xfe && bytes[1] === 0xff
+          ? "utf-16be"
+          : (declaredEncoding ?? "utf-8");
+  try {
+    return new TextDecoder(encoding).decode(bytes);
+  } catch {
+    return new TextDecoder("utf-8").decode(bytes);
+  }
 }
 
 function isRecoverableEntityError(message: string): boolean {
