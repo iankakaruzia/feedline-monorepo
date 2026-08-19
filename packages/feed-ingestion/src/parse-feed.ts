@@ -88,6 +88,9 @@ function decodeFeedInput(input: FeedInput): string {
         : bytes[0] === 0xfe && bytes[1] === 0xff
           ? "utf-16be"
           : (declaredEncoding ?? "utf-8");
+  if (/^(?:iso[-_]8859[-_]1|latin[-_]1)$/i.test(encoding)) {
+    return Array.from(bytes, (byte) => String.fromCharCode(byte)).join("");
+  }
   try {
     return new TextDecoder(encoding).decode(bytes);
   } catch {

@@ -66,6 +66,20 @@ describe("parseFeed", () => {
     expect(parseFeed(bytes).entries[0]?.title).toBe("Crème brûlé");
   });
 
+  it("decodes declared ISO-8859-1 bytes with ISO-8859-1 semantics", () => {
+    const prefix = `<?xml version="1.0" encoding="iso-8859-1"?>
+      <rss><channel><title>Latin `;
+    const suffix = `</title><item><guid>1</guid><title>Entry</title>
+      </item></channel></rss>`;
+    const bytes = Uint8Array.from([
+      ...Array.from(prefix, (character) => character.charCodeAt(0)),
+      0x80,
+      ...Array.from(suffix, (character) => character.charCodeAt(0)),
+    ]);
+
+    expect(parseFeed(bytes).title).toBe("Latin \u0080");
+  });
+
   it("decodes HTML entities once without decoding escaped entities twice", () => {
     const result = parseFeed(
       `<rss><channel><title>A &amp;amp; B &amp;mdash; C &amp;</title>
@@ -77,9 +91,22 @@ describe("parseFeed", () => {
     expect(result.entries[0]?.title).toBe("R&D ’ notes");
   });
 
+  it("decodes named and numeric entities inside CDATA once", () => {
+    const result = parseFeed(
+      `<rss><channel><title>Feed</title><item><guid>1</guid>
+        <title><![CDATA[A &mdash; B &#8217; C &amp;amp;]]></title>
+        <description><![CDATA[Summary &hellip;]]></description>
+      </item></channel></rss>`,
+    );
+
+    expect(result.entries[0]?.title).toBe("A — B ’ C &amp;");
+    expect(result.entries[0]?.summary).toBe("Summary …");
+  });
+
   it.each([
     ["Monday, 15 Jan 2024 10:30:00 +0530", "2024-01-15T05:00:00.000Z"],
     ["15 Jan 2024 10:30:00 -0400", "2024-01-15T14:30:00.000Z"],
+    ["Mon, 15 Jan 2024 10:30:00 PST", "2024-01-15T18:30:00.000Z"],
     ["2024.01.15 10:30:00", "2024-01-15T10:30:00.000Z"],
   ])("parses common date variant %s", (value, expected) => {
     const result = parseFeed(

@@ -23,7 +23,9 @@ export function firstChild(element: Element, name: string): Element | null {
 }
 
 export function textOf(element: Element | null): string | null {
-  const value = element?.textContent?.trim() ?? "";
+  const rawValue = element?.textContent?.trim() ?? "";
+  const value =
+    element && hasCdata(element) ? decodeCdataEntities(rawValue) : rawValue;
   return value ? value : null;
 }
 
@@ -53,6 +55,42 @@ export function normalizeHtmlEntities(value: string): string {
       ? `&#${htmlEntities[normalizedName]};`
       : entity;
   });
+}
+
+function decodeCdataEntities(value: string): string {
+  return value.replace(
+    /&(#x[\da-f]+|#\d+|[a-z][a-z\d]+);/gi,
+    (entity, name: string) => {
+      if (name.startsWith("#x")) {
+        const codePoint = Number.parseInt(name.slice(2), 16);
+        return isValidXmlCodePoint(codePoint)
+          ? String.fromCodePoint(codePoint)
+          : entity;
+      }
+      if (name.startsWith("#")) {
+        const codePoint = Number.parseInt(name.slice(1), 10);
+        return isValidXmlCodePoint(codePoint)
+          ? String.fromCodePoint(codePoint)
+          : entity;
+      }
+      const normalizedName = name.toLowerCase();
+      if (normalizedName === "amp") return "&";
+      if (xmlEntities.has(normalizedName)) return entity;
+      const codePoint = htmlEntities[normalizedName];
+      return codePoint ? String.fromCodePoint(codePoint) : entity;
+    },
+  );
+}
+
+function isValidXmlCodePoint(codePoint: number): boolean {
+  return (
+    codePoint === 0x9 ||
+    codePoint === 0xa ||
+    codePoint === 0xd ||
+    (codePoint >= 0x20 && codePoint <= 0xd7ff) ||
+    (codePoint >= 0xe000 && codePoint <= 0xfffd) ||
+    (codePoint >= 0x10000 && codePoint <= 0x10ffff)
+  );
 }
 
 export function childText(element: Element, name: string): string | null {
@@ -91,16 +129,18 @@ export function innerXml(element: Element | null): string | null {
 export function htmlContentOf(element: Element | null): string | null {
   if (!element) return null;
   const text = element.textContent?.trim() || null;
-  const hasCdata = Array.from(element.childNodes).some(
-    (child) => child.nodeType === 4,
-  );
+  const content = hasCdata(element) && text ? decodeCdataEntities(text) : text;
   return attributeOf(element, "type") === "html"
-    ? text
-    : hasCdata
-      ? text
-      : text?.startsWith("<") || text?.match(/<\/?[a-z][^>]*>/i)
-        ? text
+    ? content
+    : hasCdata(element)
+      ? content
+      : content?.startsWith("<") || content?.match(/<\/?[a-z][^>]*>/i)
+        ? content
         : innerXml(element);
+}
+
+function hasCdata(element: Element): boolean {
+  return Array.from(element.childNodes).some((child) => child.nodeType === 4);
 }
 
 export function richHtmlContentOf(element: Element | null): string | null {
@@ -143,15 +183,29 @@ export function parseDate(value: string | null): Date | null {
             (_, year: string, month: string, day: string, time?: string) =>
               `${year}-${month}-${day}T${time ?? "00:00:00"}Z`,
           );
+  const timezoneOffsets: Record<string, string> = {
+    CDT: "-0500",
+    CST: "-0600",
+    EDT: "-0400",
+    EST: "-0500",
+    MDT: "-0600",
+    MST: "-0700",
+    PDT: "-0700",
+    PST: "-0800",
+  };
+  const dateWithNumericTimezone = normalizedValue.replace(
+    /\s+(CDT|CST|EDT|EST|MDT|MST|PDT|PST)$/i,
+    (_, timezone: string) => ` ${timezoneOffsets[timezone.toUpperCase()]}`,
+  );
   const hasTimezone = /(?:Z|[+-]\d{2}:?\d{2}|\b(?:UTC|GMT)\b)$/i.test(
-    normalizedValue,
+    dateWithNumericTimezone,
   );
   const dateValue =
     /^(?:[A-Za-z]+,?\s+)?\d{1,2}\s+[A-Za-z]{3}\s+\d{4}\s+\d{2}:\d{2}(?::\d{2})?(?:\s+(?:[+-]\d{4}|[+-]\d{2}:\d{2}|[A-Za-z]{2,5}))?$/.test(
-      normalizedValue,
+      dateWithNumericTimezone,
     ) && !hasTimezone
-      ? `${normalizedValue} UTC`
-      : normalizedValue;
+      ? `${dateWithNumericTimezone} UTC`
+      : dateWithNumericTimezone;
   const calendar = calendarComponents(dateValue);
   if (calendar && calendar.day > daysInMonth(calendar.year, calendar.month)) {
     return null;
