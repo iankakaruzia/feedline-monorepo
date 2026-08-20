@@ -1,37 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { FeedFetchGateway } from "./fetch-gateway.js";
+import { createGateway, response } from "./fetch-gateway.test-helpers.js";
 import type { HttpResponse, HttpTransport } from "./http-transport.js";
 
-function response(
-  status: number,
-  body = '<rss version="2.0" />',
-  headers: Record<string, string> = {},
-): HttpResponse {
-  return {
-    status,
-    headers: new Headers(headers),
-    body: (async function* () {
-      yield new TextEncoder().encode(body);
-    })(),
-  };
-}
-
-function createGateway(transport: HttpTransport, overrides = {}) {
-  return new FeedFetchGateway({
-    timeoutMs: 25,
-    maxResponseBytes: 32,
-    maxRedirects: 3,
-    limits: { globalConcurrency: 2, originConcurrency: 1 },
-    resolve: async (hostname) =>
-      hostname === "metadata.example"
-        ? [{ address: "169.254.169.254", family: 4 }]
-        : [{ address: "93.184.216.34", family: 4 }],
-    transport,
-    ...overrides,
-  });
-}
-
-describe("secure feed fetch gateway integration", () => {
+describe("secure feed fetch gateway stub scenarios", () => {
   it("fetches a public fixture through a redirect chain", async () => {
     const requests: string[] = [];
     const gateway = createGateway({

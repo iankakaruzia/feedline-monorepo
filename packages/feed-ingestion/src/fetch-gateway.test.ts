@@ -1,32 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { FeedFetchGateway } from "./fetch-gateway.js";
+import {
+  createGateway as gateway,
+  response,
+} from "./fetch-gateway.test-helpers.js";
 import type { HttpResponse, HttpTransport } from "./http-transport.js";
-
-function response(
-  status: number,
-  body = "<rss />",
-  headers: Record<string, string> = {},
-): HttpResponse {
-  return {
-    status,
-    headers: new Headers(headers),
-    body: (async function* () {
-      yield new TextEncoder().encode(body);
-    })(),
-  };
-}
-
-function gateway(transport: HttpTransport, options = {}) {
-  return new FeedFetchGateway({
-    timeoutMs: 50,
-    maxResponseBytes: 32,
-    maxRedirects: 2,
-    limits: { globalConcurrency: 4, originConcurrency: 1 },
-    resolve: async () => [{ address: "93.184.216.34", family: 4 }],
-    transport,
-    ...options,
-  });
-}
 
 describe("feed fetch gateway", () => {
   it("returns bounded content and sends conditional validators", async () => {
@@ -107,7 +85,7 @@ describe("feed fetch gateway", () => {
     });
   });
 
-  it("does not replace a permanent canonical target with a temporary hop", async () => {
+  it("clears canonical URL when a permanent chain becomes temporary", async () => {
     let calls = 0;
     const result = await gateway({
       request: async () => {
@@ -123,7 +101,38 @@ describe("feed fetch gateway", () => {
     expect(result).toMatchObject({
       ok: true,
       finalUrl: "https://feeds.example.com/final.xml",
-      canonicalUrl: "https://feeds.example.com/permanent.xml",
+      canonicalUrl: null,
+    });
+  });
+
+  it("does not mark a later permanent hop canonical after a temporary hop", async () => {
+    let calls = 0;
+    const result = await gateway({
+      request: async () => {
+        calls += 1;
+        if (calls === 1) return response(302, "", { location: "/temporary" });
+        if (calls === 2) return response(301, "", { location: "/permanent" });
+        return response(200);
+      },
+    }).fetch({ url: "https://feeds.example.com/old.xml" });
+
+    expect(result).toMatchObject({
+      ok: true,
+      finalUrl: "https://feeds.example.com/permanent",
+      canonicalUrl: null,
+    });
+  });
+
+  it("clamps Retry-After delays to one day", async () => {
+    const result = await gateway({
+      request: async () =>
+        response(429, "", { "retry-after": "999999999999999999999" }),
+    }).fetch({ url: "https://feeds.example.com/rss.xml" });
+
+    expect(result).toMatchObject({
+      ok: false,
+      code: "http_status",
+      retryAfterMs: 24 * 60 * 60 * 1000,
     });
   });
 
@@ -244,10 +253,15 @@ describe("feed fetch gateway", () => {
       url: "https://feeds.example.com/two",
     });
     resolveLate(response(200));
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    const third = await feedGateway.fetch({
-      url: "https://feeds.example.com/three",
-    });
+    let third: Awaited<ReturnType<typeof feedGateway.fetch>>;
+    do {
+      third = await feedGateway.fetch({
+        url: "https://feeds.example.com/three",
+      });
+      if (!third.ok && third.code === "rate_limited") {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+    } while (!third.ok && third.code === "rate_limited");
 
     expect(first).toMatchObject({ ok: false, code: "timeout" });
     expect(blocked).toMatchObject({ ok: false, code: "rate_limited" });

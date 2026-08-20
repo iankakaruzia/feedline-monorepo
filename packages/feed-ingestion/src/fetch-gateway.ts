@@ -4,6 +4,8 @@ import type { HttpTransport } from "./http-transport.js";
 import { readResponseBody } from "./http-transport.js";
 import { validateFeedUrl, validateResolvedAddresses } from "./url-policy.js";
 
+const MAX_RETRY_AFTER_MS = 24 * 60 * 60 * 1000;
+
 export type AddressResolver = (hostname: string) => Promise<ResolvedAddress[]>;
 
 export type FeedFetchGatewayOptions = {
@@ -37,6 +39,7 @@ export class FeedFetchGateway {
     let current = initial.url;
     let redirectCount = 0;
     let canonicalUrl: string | null = null;
+    let permanentChain = true;
     const deadline = Date.now() + this.options.timeoutMs;
     const releaseGlobal = this.limiter.tryAcquireGlobal();
     if (!releaseGlobal) {
@@ -116,7 +119,10 @@ export class FeedFetchGateway {
               return { ok: false, code: "redirect_policy", url: current.href };
             }
             if (response.status === 301 || response.status === 308) {
-              canonicalUrl = next.href;
+              if (permanentChain) canonicalUrl = next.href;
+            } else {
+              permanentChain = false;
+              canonicalUrl = null;
             }
             current = next;
             redirectCount += 1;
@@ -261,8 +267,11 @@ export class FeedFetchGateway {
       },
     );
     void transportResponse.then(
-      () => {
-        if (requestTimedOut) bodyDone.resolve();
+      (response) => {
+        if (!requestTimedOut) return;
+        const iterator = response.body[Symbol.asyncIterator]();
+        void Promise.resolve(iterator.return?.()).catch(() => undefined);
+        bodyDone.resolve();
       },
       () => undefined,
     );
@@ -390,9 +399,13 @@ function parseContentLength(value: string | null): number | null {
 
 function parseRetryAfter(value: string | null): number | null {
   if (!value) return null;
-  if (/^\d+$/.test(value.trim())) return Number(value) * 1000;
+  if (/^\d+$/.test(value.trim())) {
+    return Math.min(Number(value) * 1000, MAX_RETRY_AFTER_MS);
+  }
   const timestamp = Date.parse(value);
-  return Number.isNaN(timestamp) ? null : Math.max(0, timestamp - Date.now());
+  return Number.isNaN(timestamp)
+    ? null
+    : Math.min(MAX_RETRY_AFTER_MS, Math.max(0, timestamp - Date.now()));
 }
 
 async function drain(body: AsyncIterable<Uint8Array>): Promise<void> {

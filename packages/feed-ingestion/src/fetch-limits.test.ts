@@ -42,4 +42,22 @@ describe("feed fetch limits", () => {
       expect.any(Function),
     );
   });
+
+  it("releases the global permit when the origin limit blocks acquisition", () => {
+    const limiter = createFetchLimiter({
+      globalConcurrency: 2,
+      originConcurrency: 1,
+    });
+
+    const first = limiter.tryAcquire("https://feeds.example");
+    const blocked = limiter.tryAcquire("https://feeds.example");
+    const otherOrigin = limiter.tryAcquire("https://other.example");
+
+    expect(first).toEqual(expect.any(Function));
+    expect(blocked).toBeNull();
+    expect(otherOrigin).toEqual(expect.any(Function));
+
+    first?.();
+    otherOrigin?.();
+  });
 });

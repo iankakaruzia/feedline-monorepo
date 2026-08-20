@@ -38,7 +38,8 @@ export function createNodeHttpTransport(): HttpTransport {
 }
 
 async function requestWithNode(input: HttpRequestInput): Promise<HttpResponse> {
-  const resolvedAddress = input.resolvedAddresses[0];
+  const resolvedAddresses = input.resolvedAddresses;
+  const resolvedAddress = resolvedAddresses[0];
   if (!resolvedAddress) throw new Error("No resolved address");
 
   const requestFunction =
@@ -60,7 +61,7 @@ async function requestWithNode(input: HttpRequestInput): Promise<HttpResponse> {
         servername: input.url.hostname,
         lookup: (_hostname, options, callback) => {
           if (options.all) {
-            callback(null, [resolvedAddress]);
+            callback(null, [...resolvedAddresses]);
           } else {
             callback(null, resolvedAddress.address, resolvedAddress.family);
           }
