@@ -81,6 +81,19 @@ describe("normalizeHtmlContent", () => {
     expect(result).not.toContain("src");
   });
 
+  it("resolves unquoted resources and rejects protocol-relative forms", () => {
+    const result = normalizeHtmlContent(
+      "<p><a href=/article>Article</a><img src=/cover.png>" +
+        '<a href="//evil.example/article">Bad</a>' +
+        "<img src=\\\\evil.example\\pixel.png>",
+      { baseUrl: "https://example.com/feed.xml" },
+    );
+
+    expect(result).toContain('href="https://example.com/article"');
+    expect(result).toContain('src="https://example.com/cover.png"');
+    expect(result).not.toContain("evil.example");
+  });
+
   it("returns null when sanitization leaves no meaningful content", () => {
     expect(normalizeHtmlContent("<script>alert(1)</script>")).toBeNull();
   });

@@ -193,8 +193,17 @@ function rewriteResourceUrls(
   baseUrl: string | undefined,
 ): string {
   return value.replace(
-    /\b(href|src)\s*=\s*(["'])(.*?)\2/gi,
-    (_attribute, name: "href" | "src", quote: string, resource: string) => {
+    /\b(href|src)\s*=\s*(?:(['"])(.*?)\2|([^\s'"<>`]+))/gi,
+    (
+      _attribute,
+      name: "href" | "src",
+      quote: string | undefined,
+      quotedResource: string | undefined,
+      unquotedResource: string | undefined,
+    ) => {
+      const resource = quotedResource ?? unquotedResource ?? "";
+      if (/^[\\/]{2}/.test(resource)) return "";
+
       try {
         const url = new URL(resource, baseUrl);
         const allowedProtocols =
@@ -202,7 +211,7 @@ function rewriteResourceUrls(
             ? ["http:", "https:"]
             : ["http:", "https:", "mailto:"];
         return allowedProtocols.includes(url.protocol)
-          ? `${name}=${quote}${url.toString()}${quote}`
+          ? `${name}=${quote ?? ""}${url.toString()}${quote ?? ""}`
           : "";
       } catch {
         return "";
