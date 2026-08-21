@@ -1,5 +1,9 @@
 import type { FeedDiagnostic, ParsedEntry, ParsedFeed } from "../contract.js";
 import {
+  normalizeHtmlContent,
+  normalizePlainTextSummary,
+} from "../normalize-content.js";
+import {
   atomLink,
   childElements,
   childText,
@@ -51,8 +55,10 @@ function parseEntry(
       feedAuthor,
     ),
     publishedAt,
-    summary: textOf(summary),
-    contentHtml: htmlContentOf(content),
+    summary: normalizePlainTextSummary(textOf(summary)),
+    contentHtml: normalizeHtmlContent(htmlContentOf(content), {
+      baseUrl: sourceUrl,
+    }),
   };
 }
 

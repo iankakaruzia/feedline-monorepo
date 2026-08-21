@@ -27,5 +27,10 @@ export type {
 } from "./http-transport.js";
 export { createNodeHttpTransport } from "./http-transport.js";
 export { createNodeAddressResolver } from "./node-dns.js";
+export type { NormalizeContentOptions } from "./normalize-content.js";
+export {
+  normalizeHtmlContent,
+  normalizePlainTextSummary,
+} from "./normalize-content.js";
 export { parseFeed } from "./parse-feed.js";
 export { validateFeedUrl, validateResolvedAddresses } from "./url-policy.js";

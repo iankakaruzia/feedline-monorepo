@@ -454,4 +454,31 @@ describe("parseFeed", () => {
 
     expect(result.entries[0]?.contentHtml).toBe("<p>&lt;tag&gt;</p>");
   });
+
+  it("sanitizes full content and keeps summaries as plain text", () => {
+    const result = parseFeed(
+      `<rss><channel><title>Feed</title><item><guid>1</guid>
+        <title>Entry</title>
+        <description><![CDATA[Summary <strong>text</strong><script>evil()</script>]]></description>
+        <content:encoded xmlns:content="http://purl.org/rss/1.0/modules/content/"><![CDATA[
+          <h2>Article</h2><p onclick="evil()">Body</p>
+          <a href="/article">Read</a><img src="/hero.png">
+        ]]></content:encoded>
+      </item></channel></rss>`,
+      { sourceUrl: "https://example.com/feed.xml" },
+    );
+
+    expect(result.entries[0]).toMatchObject({
+      summary: "Summary text",
+      contentHtml: expect.stringContaining("<h2>Article</h2>"),
+    });
+    expect(result.entries[0]?.contentHtml).toContain(
+      'href="https://example.com/article"',
+    );
+    expect(result.entries[0]?.contentHtml).toContain(
+      'src="https://example.com/hero.png"',
+    );
+    expect(result.entries[0]?.contentHtml).toContain('alt=""');
+    expect(result.entries[0]?.contentHtml).not.toContain("onclick");
+  });
 });

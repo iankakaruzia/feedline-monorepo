@@ -1,5 +1,9 @@
 import type { FeedDiagnostic, ParsedEntry, ParsedFeed } from "../contract.js";
 import {
+  normalizeHtmlContent,
+  normalizePlainTextSummary,
+} from "../normalize-content.js";
+import {
   childElements,
   childText,
   fingerprint,
@@ -49,8 +53,11 @@ function parseItem(
       childText(item, "creator"),
     ),
     publishedAt,
-    summary: textOf(description),
-    contentHtml: htmlContentOf(content) ?? richHtmlContentOf(description),
+    summary: normalizePlainTextSummary(textOf(description)),
+    contentHtml: normalizeHtmlContent(
+      htmlContentOf(content) ?? richHtmlContentOf(description),
+      { baseUrl: sourceUrl },
+    ),
   };
 }
 
