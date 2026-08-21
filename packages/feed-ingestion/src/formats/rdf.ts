@@ -70,6 +70,10 @@ export function normalizeRdf(root: Element, sourceUrl?: string): ParsedFeed {
         childText(item, "pubdate"),
       );
       const publishedAt = parseDate(publishedText);
+      const normalizedTitle = normalizePlainTextSummary(title);
+      const normalizedSummary = normalizePlainTextSummary(
+        textOf(firstChild(item, "description")),
+      );
       const identity = firstNonEmpty(normalizedAbout, guid, url, title);
       if (!identity || !title) {
         diagnostics.push({
@@ -84,9 +88,9 @@ export function normalizeRdf(root: Element, sourceUrl?: string): ParsedFeed {
           guid ??
           url ??
           fingerprint(
-            title,
-            textOf(firstChild(item, "description")),
-            htmlContentOf(firstChild(item, "encoded")),
+            normalizedTitle,
+            normalizedSummary,
+            publishedAt?.toISOString() ?? null,
           ),
         identityKind:
           normalizedAbout || guid ? "guid" : url ? "url" : "fingerprint",

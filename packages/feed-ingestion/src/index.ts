@@ -1,3 +1,4 @@
+export { normalizeCanonicalUrl } from "./canonical-url.js";
 export type {
   EntryIdentityKind,
   FeedDiagnostic,

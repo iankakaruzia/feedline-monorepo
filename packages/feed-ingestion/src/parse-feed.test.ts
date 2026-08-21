@@ -298,6 +298,65 @@ describe("parseFeed", () => {
     expect(result.entries[0]?.identity).not.toBe(result.entries[1]?.identity);
   });
 
+  it.each([
+    [
+      "RSS",
+      `<rss><channel><title>Feed</title><item><title>  Same title  </title>
+        <description>Summary <strong>text</strong></description>
+        <pubDate>2024-01-15T10:30:00+00:00</pubDate></item></channel></rss>`,
+      `<rss><channel><title>Feed</title><item><title>Same   title</title>
+        <description>Summary text</description>
+        <pubDate>Mon, 15 Jan 2024 10:30:00 GMT</pubDate></item></channel></rss>`,
+    ],
+    [
+      "Atom",
+      `<feed><title>Feed</title><entry><title>  Same title  </title>
+        <summary>Summary <strong>text</strong></summary>
+        <published>2024-01-15T10:30:00+00:00</published></entry></feed>`,
+      `<feed><title>Feed</title><entry><title>Same   title</title>
+        <summary>Summary text</summary>
+        <published>Mon, 15 Jan 2024 10:30:00 GMT</published></entry></feed>`,
+    ],
+    [
+      "RDF",
+      `<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><channel><title>Feed</title></channel>
+        <item><title>  Same title  </title><description>Summary <strong>text</strong></description>
+        <date>2024-01-15T10:30:00+00:00</date></item></rdf:RDF>`,
+      `<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><channel><title>Feed</title></channel>
+        <item><title>Same   title</title><description>Summary text</description>
+        <date>Mon, 15 Jan 2024 10:30:00 GMT</date></item></rdf:RDF>`,
+    ],
+  ])(
+    "uses the normalized fallback fingerprint for %s",
+    (_format, first, second) => {
+      const firstEntry = parseFeed(first).entries[0];
+      const secondEntry = parseFeed(second).entries[0];
+
+      expect(firstEntry?.identityKind).toBe("fingerprint");
+      expect(firstEntry?.identity).toBe(secondEntry?.identity);
+    },
+  );
+
+  it("keeps GUID and URL identity precedence over fallback fingerprints", () => {
+    const result = parseFeed(
+      `<rss><channel><title>Feed</title>
+      <item><guid>stable-guid</guid><link>/article</link><title>Entry</title></item>
+      <item><link>/article</link><title>Entry</title></item>
+    </channel></rss>`,
+      { sourceUrl: "https://example.com/feed.xml" },
+    );
+
+    expect(
+      result.entries.map(({ identity, identityKind }) => [
+        identity,
+        identityKind,
+      ]),
+    ).toEqual([
+      ["stable-guid", "guid"],
+      ["https://example.com/article", "url"],
+    ]);
+  });
+
   it("prefers an Atom author name over email metadata", () => {
     const result = parseFeed(
       `<feed><title>Feed</title><entry><id>1</id><title>Entry</title>

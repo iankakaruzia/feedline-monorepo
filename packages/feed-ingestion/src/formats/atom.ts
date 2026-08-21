@@ -41,11 +41,17 @@ function parseEntry(
     childText(entry, "updated"),
   );
   const publishedAt = parseDate(publishedText);
+  const normalizedTitle = normalizePlainTextSummary(title);
+  const normalizedSummary = normalizePlainTextSummary(textOf(summary));
   return {
     identity:
       atomId ??
       url ??
-      fingerprint(title, textOf(summary), htmlContentOf(content)),
+      fingerprint(
+        normalizedTitle,
+        normalizedSummary,
+        publishedAt?.toISOString() ?? null,
+      ),
     identityKind: atomId ? "guid" : url ? "url" : "fingerprint",
     url,
     title,

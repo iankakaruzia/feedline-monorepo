@@ -40,11 +40,17 @@ function parseItem(
     childText(item, "date"),
   );
   const publishedAt = parseDate(publishedText);
+  const normalizedTitle = normalizePlainTextSummary(title);
+  const normalizedSummary = normalizePlainTextSummary(textOf(description));
   return {
     identity:
       guid ??
       url ??
-      fingerprint(title, textOf(description), htmlContentOf(content)),
+      fingerprint(
+        normalizedTitle,
+        normalizedSummary,
+        publishedAt?.toISOString() ?? null,
+      ),
     identityKind: guid ? "guid" : url ? "url" : "fingerprint",
     url,
     title,
