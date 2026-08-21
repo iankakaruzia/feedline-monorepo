@@ -110,6 +110,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Build feed ingestion package
+        run: pnpm --filter @feedline-monorepo/feed-ingestion build
+
       - name: Apply database schema
         run: pnpm db:migrate
 
