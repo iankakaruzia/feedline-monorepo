@@ -1,5 +1,9 @@
 import type { FeedDiagnostic, ParsedEntry, ParsedFeed } from "../contract.js";
 import {
+  normalizeHtmlContent,
+  normalizePlainTextSummary,
+} from "../normalize-content.js";
+import {
   attributeOf,
   childElements,
   childText,
@@ -93,8 +97,13 @@ export function normalizeRdf(root: Element, sourceUrl?: string): ParsedFeed {
           childText(item, "author"),
         ),
         publishedAt,
-        summary: textOf(firstChild(item, "description")),
-        contentHtml: htmlContentOf(firstChild(item, "encoded")),
+        summary: normalizePlainTextSummary(
+          textOf(firstChild(item, "description")),
+        ),
+        contentHtml: normalizeHtmlContent(
+          htmlContentOf(firstChild(item, "encoded")),
+          { baseUrl: sourceUrl },
+        ),
       };
     })
     .filter((item): item is ParsedEntry => item !== null);
