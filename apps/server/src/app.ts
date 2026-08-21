@@ -13,6 +13,8 @@ import { type EvlogVariables, evlog } from "evlog/hono";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 
+import { feedFetchGateway } from "./feed-fetch";
+
 initLogger({
   env: { service: "feedline-monorepo-server" },
 });
@@ -23,6 +25,7 @@ const identifyUser = createAuthMiddleware(auth as BetterAuthInstance, {
 });
 
 export const app = new Hono<EvlogVariables>();
+export { feedFetchGateway };
 
 app.use(
   evlog({

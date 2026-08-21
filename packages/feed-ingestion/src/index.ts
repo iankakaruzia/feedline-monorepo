@@ -8,4 +8,24 @@ export type {
   ParseFeedOptions,
 } from "./contract.js";
 export { FeedParserError } from "./errors.js";
+export type {
+  FeedFetchResult,
+  FetchFailureCode,
+  ResolvedAddress,
+} from "./fetch-contract.js";
+export type {
+  AddressResolver,
+  FeedFetchGatewayOptions,
+} from "./fetch-gateway.js";
+export { FeedFetchGateway } from "./fetch-gateway.js";
+export type { FetchLimiter, FetchLimits } from "./fetch-limits.js";
+export { createFetchLimiter } from "./fetch-limits.js";
+export type {
+  HttpRequestInput,
+  HttpResponse,
+  HttpTransport,
+} from "./http-transport.js";
+export { createNodeHttpTransport } from "./http-transport.js";
+export { createNodeAddressResolver } from "./node-dns.js";
 export { parseFeed } from "./parse-feed.js";
+export { validateFeedUrl, validateResolvedAddresses } from "./url-policy.js";
