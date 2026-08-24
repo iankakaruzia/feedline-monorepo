@@ -7,6 +7,7 @@ import {
   childElements,
   childText,
   createItemFingerprint,
+  createLegacyItemFingerprint,
   firstChild,
   firstNonEmpty,
   htmlContentOf,
@@ -35,6 +36,8 @@ function parseItem(
 
   const content = firstChild(item, "encoded");
   const description = firstChild(item, "description");
+  const rawSummary = textOf(description);
+  const rawContentHtml = htmlContentOf(content);
   const publishedText = firstNonEmpty(
     childText(item, "pubdate"),
     childText(item, "date"),
@@ -47,6 +50,11 @@ function parseItem(
       url ??
       createItemFingerprint(title, normalizedSummary, publishedAt),
     identityKind: guid ? "guid" : url ? "url" : "fingerprint",
+    legacyFingerprint: createLegacyItemFingerprint(
+      title,
+      rawSummary,
+      rawContentHtml,
+    ),
     url,
     title,
     author: firstNonEmpty(

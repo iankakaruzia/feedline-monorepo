@@ -8,6 +8,7 @@ import {
   childElements,
   childText,
   createItemFingerprint,
+  createLegacyItemFingerprint,
   firstChild,
   firstNonEmpty,
   htmlContentOf,
@@ -70,6 +71,8 @@ export function normalizeRdf(root: Element, sourceUrl?: string): ParsedFeed {
         childText(item, "pubdate"),
       );
       const publishedAt = parseDate(publishedText);
+      const rawSummary = textOf(firstChild(item, "description"));
+      const rawContentHtml = htmlContentOf(firstChild(item, "encoded"));
       const normalizedSummary = normalizePlainTextSummary(
         textOf(firstChild(item, "description")),
       );
@@ -89,6 +92,11 @@ export function normalizeRdf(root: Element, sourceUrl?: string): ParsedFeed {
           createItemFingerprint(title, normalizedSummary, publishedAt),
         identityKind:
           normalizedAbout || guid ? "guid" : url ? "url" : "fingerprint",
+        legacyFingerprint: createLegacyItemFingerprint(
+          title,
+          rawSummary,
+          rawContentHtml,
+        ),
         url,
         title,
         author: firstNonEmpty(

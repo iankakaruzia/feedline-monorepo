@@ -4,7 +4,7 @@ import {
   createLegacyItemFingerprint,
   normalizeCanonicalUrl,
 } from "@feedline-monorepo/feed-ingestion";
-import { and, asc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, ne, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import type * as schema from "./schema";
@@ -192,11 +192,12 @@ export function createFeedRepository(database: Database) {
               entry.summary,
               entry.publishedAt,
             ),
-            createLegacyItemFingerprint(
-              entry.title,
-              entry.summary,
-              entry.contentHtml,
-            ),
+            entry.legacyFingerprint ??
+              createLegacyItemFingerprint(
+                entry.title,
+                entry.summary,
+                entry.contentHtml,
+              ),
           );
           if (!alias) {
             insertedCount += 1;
@@ -226,8 +227,8 @@ async function findAlias(
   legacyFingerprint: string,
 ): Promise<Pick<ExistingItem, "id"> | null> {
   if (itemUrl) {
-    const [urlAlias] = await tx
-      .select({ id: feedItem.id })
+    const [canonicalUrlMatch] = await tx
+      .select({ id: feedItem.id, itemUrl: feedItem.itemUrl })
       .from(feedItem)
       .where(
         and(
@@ -238,8 +239,29 @@ async function findAlias(
       )
       .orderBy(asc(feedItem.id))
       .limit(1);
-    if (urlAlias) {
-      return urlAlias;
+    if (canonicalUrlMatch) return canonicalUrlMatch;
+
+    const urlCandidates = await tx
+      .select({ id: feedItem.id, itemUrl: feedItem.itemUrl })
+      .from(feedItem)
+      .where(
+        and(
+          eq(feedItem.feedId, feedId),
+          ne(feedItem.id, excludedId),
+          isNotNull(feedItem.itemUrl),
+        ),
+      )
+      .orderBy(asc(feedItem.id));
+    const canonicalUrl = normalizeCanonicalUrl(itemUrl);
+    const matchingUrl = canonicalUrl
+      ? urlCandidates.find(
+          (candidate) =>
+            candidate?.itemUrl !== null &&
+            normalizeCanonicalUrl(candidate?.itemUrl ?? "") === canonicalUrl,
+        )
+      : undefined;
+    if (matchingUrl) {
+      return matchingUrl;
     }
   }
 

@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -60,15 +59,6 @@ describe("PER-24 migrated database", () => {
       "subscription_owner_category_feed_idx",
       "user_guest_expiry_idx",
     ]);
-  });
-
-  it("documents the non-blocking feed item URL index rollout", () => {
-    const migration = readFileSync(
-      new URL("./migrations/0006_bitter_yellow_claw.sql", import.meta.url),
-      "utf8",
-    );
-    expect(migration).toContain("CREATE INDEX CONCURRENTLY IF NOT EXISTS");
-    expect(migration).not.toMatch(/^[^\n-]*CREATE INDEX (?!CONCURRENTLY)/m);
   });
 
   it("adds a default revision for preference compare-and-swap writes", async () => {

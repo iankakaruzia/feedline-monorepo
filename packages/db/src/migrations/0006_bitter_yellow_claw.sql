@@ -1,4 +1,0 @@
--- Drizzle Kit runs migrations in a transaction, so this migration records the
--- index rollout without executing CREATE INDEX CONCURRENTLY transactionally.
--- Apply this command separately in production after the migration completes:
--- psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE INDEX CONCURRENTLY IF NOT EXISTS "feed_item_feed_url_idx" ON "feed_item" USING btree ("feed_id", "item_url");'

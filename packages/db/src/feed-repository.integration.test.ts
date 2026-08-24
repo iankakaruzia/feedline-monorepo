@@ -71,6 +71,7 @@ describe("feed repository", () => {
           "HTTPS://EXAMPLE.TEST:443/article",
           "guid",
           refreshedTitle,
+          fingerprint,
         ),
       ]),
     });
@@ -100,6 +101,60 @@ describe("feed repository", () => {
     ).toMatchObject({
       title: refreshedTitle,
       itemUrl: null,
+    });
+
+    await db.delete(user).where(eq(user.id, ownerId));
+  });
+
+  it("matches noncanonical stored URL aliases without changing the stable row", async () => {
+    const ownerId = `per29-legacy-url-${randomUUID()}`;
+    await db.insert(user).values({
+      id: ownerId,
+      name: "PER-29 stored URL test",
+      email: `${ownerId}@example.test`,
+      emailVerified: true,
+      isAnonymous: false,
+    });
+
+    const firstResult = await repository.upsertFeed({
+      ownerId,
+      sourceUrl: "https://example.test/stored-url-feed.xml",
+      parsedFeed: parsedFeed(
+        "Stable",
+        "stable-guid",
+        "https://example.test/article",
+      ),
+    });
+    const [stableItem] = await db
+      .select()
+      .from(feedItem)
+      .where(eq(feedItem.feedId, firstResult.feedId));
+    if (!stableItem) throw new Error("Expected stored URL fixture");
+    await db
+      .update(feedItem)
+      .set({ itemUrl: "HTTPS://EXAMPLE.TEST:443/article#legacy" })
+      .where(eq(feedItem.id, stableItem.id));
+
+    await repository.upsertFeed({
+      ownerId,
+      sourceUrl: "https://example.test/stored-url-feed.xml",
+      parsedFeed: parsedFeed(
+        "Refreshed",
+        "new-guid",
+        "https://example.test/article",
+      ),
+    });
+
+    const items = await db
+      .select()
+      .from(feedItem)
+      .where(eq(feedItem.feedId, firstResult.feedId));
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      id: stableItem.id,
+      identityValue: "stable-guid",
+      title: "Refreshed",
+      itemUrl: "https://example.test/article",
     });
 
     await db.delete(user).where(eq(user.id, ownerId));
@@ -291,6 +346,7 @@ function parsedEntry(
   url: string | null,
   identityKind: "guid" | "url" | "fingerprint" = "guid",
   title = identity,
+  legacyFingerprint?: string,
 ) {
   return {
     identity,
@@ -301,6 +357,7 @@ function parsedEntry(
     publishedAt: null,
     summary: "Summary",
     contentHtml: "<p>Content</p>",
+    ...(legacyFingerprint ? { legacyFingerprint } : {}),
   };
 }
 

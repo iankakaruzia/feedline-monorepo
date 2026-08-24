@@ -15,6 +15,7 @@
     "db:generate": "drizzle-kit generate",
     "db:studio": "drizzle-kit studio",
     "db:migrate": "drizzle-kit migrate",
+    "db:concurrent-indexes": "tsx src/concurrent-indexes.ts",
     "db:fixtures": "tsx src/fixtures.ts"
   },
   "dependencies": {

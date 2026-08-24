@@ -31,6 +31,26 @@ describe("parseFeed", () => {
     ).toBe("fb29e7ff67156c9b58b0d1a1cb475c20e691c3b7d5fea924bc7adb7fe60b1bf9");
   });
 
+  it("exposes the legacy fingerprint from raw feed values", () => {
+    const result = parseFeed(
+      `<rss><channel><title>Feed</title><item>
+        <guid>stable-guid</guid><title>Legacy title</title>
+        <description>Summary   text</description>
+        <content:encoded xmlns:content="http://purl.org/rss/1.0/modules/content/"><![CDATA[<p>Legacy</p>]]></content:encoded>
+      </item></channel></rss>`,
+    );
+    const entry = result.entries[0];
+
+    expect(entry?.summary).toBe("Summary text");
+    expect(entry?.legacyFingerprint).toBe(
+      createLegacyItemFingerprint(
+        "Legacy title",
+        "Summary   text",
+        "<p>Legacy</p>",
+      ),
+    );
+  });
+
   it("normalizes an RSS 2.0 channel and item", () => {
     const result = parseFeed(
       `<?xml version="1.0"?>
@@ -61,6 +81,8 @@ describe("parseFeed", () => {
         {
           identity: "post-1",
           identityKind: "guid",
+          legacyFingerprint:
+            "a7cf88ebd92b9808d5d7673e14f82b498b4577f5009b26e1416c7b24b23293c0",
           url: "https://example.com/post-1",
           title: "Hello & goodbye",
           author: "Ada Lovelace",
@@ -182,6 +204,8 @@ describe("parseFeed", () => {
       {
         identity: "item-1",
         identityKind: "guid",
+        legacyFingerprint:
+          "0e163cb646e4e79b290ccf928ec9df14af2e89f063008805040ad8e8e34c8515",
         url: "https://example.com/posts/one",
         title: "First — post",
         author: "Ada",
@@ -193,6 +217,8 @@ describe("parseFeed", () => {
         identity:
           "b5db15c9cf2464ad83e010170526ab34f43c6a837947917c33ac02a7cb70edc2",
         identityKind: "fingerprint",
+        legacyFingerprint:
+          "b5db15c9cf2464ad83e010170526ab34f43c6a837947917c33ac02a7cb70edc2",
         url: null,
         title: "Second post",
         author: null,
@@ -219,6 +245,8 @@ describe("parseFeed", () => {
       {
         identity: "tag:atom.example,2024:one",
         identityKind: "guid",
+        legacyFingerprint:
+          "fe25028824ac22814be20e0f0c0e116119e4a6a1edbc1ac297745570a1a259fb",
         url: "https://atom.example/one",
         title: "Atom entry",
         author: "Grace Hopper",
@@ -245,6 +273,8 @@ describe("parseFeed", () => {
       {
         identity: "https://rdf.example/item-2",
         identityKind: "guid",
+        legacyFingerprint:
+          "3a94601d4a32d7aa81ef988f1f58c87f9a2e67c15840a0794333c6406b434153",
         url: "https://rdf.example/item-2",
         title: "RDF item two",
         author: "Linus",
@@ -255,6 +285,8 @@ describe("parseFeed", () => {
       {
         identity: "https://rdf.example/item-1",
         identityKind: "guid",
+        legacyFingerprint:
+          "e7558f2206817d688ba26bcc1631f0b317a5649a88dd9e036a67e61b0fb6ed2d",
         url: "https://rdf.example/item-1",
         title: "RDF item one",
         author: "Linus",
