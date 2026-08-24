@@ -25,6 +25,12 @@ ${validateIndexSql}`;
 export async function createConcurrentIndexes(
   connectionString = process.env.DATABASE_URL ?? "",
 ): Promise<void> {
+  if (!connectionString.trim()) {
+    throw new Error(
+      "Database connection string must not be empty or whitespace",
+    );
+  }
+
   const pool = new Pool({ connectionString });
   try {
     await pool.query(createIndexSql);

@@ -1,8 +1,16 @@
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { concurrentIndexSql } from "./concurrent-indexes";
+const poolConstructor = vi.fn();
+
+vi.mock("pg", () => ({
+  Pool: poolConstructor,
+}));
+
+const { concurrentIndexSql, createConcurrentIndexes } = await import(
+  "./concurrent-indexes"
+);
 
 describe("concurrent index rollout", () => {
   it("uses PostgreSQL's non-blocking index command", () => {
@@ -18,6 +26,16 @@ describe("concurrent index rollout", () => {
     expect(concurrentIndexSql).toContain("feed_item_feed_url_idx");
     expect(concurrentIndexSql).toContain("RAISE EXCEPTION");
   });
+
+  it.each(["", "   ", "\n\t"])(
+    "rejects a %j connection string before constructing a pool",
+    async (connectionString) => {
+      await expect(createConcurrentIndexes(connectionString)).rejects.toThrow(
+        "Database connection string must not be empty or whitespace",
+      );
+      expect(poolConstructor).not.toHaveBeenCalled();
+    },
+  );
 
   it("keeps the 0006 forward migration record without executable index SQL", () => {
     const migration = readFileSync(
