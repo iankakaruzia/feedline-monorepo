@@ -1,0 +1,231 @@
+import type { ParsedFeed } from "@feedline-monorepo/feed-ingestion";
+import { normalizeCanonicalUrl } from "@feedline-monorepo/feed-ingestion";
+import { and, eq, ne, or, sql } from "drizzle-orm";
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+
+import type * as schema from "./schema";
+import { feed, feedItem, subscription } from "./schema";
+
+type ExistingItem = typeof feedItem.$inferSelect;
+type Database = NodePgDatabase<typeof schema>;
+type Transaction = Parameters<Database["transaction"]>[0] extends (
+  tx: infer InnerTransaction,
+) => unknown
+  ? InnerTransaction
+  : never;
+
+type MatchCandidate = {
+  feedId: string;
+  identityKind: ExistingItem["identityKind"];
+  identityValue: string;
+  itemUrl: string | null;
+  fingerprint: string | null;
+};
+
+export type UpsertFeedInput = {
+  ownerId: string;
+  sourceUrl: string;
+  parsedFeed: ParsedFeed;
+  categoryId?: string | null;
+  customTitle?: string | null;
+  refreshInterval?: number;
+};
+
+export type UpsertFeedResult = {
+  feedId: string;
+  insertedCount: number;
+  updatedCount: number;
+};
+
+export function findMatchingItem(
+  existing: ExistingItem[],
+  candidate: MatchCandidate,
+): ExistingItem | null {
+  const sameFeed = existing.filter((item) => item.feedId === candidate.feedId);
+  const exact = sameFeed.find(
+    (item) =>
+      item.identityKind === candidate.identityKind &&
+      item.identityValue === candidate.identityValue,
+  );
+  if (exact) return exact;
+
+  const canonicalUrl = candidate.itemUrl
+    ? normalizeCanonicalUrl(candidate.itemUrl)
+    : null;
+  const byUrl = canonicalUrl
+    ? sameFeed.find(
+        (item) => normalizeCanonicalUrl(item.itemUrl ?? "") === canonicalUrl,
+      )
+    : undefined;
+  if (byUrl) return byUrl;
+
+  return candidate.fingerprint
+    ? (sameFeed.find(
+        (item) =>
+          item.identityKind === "fingerprint" &&
+          item.identityValue === candidate.fingerprint,
+      ) ?? null)
+    : null;
+}
+
+export function createFeedRepository(database: Database) {
+  return {
+    async upsertFeed(input: UpsertFeedInput): Promise<UpsertFeedResult> {
+      const canonicalUrl = normalizeCanonicalUrl(input.sourceUrl);
+      if (!canonicalUrl) {
+        throw new Error("Feed source URL must be an absolute HTTP(S) URL");
+      }
+
+      return database.transaction(async (tx) => {
+        const [savedFeed] = await tx
+          .insert(feed)
+          .values({
+            canonicalUrl,
+            title: input.parsedFeed.title,
+            description: input.parsedFeed.description,
+            siteUrl: canonicalizeOptional(
+              input.parsedFeed.siteUrl,
+              canonicalUrl,
+            ),
+            iconUrl: canonicalizeOptional(
+              input.parsedFeed.iconUrl,
+              canonicalUrl,
+            ),
+          })
+          .onConflictDoUpdate({
+            target: feed.canonicalUrl,
+            set: {
+              title: input.parsedFeed.title,
+              description: input.parsedFeed.description,
+              siteUrl: canonicalizeOptional(
+                input.parsedFeed.siteUrl,
+                canonicalUrl,
+              ),
+              iconUrl: canonicalizeOptional(
+                input.parsedFeed.iconUrl,
+                canonicalUrl,
+              ),
+              updatedAt: new Date(),
+            },
+          })
+          .returning({ id: feed.id });
+
+        if (!savedFeed) throw new Error("Feed upsert returned no feed");
+
+        await tx
+          .insert(subscription)
+          .values({
+            ownerId: input.ownerId,
+            feedId: savedFeed.id,
+            categoryId: input.categoryId ?? null,
+            customTitle: input.customTitle ?? null,
+            refreshInterval: input.refreshInterval,
+          })
+          .onConflictDoNothing({
+            target: [subscription.ownerId, subscription.feedId],
+          });
+
+        await tx.execute(
+          sql`SELECT pg_advisory_xact_lock(hashtext(${savedFeed.id}))`,
+        );
+
+        let insertedCount = 0;
+        let updatedCount = 0;
+        for (const entry of input.parsedFeed.entries) {
+          const itemUrl = canonicalizeOptional(entry.url, canonicalUrl);
+          const mutableFields = {
+            title: entry.title,
+            summary: entry.summary,
+            contentHtml: entry.contentHtml,
+            author: entry.author,
+            itemUrl,
+            publishedAt: entry.publishedAt,
+          };
+          const [savedItem] = await tx
+            .insert(feedItem)
+            .values({
+              feedId: savedFeed.id,
+              identityKind: entry.identityKind,
+              identityValue: entry.identity,
+              ...mutableFields,
+            })
+            .onConflictDoUpdate({
+              target: [
+                feedItem.feedId,
+                feedItem.identityKind,
+                feedItem.identityValue,
+              ],
+              set: mutableFields,
+            })
+            .returning({
+              id: feedItem.id,
+              inserted: sql<boolean>`xmax = 0`,
+            });
+
+          if (!savedItem) throw new Error("Feed item upsert returned no item");
+          if (!savedItem.inserted) {
+            updatedCount += 1;
+            continue;
+          }
+
+          const alias = await findAlias(
+            tx,
+            savedFeed.id,
+            savedItem.id,
+            itemUrl,
+            entry.identityKind === "fingerprint" ? entry.identity : null,
+          );
+          if (!alias) {
+            insertedCount += 1;
+            continue;
+          }
+
+          await tx.delete(feedItem).where(eq(feedItem.id, savedItem.id));
+          await tx
+            .update(feedItem)
+            .set(mutableFields)
+            .where(eq(feedItem.id, alias.id));
+          updatedCount += 1;
+        }
+
+        return { feedId: savedFeed.id, insertedCount, updatedCount };
+      });
+    },
+  };
+}
+
+async function findAlias(
+  tx: Transaction,
+  feedId: string,
+  excludedId: string,
+  itemUrl: string | null,
+  fingerprint: string | null,
+): Promise<ExistingItem | null> {
+  const alias = await tx
+    .select()
+    .from(feedItem)
+    .where(
+      and(
+        eq(feedItem.feedId, feedId),
+        ne(feedItem.id, excludedId),
+        or(
+          itemUrl ? eq(feedItem.itemUrl, itemUrl) : undefined,
+          fingerprint
+            ? and(
+                eq(feedItem.identityKind, "fingerprint"),
+                eq(feedItem.identityValue, fingerprint),
+              )
+            : undefined,
+        ),
+      ),
+    )
+    .limit(1);
+  return alias[0] ?? null;
+}
+
+function canonicalizeOptional(
+  value: string | null,
+  sourceUrl: string,
+): string | null {
+  return value ? normalizeCanonicalUrl(value, sourceUrl) : null;
+}

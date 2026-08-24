@@ -98,6 +98,7 @@ export const feedItem = pgTable(
       table.identityValue,
     ),
     unique("feed_item_id_feed_unique").on(table.id, table.feedId),
+    index("feed_item_feed_url_idx").on(table.feedId, table.itemUrl),
     index("feed_item_published_idx").on(
       table.feedId,
       table.publishedAt.desc().nullsLast(),

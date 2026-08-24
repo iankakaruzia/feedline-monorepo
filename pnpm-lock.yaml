@@ -339,6 +339,9 @@ importers:
       '@feedline-monorepo/env':
         specifier: workspace:*
         version: link:../env
+      '@feedline-monorepo/feed-ingestion':
+        specifier: workspace:*
+        version: link:../feed-ingestion
       dotenv:
         specifier: 'catalog:'
         version: 17.4.2

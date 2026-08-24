@@ -1,0 +1,1 @@
+CREATE INDEX "feed_item_feed_url_idx" ON "feed_item" USING btree ("feed_id","item_url");
