@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 
 import { XMLSerializer } from "@xmldom/xmldom";
 
+import { normalizePlainTextSummary } from "./normalize-content.js";
+
 export function localName(node: Node): string {
   return (node.nodeName.split(":").pop() ?? "").toLowerCase();
 }
@@ -263,6 +265,18 @@ export function fingerprint(...values: Array<string | null>): string {
   return createHash("sha256")
     .update(values.map((value) => value?.trim() ?? "").join("\u001f"))
     .digest("hex");
+}
+
+export function createItemFingerprint(
+  title: string,
+  summary: string | null,
+  publishedAt: Date | null,
+): string {
+  return fingerprint(
+    normalizePlainTextSummary(title),
+    normalizePlainTextSummary(summary),
+    publishedAt?.toISOString() ?? null,
+  );
 }
 
 export function firstNonEmpty(...values: Array<string | null>): string | null {

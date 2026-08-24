@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 import { FeedParserError } from "./errors.js";
+import { createItemFingerprint } from "./index";
 import { parseFeed } from "./index.js";
 
 function fixture(name: string): string {
@@ -9,6 +9,22 @@ function fixture(name: string): string {
 }
 
 describe("parseFeed", () => {
+  it("creates fingerprints from normalized title, summary, and publication time", () => {
+    expect(
+      createItemFingerprint(
+        "  Same   title ",
+        "Summary <strong>text</strong>",
+        new Date("2024-01-15T10:30:00.000Z"),
+      ),
+    ).toBe(
+      createItemFingerprint(
+        "Same title",
+        "Summary text",
+        new Date("2024-01-15T10:30:00.000Z"),
+      ),
+    );
+  });
+
   it("normalizes an RSS 2.0 channel and item", () => {
     const result = parseFeed(
       `<?xml version="1.0"?>

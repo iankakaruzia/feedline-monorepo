@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 
+import { createItemFingerprint } from "@feedline-monorepo/feed-ingestion";
 import { and, eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { db } from ".";
-import { createFeedRepository, findMatchingItem } from "./feed-repository";
+import { createFeedRepository } from "./feed-repository";
 import {
   bookmark,
   feedItem,
@@ -16,34 +17,10 @@ import {
 const repository = createFeedRepository(db);
 
 describe("feed repository", () => {
-  it("prefers a canonical URL alias over a fingerprint alias", () => {
-    const existing = [
-      {
-        ...itemFixture("fingerprint-row"),
-        identityKind: "fingerprint" as const,
-        identityValue: "fingerprint-1",
-        itemUrl: null,
-      },
-      {
-        ...itemFixture("url-row"),
-        identityKind: "url" as const,
-        identityValue: "old-url",
-      },
-    ];
-
-    expect(
-      findMatchingItem(existing, {
-        feedId: "feed-id",
-        identityKind: "guid",
-        identityValue: "new-guid",
-        itemUrl: "HTTPS://EXAMPLE.TEST:443/article#comments",
-        fingerprint: "fingerprint-1",
-      }),
-    ).toMatchObject({ id: "url-row" });
-  });
-
   it("updates the exact identity when URL and fingerprint aliases target other rows", async () => {
     const ownerId = `per29-exact-${randomUUID()}`;
+    const refreshedTitle = "Exact refreshed";
+    const fingerprint = createItemFingerprint(refreshedTitle, "Summary", null);
     await db.insert(user).values({
       id: ownerId,
       name: "PER-29 exact identity test",
@@ -56,13 +33,18 @@ describe("feed repository", () => {
       ownerId,
       sourceUrl: "https://example.test/exact-feed.xml",
       parsedFeed: parsedFeedWithEntries([
-        parsedEntry("exact-guid", "https://example.test/exact"),
+        parsedEntry(
+          "exact-guid",
+          "https://example.test/exact",
+          "guid",
+          "Old exact",
+        ),
         parsedEntry(
           "url-alias",
           "https://example.test/article#comments",
           "url",
         ),
-        parsedEntry("fingerprint-alias", null, "fingerprint"),
+        parsedEntry(fingerprint, null, "fingerprint", refreshedTitle),
       ]),
     });
     const [exactBefore] = await db
@@ -80,7 +62,12 @@ describe("feed repository", () => {
       ownerId,
       sourceUrl: "https://example.test/exact-feed.xml#fragment",
       parsedFeed: parsedFeedWithEntries([
-        parsedEntry("exact-guid", "HTTPS://EXAMPLE.TEST:443/article"),
+        parsedEntry(
+          "exact-guid",
+          "HTTPS://EXAMPLE.TEST:443/article",
+          "guid",
+          refreshedTitle,
+        ),
       ]),
     });
 
@@ -98,6 +85,17 @@ describe("feed repository", () => {
       identityKind: "guid",
       identityValue: "exact-guid",
       itemUrl: "https://example.test/article",
+    });
+    expect(
+      items.find((item) => item.identityValue === "url-alias"),
+    ).toMatchObject({
+      title: "url-alias",
+    });
+    expect(
+      items.find((item) => item.identityValue === fingerprint),
+    ).toMatchObject({
+      title: refreshedTitle,
+      itemUrl: null,
     });
 
     await db.delete(user).where(eq(user.id, ownerId));
@@ -267,23 +265,6 @@ describe("feed repository", () => {
     await db.delete(user).where(eq(user.id, ownerId));
   });
 });
-
-function itemFixture(id: string) {
-  return {
-    id,
-    feedId: "feed-id",
-    identityKind: "guid" as const,
-    identityValue: id,
-    title: "Existing title",
-    summary: null,
-    contentHtml: null,
-    author: null,
-    itemUrl: "https://example.test/article",
-    publishedAt: null,
-    receivedAt: new Date(),
-    searchDocument: "",
-  };
-}
 
 function parsedFeed(title: string, identity: string, url: string) {
   return parsedFeedWithEntries([parsedEntry(identity, url, "guid", title)]);

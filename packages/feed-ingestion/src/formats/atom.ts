@@ -7,7 +7,7 @@ import {
   atomLink,
   childElements,
   childText,
-  fingerprint,
+  createItemFingerprint,
   firstChild,
   firstNonEmpty,
   htmlContentOf,
@@ -41,17 +41,12 @@ function parseEntry(
     childText(entry, "updated"),
   );
   const publishedAt = parseDate(publishedText);
-  const normalizedTitle = normalizePlainTextSummary(title);
   const normalizedSummary = normalizePlainTextSummary(textOf(summary));
   return {
     identity:
       atomId ??
       url ??
-      fingerprint(
-        normalizedTitle,
-        normalizedSummary,
-        publishedAt?.toISOString() ?? null,
-      ),
+      createItemFingerprint(title, normalizedSummary, publishedAt),
     identityKind: atomId ? "guid" : url ? "url" : "fingerprint",
     url,
     title,

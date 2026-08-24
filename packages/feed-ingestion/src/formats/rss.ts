@@ -6,7 +6,7 @@ import {
 import {
   childElements,
   childText,
-  fingerprint,
+  createItemFingerprint,
   firstChild,
   firstNonEmpty,
   htmlContentOf,
@@ -40,17 +40,12 @@ function parseItem(
     childText(item, "date"),
   );
   const publishedAt = parseDate(publishedText);
-  const normalizedTitle = normalizePlainTextSummary(title);
   const normalizedSummary = normalizePlainTextSummary(textOf(description));
   return {
     identity:
       guid ??
       url ??
-      fingerprint(
-        normalizedTitle,
-        normalizedSummary,
-        publishedAt?.toISOString() ?? null,
-      ),
+      createItemFingerprint(title, normalizedSummary, publishedAt),
     identityKind: guid ? "guid" : url ? "url" : "fingerprint",
     url,
     title,

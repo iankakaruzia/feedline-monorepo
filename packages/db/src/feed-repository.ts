@@ -1,5 +1,8 @@
 import type { ParsedFeed } from "@feedline-monorepo/feed-ingestion";
-import { normalizeCanonicalUrl } from "@feedline-monorepo/feed-ingestion";
+import {
+  createItemFingerprint,
+  normalizeCanonicalUrl,
+} from "@feedline-monorepo/feed-ingestion";
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
@@ -173,7 +176,11 @@ export function createFeedRepository(database: Database) {
             savedFeed.id,
             savedItem.id,
             itemUrl,
-            entry.identityKind === "fingerprint" ? entry.identity : null,
+            createItemFingerprint(
+              entry.title,
+              entry.summary,
+              entry.publishedAt,
+            ),
           );
           if (!alias) {
             insertedCount += 1;
