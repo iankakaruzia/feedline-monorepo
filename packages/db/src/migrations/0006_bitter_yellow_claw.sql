@@ -1,0 +1,3 @@
+-- 0006 is an immutable migration marker for the non-transactional index rollout.
+-- Drizzle Kit records this migration in its transaction; it does not execute DDL.
+-- After db:migrate, operators must run: pnpm db:concurrent-indexes
