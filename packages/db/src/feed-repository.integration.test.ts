@@ -44,7 +44,7 @@ describe("feed repository", () => {
           "Old exact",
         ),
         parsedEntry(
-          "url-alias",
+          "https://example.test/article#comments",
           "https://example.test/article#comments",
           "url",
         ),
@@ -61,6 +61,24 @@ describe("feed repository", () => {
         ),
       );
     if (!exactBefore) throw new Error("Expected exact identity fixture");
+    const itemsBefore = await db
+      .select()
+      .from(feedItem)
+      .where(eq(feedItem.feedId, firstResult.feedId));
+    expect(itemsBefore).toHaveLength(3);
+    expect(new Set(itemsBefore.map((item) => item.id)).size).toBe(3);
+    expect(
+      itemsBefore.filter(
+        (item) => item.itemUrl === "https://example.test/article",
+      ),
+    ).toHaveLength(1);
+    expect(
+      itemsBefore.filter(
+        (item) =>
+          item.identityKind === "fingerprint" &&
+          item.identityValue === fingerprint,
+      ),
+    ).toHaveLength(1);
 
     const result = await repository.upsertFeed({
       ownerId,
@@ -91,10 +109,9 @@ describe("feed repository", () => {
       identityValue: "exact-guid",
       itemUrl: "https://example.test/article",
     });
-    expect(
-      items.find((item) => item.identityValue === "url-alias"),
-    ).toMatchObject({
-      title: "url-alias",
+    expect(items.find((item) => item.identityKind === "url")).toMatchObject({
+      identityValue: "https://example.test/article",
+      title: "https://example.test/article#comments",
     });
     expect(
       items.find((item) => item.identityValue === fingerprint),
