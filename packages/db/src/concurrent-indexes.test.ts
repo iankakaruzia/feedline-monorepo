@@ -51,4 +51,27 @@ describe("concurrent index rollout", () => {
       dialect: "postgresql",
     });
   });
+
+  it("documents the validated rollout command and executable recovery checks", () => {
+    const documentation = readFileSync(
+      new URL(
+        "../../../docs/database/per-24-migrations-and-retention.md",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+
+    expect(documentation).toContain("pnpm db:concurrent-indexes");
+    expect(documentation).not.toContain(
+      "CREATE INDEX CONCURRENTLY IF NOT EXISTS",
+    );
+    expect(documentation).toContain("pg_index");
+    expect(documentation).toContain("indisvalid");
+    expect(documentation).toContain("pg_get_indexdef");
+    expect(documentation).toContain("feed_item_feed_url_idx");
+    expect(documentation).toContain("missing");
+    expect(documentation).toContain("invalid");
+    expect(documentation).toMatch(/mismatched definition/i);
+    expect(documentation).toContain("operator review");
+  });
 });
