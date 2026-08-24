@@ -42,6 +42,67 @@ describe("feed repository", () => {
     ).toMatchObject({ id: "url-row" });
   });
 
+  it("updates the exact identity when URL and fingerprint aliases target other rows", async () => {
+    const ownerId = `per29-exact-${randomUUID()}`;
+    await db.insert(user).values({
+      id: ownerId,
+      name: "PER-29 exact identity test",
+      email: `${ownerId}@example.test`,
+      emailVerified: true,
+      isAnonymous: false,
+    });
+
+    const firstResult = await repository.upsertFeed({
+      ownerId,
+      sourceUrl: "https://example.test/exact-feed.xml",
+      parsedFeed: parsedFeedWithEntries([
+        parsedEntry("exact-guid", "https://example.test/exact"),
+        parsedEntry(
+          "url-alias",
+          "https://example.test/article#comments",
+          "url",
+        ),
+        parsedEntry("fingerprint-alias", null, "fingerprint"),
+      ]),
+    });
+    const [exactBefore] = await db
+      .select()
+      .from(feedItem)
+      .where(
+        and(
+          eq(feedItem.feedId, firstResult.feedId),
+          eq(feedItem.identityValue, "exact-guid"),
+        ),
+      );
+    if (!exactBefore) throw new Error("Expected exact identity fixture");
+
+    const result = await repository.upsertFeed({
+      ownerId,
+      sourceUrl: "https://example.test/exact-feed.xml#fragment",
+      parsedFeed: parsedFeedWithEntries([
+        parsedEntry("exact-guid", "HTTPS://EXAMPLE.TEST:443/article"),
+      ]),
+    });
+
+    expect(result).toMatchObject({
+      feedId: firstResult.feedId,
+      insertedCount: 0,
+      updatedCount: 1,
+    });
+    const items = await db
+      .select()
+      .from(feedItem)
+      .where(eq(feedItem.feedId, firstResult.feedId));
+    expect(items).toHaveLength(3);
+    expect(items.find((item) => item.id === exactBefore.id)).toMatchObject({
+      identityKind: "guid",
+      identityValue: "exact-guid",
+      itemUrl: "https://example.test/article",
+    });
+
+    await db.delete(user).where(eq(user.id, ownerId));
+  });
+
   it("deduplicates canonical feeds and preserves subscription and item state", async () => {
     const ownerId = `per29-${randomUUID()}`;
     const sourceUrl = "https://Example.test:443/feeds/./main.xml#top";
@@ -154,27 +215,54 @@ describe("feed repository", () => {
       isAnonymous: false,
     });
 
-    const input = {
+    const sourceUrl = "https://example.test/concurrent-feed.xml#fragment";
+    const stableResult = await repository.upsertFeed({
       ownerId,
-      sourceUrl: "https://example.test/concurrent-feed.xml#fragment",
+      sourceUrl,
       parsedFeed: parsedFeed(
-        "Concurrent title",
-        "concurrent-guid",
+        "Stable title",
+        "stable-guid",
         "https://example.test/concurrent-item",
       ),
-    };
+    });
+    const [stableItem] = await db
+      .select()
+      .from(feedItem)
+      .where(eq(feedItem.feedId, stableResult.feedId));
+    if (!stableItem) throw new Error("Expected stable item fixture");
+
     const results = await Promise.all([
-      repository.upsertFeed(input),
-      repository.upsertFeed(input),
+      repository.upsertFeed({
+        ownerId,
+        sourceUrl,
+        parsedFeed: parsedFeed(
+          "Concurrent title A",
+          "concurrent-guid-a",
+          "HTTPS://EXAMPLE.TEST:443/concurrent-item#one",
+        ),
+      }),
+      repository.upsertFeed({
+        ownerId,
+        sourceUrl,
+        parsedFeed: parsedFeed(
+          "Concurrent title B",
+          "concurrent-guid-b",
+          "https://example.test/concurrent-item#two",
+        ),
+      }),
     ]);
 
     expect(results[0]?.feedId).toBe(results[1]?.feedId);
-    await expect(
-      db
-        .select()
-        .from(feedItem)
-        .where(eq(feedItem.feedId, results[0]?.feedId ?? "")),
-    ).resolves.toHaveLength(1);
+    const items = await db
+      .select()
+      .from(feedItem)
+      .where(eq(feedItem.feedId, stableResult.feedId));
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      id: stableItem.id,
+      identityKind: "guid",
+      identityValue: "stable-guid",
+    });
 
     await db.delete(user).where(eq(user.id, ownerId));
   });
@@ -198,26 +286,36 @@ function itemFixture(id: string) {
 }
 
 function parsedFeed(title: string, identity: string, url: string) {
+  return parsedFeedWithEntries([parsedEntry(identity, url, "guid", title)]);
+}
+
+function parsedFeedWithEntries(entries: ReturnType<typeof parsedEntry>[]) {
   return {
     format: "rss2" as const,
     title: "Test feed",
     description: null,
     siteUrl: null,
     iconUrl: null,
-    entries: [
-      {
-        identity,
-        identityKind:
-          identity === "guid-1" ? ("guid" as const) : ("fingerprint" as const),
-        url,
-        title,
-        author: null,
-        publishedAt: null,
-        summary: "Summary",
-        contentHtml: "<p>Content</p>",
-      },
-    ],
+    entries,
     diagnostics: [],
+  };
+}
+
+function parsedEntry(
+  identity: string,
+  url: string | null,
+  identityKind: "guid" | "url" | "fingerprint" = "guid",
+  title = identity,
+) {
+  return {
+    identity,
+    identityKind,
+    url,
+    title,
+    author: null,
+    publishedAt: null,
+    summary: "Summary",
+    contentHtml: "<p>Content</p>",
   };
 }
 
