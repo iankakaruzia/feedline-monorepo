@@ -1,6 +1,6 @@
 import type { ParsedFeed } from "@feedline-monorepo/feed-ingestion";
 import { normalizeCanonicalUrl } from "@feedline-monorepo/feed-ingestion";
-import { and, eq, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, ne, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import type * as schema from "./schema";
@@ -201,26 +201,29 @@ async function findAlias(
   itemUrl: string | null,
   fingerprint: string | null,
 ): Promise<ExistingItem | null> {
-  const alias = await tx
+  const candidates = await tx
     .select()
     .from(feedItem)
-    .where(
-      and(
-        eq(feedItem.feedId, feedId),
-        ne(feedItem.id, excludedId),
-        or(
-          itemUrl ? eq(feedItem.itemUrl, itemUrl) : undefined,
-          fingerprint
-            ? and(
-                eq(feedItem.identityKind, "fingerprint"),
-                eq(feedItem.identityValue, fingerprint),
-              )
-            : undefined,
-        ),
-      ),
-    )
-    .limit(1);
-  return alias[0] ?? null;
+    .where(and(eq(feedItem.feedId, feedId), ne(feedItem.id, excludedId)))
+    .orderBy(asc(feedItem.id));
+
+  const canonicalUrl = itemUrl ? normalizeCanonicalUrl(itemUrl) : null;
+  const urlAlias = canonicalUrl
+    ? candidates.find(
+        (candidate) =>
+          candidate.itemUrl !== null &&
+          normalizeCanonicalUrl(candidate.itemUrl) === canonicalUrl,
+      )
+    : undefined;
+  if (urlAlias) return urlAlias;
+
+  return fingerprint
+    ? (candidates.find(
+        (candidate) =>
+          candidate.identityKind === "fingerprint" &&
+          candidate.identityValue === fingerprint,
+      ) ?? null)
+    : null;
 }
 
 function canonicalizeOptional(

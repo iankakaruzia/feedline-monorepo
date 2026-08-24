@@ -42,8 +42,8 @@ describe("PER-24 migrated database", () => {
       "user_preference",
     ]);
 
-    const indexes = await pool.query<{ indexname: string }>(`
-      SELECT indexname
+    const indexes = await pool.query<{ indexname: string; indexdef: string }>(`
+      SELECT indexname, indexdef
       FROM pg_indexes
       WHERE schemaname = 'public'
         AND indexname IN (
@@ -60,6 +60,10 @@ describe("PER-24 migrated database", () => {
       "subscription_owner_category_feed_idx",
       "user_guest_expiry_idx",
     ]);
+    expect(
+      indexes.rows.find((row) => row.indexname === "feed_item_feed_url_idx")
+        ?.indexdef,
+    ).toContain("(feed_id, item_url)");
   });
 
   it("adds a default revision for preference compare-and-swap writes", async () => {

@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { db } from ".";
-import { createFeedRepository } from "./feed-repository";
+import { createFeedRepository, findMatchingItem } from "./feed-repository";
 import {
   bookmark,
   feedItem,
@@ -16,6 +16,32 @@ import {
 const repository = createFeedRepository(db);
 
 describe("feed repository", () => {
+  it("prefers a canonical URL alias over a fingerprint alias", () => {
+    const existing = [
+      {
+        ...itemFixture("fingerprint-row"),
+        identityKind: "fingerprint" as const,
+        identityValue: "fingerprint-1",
+        itemUrl: null,
+      },
+      {
+        ...itemFixture("url-row"),
+        identityKind: "url" as const,
+        identityValue: "old-url",
+      },
+    ];
+
+    expect(
+      findMatchingItem(existing, {
+        feedId: "feed-id",
+        identityKind: "guid",
+        identityValue: "new-guid",
+        itemUrl: "HTTPS://EXAMPLE.TEST:443/article#comments",
+        fingerprint: "fingerprint-1",
+      }),
+    ).toMatchObject({ id: "url-row" });
+  });
+
   it("deduplicates canonical feeds and preserves subscription and item state", async () => {
     const ownerId = `per29-${randomUUID()}`;
     const sourceUrl = "https://Example.test:443/feeds/./main.xml#top";
@@ -117,7 +143,59 @@ describe("feed repository", () => {
 
     await db.delete(user).where(eq(user.id, ownerId));
   });
+
+  it("serializes concurrent upserts for one canonical feed", async () => {
+    const ownerId = `per29-concurrent-${randomUUID()}`;
+    await db.insert(user).values({
+      id: ownerId,
+      name: "PER-29 concurrent test",
+      email: `${ownerId}@example.test`,
+      emailVerified: true,
+      isAnonymous: false,
+    });
+
+    const input = {
+      ownerId,
+      sourceUrl: "https://example.test/concurrent-feed.xml#fragment",
+      parsedFeed: parsedFeed(
+        "Concurrent title",
+        "concurrent-guid",
+        "https://example.test/concurrent-item",
+      ),
+    };
+    const results = await Promise.all([
+      repository.upsertFeed(input),
+      repository.upsertFeed(input),
+    ]);
+
+    expect(results[0]?.feedId).toBe(results[1]?.feedId);
+    await expect(
+      db
+        .select()
+        .from(feedItem)
+        .where(eq(feedItem.feedId, results[0]?.feedId ?? "")),
+    ).resolves.toHaveLength(1);
+
+    await db.delete(user).where(eq(user.id, ownerId));
+  });
 });
+
+function itemFixture(id: string) {
+  return {
+    id,
+    feedId: "feed-id",
+    identityKind: "guid" as const,
+    identityValue: id,
+    title: "Existing title",
+    summary: null,
+    contentHtml: null,
+    author: null,
+    itemUrl: "https://example.test/article",
+    publishedAt: null,
+    receivedAt: new Date(),
+    searchDocument: "",
+  };
+}
 
 function parsedFeed(title: string, identity: string, url: string) {
   return {
