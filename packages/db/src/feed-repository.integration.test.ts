@@ -177,6 +177,100 @@ describe("feed repository", () => {
     await db.delete(user).where(eq(user.id, ownerId));
   });
 
+  it("promotes a legacy fingerprint alias and updates it on the next refresh", async () => {
+    const ownerId = `per29-legacy-promotion-${randomUUID()}`;
+    await db.insert(user).values({
+      id: ownerId,
+      name: "PER-29 legacy promotion test",
+      email: `${ownerId}@example.test`,
+      emailVerified: true,
+      isAnonymous: false,
+    });
+
+    const sourceUrl = `https://example.test/legacy-promotion-feed-${randomUUID()}.xml`;
+    const legacyFingerprint = createLegacyItemFingerprint(
+      "Legacy title",
+      "Summary",
+      "<p>Content</p>",
+    );
+    const legacyEntry = parsedEntry(
+      legacyFingerprint,
+      null,
+      "fingerprint",
+      "Legacy title",
+    );
+    const firstResult = await repository.upsertFeed({
+      ownerId,
+      sourceUrl,
+      parsedFeed: parsedFeedWithEntries([legacyEntry]),
+    });
+    const [legacyItem] = await db
+      .select()
+      .from(feedItem)
+      .where(eq(feedItem.feedId, firstResult.feedId));
+    if (!legacyItem) throw new Error("Expected legacy item fixture");
+
+    const currentEntry = parsedEntry(
+      "current-guid",
+      null,
+      "guid",
+      "Current title",
+      legacyFingerprint,
+    );
+    const firstRefresh = await repository.upsertFeed({
+      ownerId,
+      sourceUrl,
+      parsedFeed: parsedFeedWithEntries([currentEntry]),
+    });
+
+    expect(firstRefresh).toMatchObject({
+      insertedCount: 0,
+      updatedCount: 1,
+    });
+    const [promotedItem] = await db
+      .select()
+      .from(feedItem)
+      .where(eq(feedItem.feedId, firstResult.feedId));
+    expect(promotedItem).toMatchObject({
+      id: legacyItem.id,
+      identityKind: "guid",
+      identityValue: "current-guid",
+      title: "Current title",
+    });
+
+    const secondRefresh = await repository.upsertFeed({
+      ownerId,
+      sourceUrl,
+      parsedFeed: parsedFeedWithEntries([
+        parsedEntry(
+          "current-guid",
+          null,
+          "guid",
+          "Current title after refresh",
+          legacyFingerprint,
+        ),
+      ]),
+    });
+
+    expect(secondRefresh).toMatchObject({
+      insertedCount: 0,
+      updatedCount: 1,
+    });
+    const items = await db
+      .select()
+      .from(feedItem)
+      .where(eq(feedItem.feedId, firstResult.feedId));
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      id: legacyItem.id,
+      identityKind: "guid",
+      identityValue: "current-guid",
+      title: "Current title after refresh",
+    });
+
+    await db.delete(user).where(eq(user.id, ownerId));
+  });
+
   it("deduplicates canonical feeds and preserves subscription and item state", async () => {
     const ownerId = `per29-${randomUUID()}`;
     const sourceUrl = "https://Example.test:443/feeds/./main.xml#top";

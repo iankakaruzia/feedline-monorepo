@@ -86,7 +86,7 @@ describe("findMatchingItem", () => {
         fingerprint: "current-fingerprint",
         legacyFingerprint: "legacy-fingerprint",
       }),
-    ).toMatchObject({ id: "legacy-match" });
+    ).toMatchObject({ id: "legacy-match", matchReason: "legacy-fingerprint" });
   });
 
   it("only matches aliases within the same feed", () => {

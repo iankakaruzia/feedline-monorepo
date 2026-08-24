@@ -6,8 +6,17 @@ import { concurrentIndexSql } from "./concurrent-indexes";
 
 describe("concurrent index rollout", () => {
   it("uses PostgreSQL's non-blocking index command", () => {
-    expect(concurrentIndexSql).toContain("CREATE INDEX CONCURRENTLY");
-    expect(concurrentIndexSql).not.toMatch(/CREATE INDEX(?! CONCURRENTLY)/);
+    const createStatement = concurrentIndexSql.split("\n", 1)[0];
+    expect(createStatement).toContain("CREATE INDEX CONCURRENTLY");
+    expect(createStatement).not.toMatch(/CREATE INDEX(?! CONCURRENTLY)/);
+  });
+
+  it("validates the named index definition and validity after creation", () => {
+    expect(concurrentIndexSql).toContain("pg_index");
+    expect(concurrentIndexSql).toContain("indisvalid");
+    expect(concurrentIndexSql).toContain("pg_get_indexdef");
+    expect(concurrentIndexSql).toContain("feed_item_feed_url_idx");
+    expect(concurrentIndexSql).toContain("RAISE EXCEPTION");
   });
 
   it("keeps the 0006 forward migration record without executable index SQL", () => {

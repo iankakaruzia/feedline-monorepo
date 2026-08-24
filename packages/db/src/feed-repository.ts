@@ -27,6 +27,14 @@ type MatchCandidate = {
   legacyFingerprint: string | null;
 };
 
+type MatchReason =
+  | "exact"
+  | "url"
+  | "current-fingerprint"
+  | "legacy-fingerprint";
+
+type MatchedItem = ExistingItem & { matchReason: MatchReason };
+
 export type UpsertFeedInput = {
   ownerId: string;
   sourceUrl: string;
@@ -45,14 +53,14 @@ export type UpsertFeedResult = {
 export function findMatchingItem(
   existing: ExistingItem[],
   candidate: MatchCandidate,
-): ExistingItem | null {
+): MatchedItem | null {
   const sameFeed = existing.filter((item) => item.feedId === candidate.feedId);
   const exact = sameFeed.find(
     (item) =>
       item.identityKind === candidate.identityKind &&
       item.identityValue === candidate.identityValue,
   );
-  if (exact) return exact;
+  if (exact) return { ...exact, matchReason: "exact" };
 
   const canonicalUrl = candidate.itemUrl
     ? normalizeCanonicalUrl(candidate.itemUrl)
@@ -62,19 +70,19 @@ export function findMatchingItem(
         (item) => normalizeCanonicalUrl(item.itemUrl ?? "") === canonicalUrl,
       )
     : undefined;
-  if (byUrl) return byUrl;
+  if (byUrl) return { ...byUrl, matchReason: "url" };
 
-  for (const fingerprint of [
-    candidate.fingerprint,
-    candidate.legacyFingerprint,
-  ]) {
+  for (const [fingerprint, matchReason] of [
+    [candidate.fingerprint, "current-fingerprint"],
+    [candidate.legacyFingerprint, "legacy-fingerprint"],
+  ] as const) {
     if (!fingerprint) continue;
     const match = sameFeed.find(
       (item) =>
         item.identityKind === "fingerprint" &&
         item.identityValue === fingerprint,
     );
-    if (match) return match;
+    if (match) return { ...match, matchReason };
   }
   return null;
 }
@@ -207,7 +215,18 @@ export function createFeedRepository(database: Database) {
           await tx.delete(feedItem).where(eq(feedItem.id, savedItem.id));
           await tx
             .update(feedItem)
-            .set(mutableFields)
+            .set({
+              ...(alias.reason === "legacy-fingerprint"
+                ? {
+                    identityKind: entry.identityKind,
+                    identityValue:
+                      entry.identityKind === "url"
+                        ? (itemUrl ?? entry.identity)
+                        : entry.identity,
+                  }
+                : {}),
+              ...mutableFields,
+            })
             .where(eq(feedItem.id, alias.id));
           updatedCount += 1;
         }
@@ -225,10 +244,15 @@ async function findAlias(
   itemUrl: string | null,
   currentFingerprint: string,
   legacyFingerprint: string,
-): Promise<Pick<ExistingItem, "id"> | null> {
+): Promise<(Pick<ExistingItem, "id"> & { reason: MatchReason }) | null> {
   if (itemUrl) {
     const [canonicalUrlMatch] = await tx
-      .select({ id: feedItem.id, itemUrl: feedItem.itemUrl })
+      .select({
+        id: feedItem.id,
+        itemUrl: feedItem.itemUrl,
+        identityKind: feedItem.identityKind,
+        identityValue: feedItem.identityValue,
+      })
       .from(feedItem)
       .where(
         and(
@@ -239,10 +263,15 @@ async function findAlias(
       )
       .orderBy(asc(feedItem.id))
       .limit(1);
-    if (canonicalUrlMatch) return canonicalUrlMatch;
+    if (canonicalUrlMatch) return { ...canonicalUrlMatch, reason: "url" };
 
     const urlCandidates = await tx
-      .select({ id: feedItem.id, itemUrl: feedItem.itemUrl })
+      .select({
+        id: feedItem.id,
+        itemUrl: feedItem.itemUrl,
+        identityKind: feedItem.identityKind,
+        identityValue: feedItem.identityValue,
+      })
       .from(feedItem)
       .where(
         and(
@@ -261,13 +290,17 @@ async function findAlias(
         )
       : undefined;
     if (matchingUrl) {
-      return matchingUrl;
+      return { ...matchingUrl, reason: "url" };
     }
   }
 
   for (const fingerprint of [currentFingerprint, legacyFingerprint]) {
     const [fingerprintAlias] = await tx
-      .select({ id: feedItem.id })
+      .select({
+        id: feedItem.id,
+        identityKind: feedItem.identityKind,
+        identityValue: feedItem.identityValue,
+      })
       .from(feedItem)
       .where(
         and(
@@ -280,7 +313,13 @@ async function findAlias(
       .orderBy(asc(feedItem.id))
       .limit(1);
     if (fingerprintAlias) {
-      return fingerprintAlias;
+      return {
+        ...fingerprintAlias,
+        reason:
+          fingerprint === currentFingerprint
+            ? "current-fingerprint"
+            : "legacy-fingerprint",
+      };
     }
   }
   return null;

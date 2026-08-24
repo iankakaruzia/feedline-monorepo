@@ -50,6 +50,8 @@ Retention jobs are bounded and repeatable. Each job records metrics for selected
 
 Jobs must not delete canonical feeds while a subscription exists. Bookmark and read-state rows contain no source-body copy and cascade with their canonical item. Activity stores no body, search query, IP address, user agent, or arbitrary metadata.
 
+When a refresh matches an existing item only through its legacy content fingerprint, the repository keeps that existing row and, in the same transaction as the mutable-field update, promotes its identity to the incoming current identity. This is a one-time compatibility transition for rows written before current identities were available. Exact identity, URL aliases, and current-fingerprint matches retain their existing identity; later refreshes use the promoted current identity without creating duplicates.
+
 ## Verification
 
 Run the schema and migration checks with:
