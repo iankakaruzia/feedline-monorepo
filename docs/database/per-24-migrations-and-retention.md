@@ -14,10 +14,11 @@ The current chain is:
 4. `0003_clever_doctor_faustus.sql` installs the owner-first and descending keyset-pagination indexes.
 5. `0004_blue_tombstone.sql` applies the final nullability and foreign-key contract after validation.
 6. `0005_legal_blue_marvel.sql` applies the final auth/schema compatibility fixes.
+7. `0006_bitter_yellow_claw.sql` records the non-transactional feed-item URL index rollout without executing DDL.
 
 Future changes follow expand, backfill/validate, and contract phases. Backfills must be bounded by stable primary-key ranges, record progress, and be safe to restart. A failed deployment keeps the additive schema and rolls application traffic back to the last compatible release. The fix is a new corrective migration, never a rollback of an applied migration.
 
-The feed-item URL lookup index is intentionally not schema-managed because Drizzle Kit migrations run transactionally. Run `pnpm db:migrate` first, then execute this separate non-transactional production command:
+The feed-item URL lookup index is intentionally a separately executable rollout because Drizzle Kit migrations run transactionally. Run `pnpm db:migrate` first, then execute this separate non-transactional production command:
 
 ```bash
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE INDEX CONCURRENTLY IF NOT EXISTS "feed_item_feed_url_idx" ON "feed_item" USING btree ("feed_id", "item_url");'
