@@ -279,6 +279,14 @@ export function createItemFingerprint(
   );
 }
 
+export function createLegacyItemFingerprint(
+  title: string,
+  summary: string | null,
+  contentHtml: string | null,
+): string {
+  return fingerprint(title, summary, contentHtml);
+}
+
 export function firstNonEmpty(...values: Array<string | null>): string | null {
   return values.find((value) => value !== null && value.trim() !== "") ?? null;
 }

@@ -1,6 +1,7 @@
 import type { ParsedFeed } from "@feedline-monorepo/feed-ingestion";
 import {
   createItemFingerprint,
+  createLegacyItemFingerprint,
   normalizeCanonicalUrl,
 } from "@feedline-monorepo/feed-ingestion";
 import { and, asc, eq, ne, sql } from "drizzle-orm";
@@ -23,6 +24,7 @@ type MatchCandidate = {
   identityValue: string;
   itemUrl: string | null;
   fingerprint: string | null;
+  legacyFingerprint: string | null;
 };
 
 export type UpsertFeedInput = {
@@ -62,13 +64,19 @@ export function findMatchingItem(
     : undefined;
   if (byUrl) return byUrl;
 
-  return candidate.fingerprint
-    ? (sameFeed.find(
-        (item) =>
-          item.identityKind === "fingerprint" &&
-          item.identityValue === candidate.fingerprint,
-      ) ?? null)
-    : null;
+  for (const fingerprint of [
+    candidate.fingerprint,
+    candidate.legacyFingerprint,
+  ]) {
+    if (!fingerprint) continue;
+    const match = sameFeed.find(
+      (item) =>
+        item.identityKind === "fingerprint" &&
+        item.identityValue === fingerprint,
+    );
+    if (match) return match;
+  }
+  return null;
 }
 
 export function createFeedRepository(database: Database) {
@@ -149,7 +157,10 @@ export function createFeedRepository(database: Database) {
             .values({
               feedId: savedFeed.id,
               identityKind: entry.identityKind,
-              identityValue: entry.identity,
+              identityValue:
+                entry.identityKind === "url"
+                  ? (itemUrl ?? entry.identity)
+                  : entry.identity,
               ...mutableFields,
             })
             .onConflictDoUpdate({
@@ -181,6 +192,11 @@ export function createFeedRepository(database: Database) {
               entry.summary,
               entry.publishedAt,
             ),
+            createLegacyItemFingerprint(
+              entry.title,
+              entry.summary,
+              entry.contentHtml,
+            ),
           );
           if (!alias) {
             insertedCount += 1;
@@ -206,31 +222,46 @@ async function findAlias(
   feedId: string,
   excludedId: string,
   itemUrl: string | null,
-  fingerprint: string | null,
-): Promise<ExistingItem | null> {
-  const candidates = await tx
-    .select()
-    .from(feedItem)
-    .where(and(eq(feedItem.feedId, feedId), ne(feedItem.id, excludedId)))
-    .orderBy(asc(feedItem.id));
-
-  const canonicalUrl = itemUrl ? normalizeCanonicalUrl(itemUrl) : null;
-  const urlAlias = canonicalUrl
-    ? candidates.find(
-        (candidate) =>
-          candidate.itemUrl !== null &&
-          normalizeCanonicalUrl(candidate.itemUrl) === canonicalUrl,
+  currentFingerprint: string,
+  legacyFingerprint: string,
+): Promise<Pick<ExistingItem, "id"> | null> {
+  if (itemUrl) {
+    const [urlAlias] = await tx
+      .select({ id: feedItem.id })
+      .from(feedItem)
+      .where(
+        and(
+          eq(feedItem.feedId, feedId),
+          ne(feedItem.id, excludedId),
+          eq(feedItem.itemUrl, itemUrl),
+        ),
       )
-    : undefined;
-  if (urlAlias) return urlAlias;
+      .orderBy(asc(feedItem.id))
+      .limit(1);
+    if (urlAlias) {
+      return urlAlias;
+    }
+  }
 
-  return fingerprint
-    ? (candidates.find(
-        (candidate) =>
-          candidate.identityKind === "fingerprint" &&
-          candidate.identityValue === fingerprint,
-      ) ?? null)
-    : null;
+  for (const fingerprint of [currentFingerprint, legacyFingerprint]) {
+    const [fingerprintAlias] = await tx
+      .select({ id: feedItem.id })
+      .from(feedItem)
+      .where(
+        and(
+          eq(feedItem.feedId, feedId),
+          ne(feedItem.id, excludedId),
+          eq(feedItem.identityKind, "fingerprint"),
+          eq(feedItem.identityValue, fingerprint),
+        ),
+      )
+      .orderBy(asc(feedItem.id))
+      .limit(1);
+    if (fingerprintAlias) {
+      return fingerprintAlias;
+    }
+  }
+  return null;
 }
 
 function canonicalizeOptional(

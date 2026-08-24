@@ -41,6 +41,7 @@ describe("findMatchingItem", () => {
         identityValue: "guid-1",
         itemUrl: "https://example.test/article",
         fingerprint: "fingerprint-1",
+        legacyFingerprint: null,
       }),
     ).toMatchObject({ id: "exact-match" });
   });
@@ -61,8 +62,31 @@ describe("findMatchingItem", () => {
         identityValue: "fingerprint-1",
         itemUrl: "HTTPS://EXAMPLE.TEST:443/article#comments",
         fingerprint: "fingerprint-1",
+        legacyFingerprint: null,
       }),
     ).toMatchObject({ id: "url-match" });
+  });
+
+  it("matches legacy fingerprints when the current fingerprint misses", () => {
+    const existing = [
+      item({
+        id: "legacy-match",
+        identityKind: "fingerprint",
+        identityValue: "legacy-fingerprint",
+        itemUrl: null,
+      }),
+    ];
+
+    expect(
+      findMatchingItem(existing, {
+        feedId: "feed-id",
+        identityKind: "guid",
+        identityValue: "new-guid",
+        itemUrl: null,
+        fingerprint: "current-fingerprint",
+        legacyFingerprint: "legacy-fingerprint",
+      }),
+    ).toMatchObject({ id: "legacy-match" });
   });
 
   it("only matches aliases within the same feed", () => {
@@ -80,6 +104,7 @@ describe("findMatchingItem", () => {
           identityValue: "fingerprint-1",
           itemUrl: "https://example.test/article",
           fingerprint: "fingerprint-1",
+          legacyFingerprint: null,
         },
       ),
     ).toBeNull();

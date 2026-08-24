@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -48,22 +49,26 @@ describe("PER-24 migrated database", () => {
       WHERE schemaname = 'public'
         AND indexname IN (
           'feed_item_search_idx', 'subscription_owner_category_feed_idx',
-          'bookmark_owner_created_idx', 'feed_item_feed_url_idx',
+          'bookmark_owner_created_idx',
           'user_guest_expiry_idx'
         )
     `);
 
     expect(indexes.rows.map((row) => row.indexname).sort()).toEqual([
       "bookmark_owner_created_idx",
-      "feed_item_feed_url_idx",
       "feed_item_search_idx",
       "subscription_owner_category_feed_idx",
       "user_guest_expiry_idx",
     ]);
-    expect(
-      indexes.rows.find((row) => row.indexname === "feed_item_feed_url_idx")
-        ?.indexdef,
-    ).toContain("(feed_id, item_url)");
+  });
+
+  it("documents the non-blocking feed item URL index rollout", () => {
+    const migration = readFileSync(
+      new URL("./migrations/0006_bitter_yellow_claw.sql", import.meta.url),
+      "utf8",
+    );
+    expect(migration).toContain("CREATE INDEX CONCURRENTLY IF NOT EXISTS");
+    expect(migration).not.toMatch(/^[^\n-]*CREATE INDEX (?!CONCURRENTLY)/m);
   });
 
   it("adds a default revision for preference compare-and-swap writes", async () => {

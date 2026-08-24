@@ -13,10 +13,17 @@ The current chain is:
 3. `0002_flowery_pride.sql` creates the partial anonymous-user expiry index.
 4. `0003_clever_doctor_faustus.sql` installs the owner-first and descending keyset-pagination indexes.
 5. `0004_blue_tombstone.sql` applies the final nullability and foreign-key contract after validation.
+6. `0006_bitter_yellow_claw.sql` records the feed-item URL index rollout; the production index is applied separately with `CREATE INDEX CONCURRENTLY`.
 
 Future changes follow expand, backfill/validate, and contract phases. Backfills must be bounded by stable primary-key ranges, record progress, and be safe to restart. A failed deployment keeps the additive schema and rolls application traffic back to the last compatible release. The fix is a new corrective migration, never a rollback of an applied migration.
 
-For large production indexes, use a separately executed `CREATE INDEX CONCURRENTLY` migration because PostgreSQL does not permit it inside a transaction. Validate constraints before enforcing them. Restore is reserved for data loss: rehearse the encrypted backup in an isolated database, then apply all later migrations forward.
+For the feed-item URL index, run `pnpm db:migrate` first, then execute this separate non-transactional production command:
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE INDEX CONCURRENTLY IF NOT EXISTS "feed_item_feed_url_idx" ON "feed_item" USING btree ("feed_id", "item_url");'
+```
+
+Drizzle Kit wraps generated migrations in a transaction, so `CREATE INDEX CONCURRENTLY` is intentionally not executable in `0006`. Validate constraints before enforcing them. Restore is reserved for data loss: rehearse the encrypted backup in an isolated database, then apply all later migrations forward.
 
 ## Fixture database
 

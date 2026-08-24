@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { createItemFingerprint } from "@feedline-monorepo/feed-ingestion";
+import { createLegacyItemFingerprint } from "@feedline-monorepo/feed-ingestion";
 import { and, eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 
@@ -20,7 +20,11 @@ describe("feed repository", () => {
   it("updates the exact identity when URL and fingerprint aliases target other rows", async () => {
     const ownerId = `per29-exact-${randomUUID()}`;
     const refreshedTitle = "Exact refreshed";
-    const fingerprint = createItemFingerprint(refreshedTitle, "Summary", null);
+    const fingerprint = createLegacyItemFingerprint(
+      refreshedTitle,
+      "Summary",
+      "<p>Content</p>",
+    );
     await db.insert(user).values({
       id: ownerId,
       name: "PER-29 exact identity test",

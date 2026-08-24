@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { FeedParserError } from "./errors.js";
-import { createItemFingerprint } from "./index";
+import { createItemFingerprint, createLegacyItemFingerprint } from "./index";
 import { parseFeed } from "./index.js";
 
 function fixture(name: string): string {
@@ -23,6 +23,12 @@ describe("parseFeed", () => {
         new Date("2024-01-15T10:30:00.000Z"),
       ),
     );
+  });
+
+  it("retains the legacy title, summary, and content fingerprint algorithm", () => {
+    expect(
+      createLegacyItemFingerprint("Title", "Summary", "<p>Content</p>"),
+    ).toBe("fb29e7ff67156c9b58b0d1a1cb475c20e691c3b7d5fea924bc7adb7fe60b1bf9");
   });
 
   it("normalizes an RSS 2.0 channel and item", () => {
