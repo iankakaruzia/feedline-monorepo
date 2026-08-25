@@ -24,6 +24,35 @@ export const Route = createFileRoute("/_auth/dashboard")({
   component: RouteComponent,
 });
 
+function CountLabel({
+  name,
+  itemCount,
+  unreadCount,
+}: {
+  name: string;
+  itemCount: number;
+  unreadCount: number;
+}) {
+  return (
+    <span className="flex items-center justify-between gap-3 rounded-md px-2 py-1">
+      <span className="truncate">{name}</span>
+      <span className="sr-only">
+        {itemCount} items, {unreadCount} unread
+      </span>
+      <span
+        className="shrink-0 text-muted-foreground text-xs"
+        aria-hidden="true"
+      >
+        {countLabel(itemCount)} items · {countLabel(unreadCount)} unread
+      </span>
+    </span>
+  );
+}
+
+function countLabel(count: number) {
+  return count > 99 ? "99+" : String(count);
+}
+
 function RouteComponent() {
   const { session } = Route.useRouteContext();
   const queryClient = useQueryClient();
@@ -38,6 +67,7 @@ function RouteComponent() {
   const [subscriptionMessage, setSubscriptionMessage] = useState<string | null>(
     null,
   );
+  const [assignmentError, setAssignmentError] = useState<string | null>(null);
   const [renameNames, setRenameNames] = useState<Record<string, string>>({});
   const [categoryErrors, setCategoryErrors] = useState<Record<string, string>>(
     {},
@@ -74,6 +104,7 @@ function RouteComponent() {
 
   const privateData = useQuery(trpc.privateData.queryOptions());
   const subscriptions = useQuery(trpc.ingestion.subscriptions.queryOptions());
+  const navigation = useQuery(trpc.ingestion.navigation.queryOptions());
   const subscriptionOptions = trpc.ingestion.subscribe.mutationOptions();
   const subscriptionMutation = useMutation({
     mutationKey: subscriptionOptions.mutationKey,
@@ -92,6 +123,20 @@ function RouteComponent() {
           ? `${result.title} is already in your feeds.`
           : `${result.title} was added to your feeds.`,
       );
+      void queryClient.invalidateQueries({
+        queryKey: trpc.ingestion.subscriptions.queryKey(),
+      });
+    },
+  });
+
+  const assignmentOptions = trpc.ingestion.assignCategory.mutationOptions();
+  const assignmentMutation = useMutation({
+    mutationKey: assignmentOptions.mutationKey,
+    mutationFn: assignmentOptions.mutationFn,
+    onMutate: () => setAssignmentError(null),
+    onError: (error) => setAssignmentError(error.message),
+    onSuccess: (snapshot) => {
+      queryClient.setQueryData(trpc.ingestion.navigation.queryKey(), snapshot);
       void queryClient.invalidateQueries({
         queryKey: trpc.ingestion.subscriptions.queryKey(),
       });
@@ -432,7 +477,8 @@ function RouteComponent() {
     createMutation.isPending ||
     renameMutation.isPending ||
     deleteMutation.isPending ||
-    undoMutation.isPending;
+    undoMutation.isPending ||
+    assignmentMutation.isPending;
 
   useEffect(() => {
     if (deleteCandidate) {
@@ -529,6 +575,72 @@ function RouteComponent() {
           {status ? preferenceStatusMessage(status) : ""}
         </p>
       </header>
+
+      <section
+        className="space-y-4 rounded-lg border p-5"
+        aria-labelledby="navigation-title"
+      >
+        <div>
+          <h2 id="navigation-title" className="font-medium text-lg">
+            Reading overview
+          </h2>
+          <p className="text-muted-foreground text-sm">
+            Counts update when you move a feed or read an item.
+          </p>
+        </div>
+        {navigation.isPending ? (
+          <p role="status">Loading reading counts…</p>
+        ) : null}
+        {navigation.isError ? (
+          <p role="alert">Unable to load reading counts. Try again.</p>
+        ) : null}
+        {navigation.data ? (
+          <nav aria-label="Feed navigation">
+            <ul className="space-y-2">
+              <li>
+                <CountLabel
+                  name="All items"
+                  itemCount={navigation.data.total.itemCount}
+                  unreadCount={navigation.data.total.unreadCount}
+                />
+              </li>
+              {navigation.data.categories.map((category) => (
+                <li key={category.id} className="space-y-1">
+                  <CountLabel
+                    name={category.name}
+                    itemCount={category.itemCount}
+                    unreadCount={category.unreadCount}
+                  />
+                  <ul className="ml-4 space-y-1 border-l pl-3">
+                    {category.feeds.length > 0 ? (
+                      category.feeds.map((feed) => (
+                        <li key={feed.subscriptionId}>
+                          <CountLabel
+                            name={feed.customTitle ?? feed.title}
+                            itemCount={feed.itemCount}
+                            unreadCount={feed.unreadCount}
+                          />
+                        </li>
+                      ))
+                    ) : (
+                      <li className="px-2 py-1 text-muted-foreground text-sm">
+                        No feeds assigned
+                      </li>
+                    )}
+                  </ul>
+                </li>
+              ))}
+              <li>
+                <CountLabel
+                  name="Uncategorized"
+                  itemCount={navigation.data.uncategorized.itemCount}
+                  unreadCount={navigation.data.uncategorized.unreadCount}
+                />
+              </li>
+            </ul>
+          </nav>
+        ) : null}
+      </section>
 
       <section
         className="space-y-5 rounded-lg border p-5"
@@ -631,11 +743,35 @@ function RouteComponent() {
                   >
                     {feed.canonicalUrl}
                   </a>
+                  {preferences.data ? (
+                    <label className="mt-3 grid gap-1 text-sm">
+                      Category for {feed.customTitle ?? feed.title}
+                      <select
+                        className="rounded-md border bg-background px-2 py-1"
+                        value={feed.categoryId ?? ""}
+                        disabled={assignmentMutation.isPending}
+                        onChange={(event) =>
+                          assignmentMutation.mutate({
+                            subscriptionId: feed.id,
+                            categoryId: event.target.value || null,
+                          })
+                        }
+                      >
+                        <option value="">Uncategorized</option>
+                        {preferences.data.categories.map((category) => (
+                          <option key={category.id} value={category.id}>
+                            {category.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : null}
                 </div>
               </li>
             ))}
           </ul>
         ) : null}
+        {assignmentError ? <p role="alert">{assignmentError}</p> : null}
       </section>
 
       <section

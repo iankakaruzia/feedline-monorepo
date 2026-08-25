@@ -2,6 +2,7 @@ import { env } from "@feedline-monorepo/env/server";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { createCategoryRepository } from "./category-repository";
 import { createFeedRepository } from "./feed-repository";
+import { createNavigationRepository } from "./navigation-repository";
 import { createRefreshRepository } from "./refresh-repository";
 import * as schema from "./schema";
 
@@ -10,6 +11,12 @@ export {
   reindexCategories,
 } from "./category-repository";
 export { createFeedRepository } from "./feed-repository";
+export {
+  buildNavigationSnapshot,
+  createNavigationRepository,
+  formatCount,
+  NavigationResourceNotFoundError,
+} from "./navigation-repository";
 export { createRefreshRepository } from "./refresh-repository";
 
 export function createDb() {
@@ -18,5 +25,6 @@ export function createDb() {
 
 export const db = createDb();
 export const feedRepository = createFeedRepository(db);
+export const navigationRepository = createNavigationRepository(db);
 export const refreshRepository = createRefreshRepository(db);
 export const categoryRepository = createCategoryRepository(db);
