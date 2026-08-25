@@ -9,6 +9,12 @@ export type PreferencePatch = {
 
 export type PreferenceStatus = "saving" | "saved" | "rolledBack" | "conflict";
 
+function withDenseCategoryPositions(
+  categories: PreferenceSnapshot["categories"],
+): PreferenceSnapshot["categories"] {
+  return categories.map((category, position) => ({ ...category, position }));
+}
+
 export function applyPreferencePatch(
   snapshot: PreferenceSnapshot,
   patch: PreferencePatch,
@@ -33,12 +39,64 @@ export function applyCategoryOrder(
 
   return {
     ...snapshot,
-    categories: orderedCategoryIds.map((id, position) => {
-      const category = categories.get(id);
-      if (!category) throw new Error("Unknown category");
-      return { ...category, position };
-    }),
+    categories: withDenseCategoryPositions(
+      orderedCategoryIds.map((id) => {
+        const category = categories.get(id);
+        if (!category) throw new Error("Unknown category");
+        return category;
+      }),
+    ),
   };
+}
+
+export function insertCategoryOptimistically(
+  snapshot: PreferenceSnapshot,
+  category: Omit<PreferenceSnapshot["categories"][number], "position">,
+): PreferenceSnapshot {
+  return {
+    ...snapshot,
+    categories: withDenseCategoryPositions([
+      ...snapshot.categories,
+      { ...category, position: snapshot.categories.length },
+    ]),
+  };
+}
+
+export function renameCategoryOptimistically(
+  snapshot: PreferenceSnapshot,
+  categoryId: string,
+  name: string,
+): PreferenceSnapshot {
+  return {
+    ...snapshot,
+    categories: snapshot.categories.map((category) =>
+      category.id === categoryId ? { ...category, name } : { ...category },
+    ),
+  };
+}
+
+export function removeCategoryOptimistically(
+  snapshot: PreferenceSnapshot,
+  categoryId: string,
+): PreferenceSnapshot {
+  return {
+    ...snapshot,
+    categories: withDenseCategoryPositions(
+      snapshot.categories.filter((category) => category.id !== categoryId),
+    ),
+  };
+}
+
+export function restoreCategoryOptimistically(
+  snapshot: PreferenceSnapshot,
+  category: PreferenceSnapshot["categories"][number],
+): PreferenceSnapshot {
+  const categories = [...snapshot.categories, { ...category }].sort(
+    (left, right) =>
+      left.position - right.position || left.id.localeCompare(right.id),
+  );
+
+  return { ...snapshot, categories: withDenseCategoryPositions(categories) };
 }
 
 export function preferenceStatusMessage(status: PreferenceStatus) {
