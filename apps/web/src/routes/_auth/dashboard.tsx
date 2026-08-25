@@ -14,6 +14,7 @@ import {
   renameCategoryOptimistically,
   restoreCategoryOptimistically,
 } from "@/lib/preferences";
+import { scheduleUndoExpiration } from "@/lib/undo";
 
 const TIME_ZONE_OPTIONS = ["UTC", ...Intl.supportedValuesOf("timeZone")];
 
@@ -54,6 +55,15 @@ function RouteComponent() {
     position: number;
   } | null>(null);
   const sourceId = useRef(globalThis.crypto.randomUUID()).current;
+
+  useEffect(() => {
+    if (!undo) return;
+
+    return scheduleUndoExpiration(undo.until, () => {
+      setUndo(null);
+      undoCategoryRef.current = null;
+    });
+  }, [undo]);
 
   const privateData = useQuery(trpc.privateData.queryOptions());
 

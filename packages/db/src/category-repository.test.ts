@@ -5,13 +5,21 @@ import { createCategoryRepository } from "./category-repository";
 
 type QueryResult = unknown[];
 
-function fakeDatabase(results: QueryResult[] = []) {
+function fakeDatabase(
+  results: QueryResult[] = [],
+  insertError?: { call: number; error: Error },
+) {
   let resultIndex = 0;
+  let insertCall = 0;
   const conditions: string[] = [];
   const whereCalls: unknown[] = [];
   const valuesCalls: unknown[] = [];
   const tx = {
-    insert: vi.fn(() => chain()),
+    insert: vi.fn(() => {
+      insertCall += 1;
+      if (insertError?.call === insertCall) throw insertError.error;
+      return chain();
+    }),
     select: vi.fn(() => chain()),
     update: vi.fn(() => chain()),
     delete: vi.fn(() => chain()),
@@ -145,11 +153,14 @@ describe("category repository", () => {
   });
 
   it("surfaces duplicate normalized names without translating the database error", async () => {
-    const fake = fakeDatabase();
     const duplicate = new Error("category_owner_name_unique");
-    fake.tx.insert.mockImplementationOnce(() => {
-      throw duplicate;
-    });
+    const fake = fakeDatabase(
+      [[], [{ ownerId: "owner-a", revision: 0 }], [], []],
+      {
+        call: 2,
+        error: duplicate,
+      },
+    );
 
     await expect(
       createCategoryRepository(fake.database as never).create(

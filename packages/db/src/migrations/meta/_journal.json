@@ -57,6 +57,13 @@
       "when": 1787680000000,
       "tag": "0007_set_category_subscription_delete_null",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1787680000001,
+      "tag": "0008_validate_subscription_owner_category_fk",
+      "breakpoints": true
     }
   ]
 }

@@ -15,7 +15,7 @@ import type * as schema from "./schema";
 import { category, subscription, userPreference } from "./schema";
 
 type Database = NodePgDatabase<typeof schema>;
-type Transaction = Parameters<Database["transaction"]>[0] extends (
+export type Transaction = Parameters<Database["transaction"]>[0] extends (
   tx: infer InnerTransaction,
 ) => unknown
   ? InnerTransaction
@@ -45,7 +45,7 @@ export function createCategoryRepository(database: Database) {
         const activeCount = ownerCategories.filter(
           (item) => item.pendingDeleteAt === null,
         ).length;
-        await reindexCategories(tx, ownerId, ownerCategories);
+        await reindexCategories(tx, ownerId, ownerCategories, undefined, 1);
         const [saved] = await tx
           .insert(category)
           .values({
@@ -195,29 +195,10 @@ export function createCategoryRepository(database: Database) {
             );
 
           const remaining = ownerCategories.filter(
-            (item) =>
-              item.pendingDeleteAt === null && !expiredIds.includes(item.id),
+            (item) => !expiredIds.includes(item.id),
           );
           if (remaining.length > 0) {
-            const temporaryOffset =
-              ownerCategories.reduce(
-                (max, item) => Math.max(max, item.position),
-                0,
-              ) +
-              ownerCategories.length +
-              1;
-            await tx
-              .update(category)
-              .set({ position: sql`${category.position} + ${temporaryOffset}` })
-              .where(eq(category.ownerId, ownerId));
-            for (const [position, item] of remaining.entries()) {
-              await tx
-                .update(category)
-                .set({ position, updatedAt: new Date() })
-                .where(
-                  and(eq(category.ownerId, ownerId), eq(category.id, item.id)),
-                );
-            }
+            await reindexCategories(tx, ownerId, remaining);
           }
           await incrementRevision(tx, ownerId);
           finalizedOwnerIds.add(ownerId);
@@ -259,7 +240,7 @@ async function incrementRevision(tx: Transaction, ownerId: string) {
     .where(eq(userPreference.ownerId, ownerId));
 }
 
-async function reindexCategories(
+export async function reindexCategories(
   tx: Transaction,
   ownerId: string,
   ownerCategories: Array<{
@@ -267,6 +248,8 @@ async function reindexCategories(
     position: number;
     pendingDeleteAt: Date | null;
   }>,
+  orderedActiveIds?: string[],
+  pendingOffset = 0,
 ) {
   if (ownerCategories.length === 0) return;
 
@@ -285,8 +268,15 @@ async function reindexCategories(
   const pending = ownerCategories.filter(
     (item) => item.pendingDeleteAt !== null,
   );
-  for (const [position, item] of [...active, ...pending].entries()) {
-    const nextPosition = position + (pending.includes(item) ? 1 : 0);
+  const activeById = new Map(active.map((item) => [item.id, item]));
+  const orderedActive = orderedActiveIds
+    ? orderedActiveIds
+        .map((id) => activeById.get(id))
+        .filter((item): item is (typeof active)[number] => item !== undefined)
+    : active;
+  for (const [position, item] of [...orderedActive, ...pending].entries()) {
+    const nextPosition =
+      position + (pending.includes(item) ? pendingOffset : 0);
     await tx
       .update(category)
       .set({ position: nextPosition, updatedAt: new Date() })

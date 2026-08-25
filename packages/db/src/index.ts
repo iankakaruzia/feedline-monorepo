@@ -5,7 +5,10 @@ import { createFeedRepository } from "./feed-repository";
 import { createRefreshRepository } from "./refresh-repository";
 import * as schema from "./schema";
 
-export { createCategoryRepository } from "./category-repository";
+export {
+  createCategoryRepository,
+  reindexCategories,
+} from "./category-repository";
 export { createFeedRepository } from "./feed-repository";
 export { createRefreshRepository } from "./refresh-repository";
 

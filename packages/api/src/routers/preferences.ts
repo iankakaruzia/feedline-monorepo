@@ -1,10 +1,14 @@
-import { categoryRepository, db } from "@feedline-monorepo/db";
+import {
+  categoryRepository,
+  db,
+  reindexCategories,
+} from "@feedline-monorepo/db";
 import {
   category,
   userPreference,
 } from "@feedline-monorepo/db/schema/data-model";
 import { TRPCError } from "@trpc/server";
-import { and, asc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { categoryMutationError } from "../category-errors";
 import { protectedProcedure, router } from "../index";
 import {
@@ -105,14 +109,18 @@ async function mutateCategory<T>(
   });
 }
 
-async function finalizeExpiredCategories() {
+export async function finalizeExpiredCategories() {
   try {
     return await categoryRepository.finalizeExpired(
       CATEGORY_FINALIZATION_LIMIT,
       new Date(),
     );
   } catch (error) {
-    return categoryMutationError(error);
+    console.error(
+      "Category finalization failed",
+      error instanceof Error ? error.name : "unknown error",
+    );
+    return null;
   }
 }
 
@@ -142,7 +150,13 @@ export const preferencesRouter = router({
             const activeCount = ownerCategories.filter(
               (item) => item.pendingDeleteAt === null,
             ).length;
-            await reindexCategories(tx, ctx.ownerId, ownerCategories);
+            await reindexCategories(
+              tx,
+              ctx.ownerId,
+              ownerCategories,
+              undefined,
+              1,
+            );
             const [saved] = await tx
               .insert(category)
               .values({
@@ -387,37 +401,22 @@ export const preferencesRouter = router({
           }
 
           if (categories.length > 0) {
-            const temporaryOffset =
-              categories.reduce(
-                (maximum, item) => Math.max(maximum, item.position),
-                0,
-              ) +
-              categories.length +
-              1;
-            await tx
-              .update(category)
-              .set({ position: sql`${category.position} + ${temporaryOffset}` })
-              .where(eq(category.ownerId, ctx.ownerId));
-
-            const positions = sql.join(
-              input.orderedCategoryIds.map(
-                (categoryId, position) =>
-                  sql`WHEN ${category.id} = ${categoryId} THEN ${position}`,
-              ),
-              sql.raw(" "),
-            );
-            await tx
-              .update(category)
-              .set({
-                position: sql`CASE ${positions} ELSE ${category.position} END`,
-                updatedAt: new Date(),
+            const allCategories = await tx
+              .select({
+                id: category.id,
+                position: category.position,
+                pendingDeleteAt: category.pendingDeleteAt,
               })
-              .where(
-                and(
-                  eq(category.ownerId, ctx.ownerId),
-                  inArray(category.id, input.orderedCategoryIds),
-                ),
-              );
+              .from(category)
+              .where(eq(category.ownerId, ctx.ownerId))
+              .orderBy(asc(category.position), asc(category.id))
+              .for("update");
+            await reindexCategories(
+              tx,
+              ctx.ownerId,
+              allCategories,
+              input.orderedCategoryIds,
+            );
           }
 
           await tx
@@ -446,38 +445,3 @@ export const preferencesRouter = router({
       }
     }),
 });
-
-async function reindexCategories(
-  tx: Transaction,
-  ownerId: string,
-  ownerCategories: Array<{
-    id: string;
-    position: number;
-    pendingDeleteAt: Date | null;
-  }>,
-) {
-  if (ownerCategories.length === 0) return;
-
-  const temporaryOffset =
-    ownerCategories.reduce((max, item) => Math.max(max, item.position), 0) +
-    ownerCategories.length +
-    1;
-  await tx
-    .update(category)
-    .set({ position: sql`${category.position} + ${temporaryOffset}` })
-    .where(eq(category.ownerId, ownerId));
-
-  const active = ownerCategories.filter(
-    (item) => item.pendingDeleteAt === null,
-  );
-  const pending = ownerCategories.filter(
-    (item) => item.pendingDeleteAt !== null,
-  );
-  for (const [position, item] of [...active, ...pending].entries()) {
-    const nextPosition = position + (pending.includes(item) ? 1 : 0);
-    await tx
-      .update(category)
-      .set({ position: nextPosition, updatedAt: new Date() })
-      .where(and(eq(category.ownerId, ownerId), eq(category.id, item.id)));
-  }
-}

@@ -787,6 +787,15 @@ describe("preference persistence", () => {
         position: 1,
       },
     ]);
+    const pendingId = randomUUID();
+    await db.insert(category).values({
+      id: pendingId,
+      ownerId: signUpBody.user.id,
+      name: "Pending",
+      normalizedName: `pending-${randomUUID()}`,
+      position: 2,
+      pendingDeleteAt: new Date(Date.now() + 60_000),
+    });
 
     const response = await authRequest(
       "/trpc/preferences.reorderCategories?batch=1",
@@ -813,6 +822,11 @@ describe("preference persistence", () => {
         },
       },
     ]);
+    const pending = await db.$client.query<{ position: number }>(
+      "SELECT position FROM category WHERE id = $1",
+      [pendingId],
+    );
+    expect(pending.rows[0]?.position).toBe(2);
   });
 
   it("serializes concurrent writes so one stale mutation is rejected", async () => {

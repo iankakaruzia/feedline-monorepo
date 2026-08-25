@@ -111,6 +111,13 @@ describe("category repository persistence", () => {
       position: 1,
       pendingDeleteAt: new Date(Date.now() + 60_000),
     });
+    await db.insert(category).values({
+      ownerId,
+      name: "Pending later",
+      normalizedName: "pending-later",
+      position: 2,
+      pendingDeleteAt: new Date(Date.now() + 120_000),
+    });
 
     const saved = await repository.create(ownerId, "New", "new");
 
@@ -126,6 +133,11 @@ describe("category repository persistence", () => {
         .filter((item) => item.pendingDeleteAt === null)
         .map((item) => item.position),
     ).toEqual([0, 1]);
+    expect(
+      active
+        .filter((item) => item.pendingDeleteAt !== null)
+        .map((item) => item.position),
+    ).toEqual([2, 3]);
   });
 
   it("finalizes expired categories, uncategorizes subscriptions, and compacts active positions", async () => {

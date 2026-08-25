@@ -39,7 +39,7 @@ Pending-delete categories are excluded from reads and ordering. Final deletion c
 
 `undoDeleteCategory` clears `pending_delete_at` only for the current owner and a still-pending category. It returns the active snapshot and increments the preference revision so stale tabs receive a conflict.
 
-An idempotent finalizer selects expired pending categories in bounded batches, locks each owner’s preference/category rows, explicitly updates that owner’s subscriptions to `NULL`, deletes the category, compacts positions, and increments the preference revision. The composite owner/category foreign key is also corrected to the documented `ON DELETE SET NULL` behavior so the database contract remains safe if a category is deleted outside the finalizer.
+An idempotent finalizer selects expired pending categories in bounded batches, locks each owner’s preference/category rows, explicitly updates that owner’s subscriptions to `NULL`, deletes the category, compacts positions, and increments the preference revision. The nullable scalar `subscription.category_id` foreign key applies `ON DELETE SET NULL`, while the composite owner/category foreign key preserves owner/category isolation if a category is deleted outside the finalizer.
 
 ## API Design
 
