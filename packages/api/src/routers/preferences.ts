@@ -4,7 +4,7 @@ import {
   userPreference,
 } from "@feedline-monorepo/db/schema/data-model";
 import { TRPCError } from "@trpc/server";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { protectedProcedure, router } from "../index";
 import {
   assertCompleteCategoryOrder,
@@ -76,11 +76,15 @@ async function readSnapshotInTransaction(tx: Transaction, ownerId: string) {
   return buildPreferenceSnapshot(preference ?? null, categories);
 }
 
-async function assertRevision(ownerId: string, revision: number) {
+async function mutateCategory<T>(
+  ownerId: string,
+  revision: number,
+  mutation: (tx: Transaction) => Promise<T>,
+) {
   return db.transaction(async (tx) => {
     await tx
       .insert(userPreference)
-      .values({ ownerId: ownerId })
+      .values({ ownerId })
       .onConflictDoNothing({ target: userPreference.ownerId });
     const [preference] = await tx
       .select()
@@ -90,6 +94,16 @@ async function assertRevision(ownerId: string, revision: number) {
     if (!preference || preference.revision !== revision) {
       return conflict(await readSnapshotInTransaction(tx, ownerId));
     }
+
+    const value = await mutation(tx);
+    await tx
+      .update(userPreference)
+      .set({
+        revision: sql`${userPreference.revision} + 1`,
+        updatedAt: new Date(),
+      })
+      .where(eq(userPreference.ownerId, ownerId));
+    return { value, snapshot: await readSnapshotInTransaction(tx, ownerId) };
   });
 }
 
@@ -105,15 +119,19 @@ function badRequest(error: unknown): never {
     }
     cause = "cause" in cause ? cause.cause : null;
   }
+  if (
+    error instanceof Error &&
+    (error.message === "Category not found" ||
+      error.message === "Category not found or delete window expired")
+  ) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: error.message });
+  }
+  if (error instanceof Error) throw error;
   throw new TRPCError({
-    code: "BAD_REQUEST",
-    message:
-      error instanceof Error ? error.message : "Invalid category mutation",
+    code: "INTERNAL_SERVER_ERROR",
+    message: "Category mutation failed",
+    cause: error,
   });
-}
-
-async function categorySnapshot(ownerId: string) {
-  return readSnapshot(ownerId);
 }
 
 export const preferencesRouter = router({
@@ -126,15 +144,32 @@ export const preferencesRouter = router({
         CATEGORY_FINALIZATION_LIMIT,
         new Date(),
       );
-      await assertRevision(ctx.ownerId, input.revision);
       try {
         const normalized = normalizeCategoryName(input.name);
-        await categoryRepository.create(
+        const result = await mutateCategory(
           ctx.ownerId,
-          normalized.name,
-          normalized.normalizedName,
+          input.revision,
+          async (tx) => {
+            const [positionRow] = await tx
+              .select({
+                maxPosition: sql<number>`coalesce(max(${category.position}), -1)`,
+              })
+              .from(category)
+              .where(eq(category.ownerId, ctx.ownerId));
+            const [saved] = await tx
+              .insert(category)
+              .values({
+                ownerId: ctx.ownerId,
+                name: normalized.name,
+                normalizedName: normalized.normalizedName,
+                position: Number(positionRow?.maxPosition ?? -1) + 1,
+              })
+              .returning();
+            if (!saved) throw new Error("Category insert returned no category");
+            return saved;
+          },
         );
-        return categorySnapshot(ctx.ownerId);
+        return result.snapshot;
       } catch (error) {
         return badRequest(error);
       }
@@ -147,17 +182,33 @@ export const preferencesRouter = router({
         CATEGORY_FINALIZATION_LIMIT,
         new Date(),
       );
-      await assertRevision(ctx.ownerId, input.revision);
       try {
         const normalized = normalizeCategoryName(input.name);
-        const saved = await categoryRepository.rename(
+        const result = await mutateCategory(
           ctx.ownerId,
-          input.categoryId,
-          normalized.name,
-          normalized.normalizedName,
+          input.revision,
+          async (tx) => {
+            const [saved] = await tx
+              .update(category)
+              .set({
+                name: normalized.name,
+                normalizedName: normalized.normalizedName,
+                updatedAt: new Date(),
+              })
+              .where(
+                and(
+                  eq(category.ownerId, ctx.ownerId),
+                  eq(category.id, input.categoryId),
+                  isNull(category.pendingDeleteAt),
+                ),
+              )
+              .returning();
+            return saved;
+          },
         );
+        const saved = result.value;
         if (!saved) throw new Error("Category not found");
-        return categorySnapshot(ctx.ownerId);
+        return result.snapshot;
       } catch (error) {
         return badRequest(error);
       }
@@ -170,16 +221,29 @@ export const preferencesRouter = router({
         CATEGORY_FINALIZATION_LIMIT,
         new Date(),
       );
-      await assertRevision(ctx.ownerId, input.revision);
       try {
         const undoUntil = new Date(Date.now() + CATEGORY_UNDO_WINDOW_MS);
-        const saved = await categoryRepository.requestDelete(
+        const result = await mutateCategory(
           ctx.ownerId,
-          input.categoryId,
-          undoUntil,
+          input.revision,
+          async (tx) => {
+            const [saved] = await tx
+              .update(category)
+              .set({ pendingDeleteAt: undoUntil, updatedAt: new Date() })
+              .where(
+                and(
+                  eq(category.ownerId, ctx.ownerId),
+                  eq(category.id, input.categoryId),
+                  isNull(category.pendingDeleteAt),
+                ),
+              )
+              .returning();
+            return saved;
+          },
         );
+        const saved = result.value;
         if (!saved) throw new Error("Category not found");
-        return { snapshot: await categorySnapshot(ctx.ownerId), undoUntil };
+        return { snapshot: result.snapshot, undoUntil };
       } catch (error) {
         return badRequest(error);
       }
@@ -192,15 +256,29 @@ export const preferencesRouter = router({
         CATEGORY_FINALIZATION_LIMIT,
         new Date(),
       );
-      await assertRevision(ctx.ownerId, input.revision);
       try {
-        const saved = await categoryRepository.undoDelete(
+        const result = await mutateCategory(
           ctx.ownerId,
-          input.categoryId,
+          input.revision,
+          async (tx) => {
+            const [saved] = await tx
+              .update(category)
+              .set({ pendingDeleteAt: null, updatedAt: new Date() })
+              .where(
+                and(
+                  eq(category.ownerId, ctx.ownerId),
+                  eq(category.id, input.categoryId),
+                  isNotNull(category.pendingDeleteAt),
+                ),
+              )
+              .returning();
+            return saved;
+          },
         );
+        const saved = result.value;
         if (!saved)
           throw new Error("Category not found or delete window expired");
-        return categorySnapshot(ctx.ownerId);
+        return result.snapshot;
       } catch (error) {
         return badRequest(error);
       }
