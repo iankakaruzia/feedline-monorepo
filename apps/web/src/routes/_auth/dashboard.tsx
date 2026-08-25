@@ -31,6 +31,13 @@ function RouteComponent() {
   const [status, setStatus] = useState<PreferenceStatus | null>(null);
   const [retry, setRetry] = useState<(() => void) | null>(null);
   const [createName, setCreateName] = useState("");
+  const [subscriptionUrl, setSubscriptionUrl] = useState("");
+  const [subscriptionError, setSubscriptionError] = useState<string | null>(
+    null,
+  );
+  const [subscriptionMessage, setSubscriptionMessage] = useState<string | null>(
+    null,
+  );
   const [renameNames, setRenameNames] = useState<Record<string, string>>({});
   const [categoryErrors, setCategoryErrors] = useState<Record<string, string>>(
     {},
@@ -66,6 +73,30 @@ function RouteComponent() {
   }, [undo]);
 
   const privateData = useQuery(trpc.privateData.queryOptions());
+  const subscriptions = useQuery(trpc.ingestion.subscriptions.queryOptions());
+  const subscriptionOptions = trpc.ingestion.subscribe.mutationOptions();
+  const subscriptionMutation = useMutation({
+    mutationKey: subscriptionOptions.mutationKey,
+    mutationFn: subscriptionOptions.mutationFn,
+    onMutate: () => {
+      setSubscriptionError(null);
+      setSubscriptionMessage(null);
+    },
+    onError: (error) => {
+      setSubscriptionError(error.message);
+    },
+    onSuccess: (result) => {
+      setSubscriptionUrl("");
+      setSubscriptionMessage(
+        result.status === "duplicate"
+          ? `${result.title} is already in your feeds.`
+          : `${result.title} was added to your feeds.`,
+      );
+      void queryClient.invalidateQueries({
+        queryKey: trpc.ingestion.subscriptions.queryKey(),
+      });
+    },
+  });
 
   useEffect(() => {
     const ownerId = session.data?.user.id;
@@ -498,6 +529,108 @@ function RouteComponent() {
           {status ? preferenceStatusMessage(status) : ""}
         </p>
       </header>
+
+      <section
+        className="space-y-5 rounded-lg border p-5"
+        aria-labelledby="feeds-title"
+      >
+        <div>
+          <h2 id="feeds-title" className="font-medium text-lg">
+            Your feeds
+          </h2>
+          <p className="text-muted-foreground text-sm">
+            Add a feed URL and we will check it before saving.
+          </p>
+        </div>
+        <label className="grid gap-2 text-sm" htmlFor="feed-url">
+          Feed URL
+        </label>
+        <form
+          className="flex flex-col gap-2 sm:flex-row"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (subscriptionMutation.isPending) return;
+            subscriptionMutation.mutate({ url: subscriptionUrl });
+          }}
+          aria-busy={subscriptionMutation.isPending}
+        >
+          <input
+            className="min-w-0 flex-1 rounded-md border bg-background px-3 py-2"
+            id="feed-url"
+            name="feedUrl"
+            type="url"
+            inputMode="url"
+            autoComplete="url"
+            placeholder="https://example.com/feed.xml"
+            value={subscriptionUrl}
+            disabled={subscriptionMutation.isPending}
+            aria-required="true"
+            aria-invalid={subscriptionError ? "true" : undefined}
+            aria-describedby={subscriptionError ? "feed-url-error" : undefined}
+            onChange={(event) => {
+              setSubscriptionUrl(event.target.value);
+              if (subscriptionError) setSubscriptionError(null);
+            }}
+          />
+          <button
+            className="rounded-md border px-3 py-2 text-sm"
+            type="submit"
+            disabled={subscriptionMutation.isPending}
+          >
+            {subscriptionMutation.isPending ? "Checking feed…" : "Add feed"}
+          </button>
+        </form>
+        {subscriptionError ? (
+          <p id="feed-url-error" role="alert">
+            {subscriptionError}
+          </p>
+        ) : null}
+        {subscriptionMessage ? (
+          <p role="status" aria-live="polite">
+            {subscriptionMessage}
+          </p>
+        ) : null}
+        {subscriptions.isError ? (
+          <p role="alert">Unable to load your feeds. Try again.</p>
+        ) : null}
+        {subscriptions.data?.length ? (
+          <ul
+            className="grid gap-3 sm:grid-cols-2"
+            aria-label="Subscribed feeds"
+          >
+            {subscriptions.data.map((feed) => (
+              <li className="flex gap-3 rounded-md border p-3" key={feed.id}>
+                <img
+                  className="mt-1 size-8 rounded object-contain"
+                  src={
+                    feed.iconUrl ??
+                    `${new URL(feed.canonicalUrl).origin}/favicon.ico`
+                  }
+                  alt=""
+                  width="32"
+                  height="32"
+                />
+                <div className="min-w-0">
+                  <h3 className="font-medium">
+                    {feed.customTitle ?? feed.title}
+                  </h3>
+                  <p className="line-clamp-2 text-muted-foreground text-sm">
+                    {feed.description ?? "No description available."}
+                  </p>
+                  <a
+                    className="block truncate text-muted-foreground text-xs underline"
+                    href={feed.canonicalUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {feed.canonicalUrl}
+                  </a>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </section>
 
       <section
         className="space-y-5 rounded-lg border p-5"

@@ -284,6 +284,9 @@ importers:
       '@feedline-monorepo/env':
         specifier: workspace:*
         version: link:../env
+      '@feedline-monorepo/feed-ingestion':
+        specifier: workspace:*
+        version: link:../feed-ingestion
       '@trpc/client':
         specifier: 'catalog:'
         version: 11.18.0(@trpc/server@11.18.0(typescript@6.0.3))(typescript@6.0.3)
