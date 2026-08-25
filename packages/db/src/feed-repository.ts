@@ -110,6 +110,7 @@ export function createFeedRepository(database: Database) {
               input.parsedFeed.iconUrl,
               canonicalUrl,
             ),
+            nextFetchAt: new Date(),
           })
           .onConflictDoUpdate({
             target: feed.canonicalUrl,
@@ -125,6 +126,7 @@ export function createFeedRepository(database: Database) {
                 canonicalUrl,
               ),
               updatedAt: new Date(),
+              nextFetchAt: new Date(),
             },
           })
           .returning({ id: feed.id });
