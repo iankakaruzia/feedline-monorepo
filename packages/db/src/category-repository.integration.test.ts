@@ -101,7 +101,7 @@ describe("category repository persistence", () => {
     expect(assigned?.categoryId).toBe(saved.id);
   });
 
-  it("skips a pending row occupying the next active position", async () => {
+  it("keeps active positions dense when creating after a pending delete", async () => {
     const ownerId = currentOwner();
     await repository.create(ownerId, "Active", "active");
     await db.insert(category).values({
@@ -114,7 +114,18 @@ describe("category repository persistence", () => {
 
     const saved = await repository.create(ownerId, "New", "new");
 
-    expect(saved.position).toBe(2);
+    expect(saved.position).toBe(1);
+
+    const active = await db
+      .select()
+      .from(category)
+      .where(eq(category.ownerId, ownerId))
+      .orderBy(asc(category.position));
+    expect(
+      active
+        .filter((item) => item.pendingDeleteAt === null)
+        .map((item) => item.position),
+    ).toEqual([0, 1]);
   });
 
   it("finalizes expired categories, uncategorizes subscriptions, and compacts active positions", async () => {

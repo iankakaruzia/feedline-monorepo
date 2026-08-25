@@ -16,6 +16,15 @@ export type PreferenceStatus =
   | "deleteScheduled"
   | "undoRestored";
 
+export function isExternalPreferenceUpdate(message: unknown, sourceId: string) {
+  return (
+    message !== null &&
+    typeof message === "object" &&
+    (message as { type?: unknown }).type === "preferences-updated" &&
+    (message as { sourceId?: unknown }).sourceId !== sourceId
+  );
+}
+
 function withDenseCategoryPositions(
   categories: PreferenceSnapshot["categories"],
 ): PreferenceSnapshot["categories"] {

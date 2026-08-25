@@ -2,6 +2,7 @@ import {
   and,
   asc,
   eq,
+  gt,
   inArray,
   isNotNull,
   isNull,
@@ -31,25 +32,27 @@ export function createCategoryRepository(database: Database) {
     create(ownerId: string, name: string, normalizedName: string) {
       return database.transaction(async (tx) => {
         await lockPreference(tx, ownerId);
-        const [positionRow] = await tx
+        const ownerCategories = await tx
           .select({
-            maxActivePosition: sql<number>`coalesce(max(${category.position}) filter (where ${category.pendingDeleteAt} is null), -1)`,
-            maxOwnerPosition: sql<number>`coalesce(max(${category.position}), -1)`,
+            id: category.id,
+            position: category.position,
+            pendingDeleteAt: category.pendingDeleteAt,
           })
           .from(category)
-          .where(eq(category.ownerId, ownerId));
-        const nextActivePosition = (positionRow?.maxActivePosition ?? -1) + 1;
-        const nextPosition =
-          (positionRow?.maxOwnerPosition ?? -1) >= nextActivePosition
-            ? (positionRow?.maxOwnerPosition ?? -1) + 1
-            : nextActivePosition;
+          .where(eq(category.ownerId, ownerId))
+          .orderBy(asc(category.position), asc(category.id))
+          .for("update");
+        const activeCount = ownerCategories.filter(
+          (item) => item.pendingDeleteAt === null,
+        ).length;
+        await reindexCategories(tx, ownerId, ownerCategories);
         const [saved] = await tx
           .insert(category)
           .values({
             ownerId,
             name,
             normalizedName,
-            position: Number(nextPosition),
+            position: activeCount,
           })
           .returning();
         if (!saved) throw new Error("Category insert returned no category");
@@ -111,7 +114,10 @@ export function createCategoryRepository(database: Database) {
             and(
               eq(category.ownerId, ownerId),
               eq(category.id, categoryId),
-              isNotNull(category.pendingDeleteAt),
+              and(
+                isNotNull(category.pendingDeleteAt),
+                gt(category.pendingDeleteAt, new Date()),
+              ),
             ),
           )
           .returning();
@@ -251,4 +257,39 @@ async function incrementRevision(tx: Transaction, ownerId: string) {
       updatedAt: new Date(),
     })
     .where(eq(userPreference.ownerId, ownerId));
+}
+
+async function reindexCategories(
+  tx: Transaction,
+  ownerId: string,
+  ownerCategories: Array<{
+    id: string;
+    position: number;
+    pendingDeleteAt: Date | null;
+  }>,
+) {
+  if (ownerCategories.length === 0) return;
+
+  const temporaryOffset =
+    ownerCategories.reduce((max, item) => Math.max(max, item.position), 0) +
+    ownerCategories.length +
+    1;
+  await tx
+    .update(category)
+    .set({ position: sql`${category.position} + ${temporaryOffset}` })
+    .where(eq(category.ownerId, ownerId));
+
+  const active = ownerCategories.filter(
+    (item) => item.pendingDeleteAt === null,
+  );
+  const pending = ownerCategories.filter(
+    (item) => item.pendingDeleteAt !== null,
+  );
+  for (const [position, item] of [...active, ...pending].entries()) {
+    const nextPosition = position + (pending.includes(item) ? 1 : 0);
+    await tx
+      .update(category)
+      .set({ position: nextPosition, updatedAt: new Date() })
+      .where(and(eq(category.ownerId, ownerId), eq(category.id, item.id)));
+  }
 }

@@ -197,6 +197,10 @@ export const subscription = pgTable(
       columns: [table.ownerId, table.categoryId],
       foreignColumns: [category.ownerId, category.id],
       name: "subscription_owner_category_fk",
+      // Drizzle cannot express PostgreSQL's column-specific SET NULL action
+      // for a composite FK. The nullable scalar FK above handles category
+      // deletion; migration 0007 applies SET NULL to category_id only while
+      // this composite FK preserves owner/category isolation.
     }),
   ],
 );

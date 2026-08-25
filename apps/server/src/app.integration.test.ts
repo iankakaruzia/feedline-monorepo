@@ -551,6 +551,12 @@ describe("preference persistence", () => {
     const requestedData = await data(requested);
     expect(requestedData.snapshot?.categories).toEqual([]);
     expect(requestedData.undoUntil).toBeTruthy();
+    expect(new Date(requestedData.undoUntil ?? "").getTime()).toBeGreaterThan(
+      Date.now() + 9 * 60 * 1000,
+    );
+    expect(new Date(requestedData.undoUntil ?? "").getTime()).toBeLessThan(
+      Date.now() + 11 * 60 * 1000,
+    );
 
     const undone = await call("undoDeleteCategory", {
       revision: 3,
@@ -617,6 +623,19 @@ describe("preference persistence", () => {
     expect(await unchanged.json()).toMatchObject({
       result: { data: { revision: 4 } },
     });
+
+    await db.$client.query(
+      "UPDATE category SET pending_delete_at = now() - interval '1 second' WHERE id = $1",
+      [categoryId],
+    );
+    const expiredUndo = await call("undoDeleteCategory", {
+      revision: 4,
+      categoryId,
+    });
+    expect(expiredUndo.status).toBe(409);
+    expect(JSON.stringify(await expiredUndo.json())).toContain(
+      "preferenceConflict",
+    );
 
     const feedId = randomUUID();
     await db.insert(feed).values({

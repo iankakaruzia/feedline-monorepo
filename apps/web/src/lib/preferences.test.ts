@@ -6,6 +6,7 @@ import {
   categoryValidationMessage,
   clearCategoryError,
   insertCategoryOptimistically,
+  isExternalPreferenceUpdate,
   preferenceStatusMessage,
   removeCategoryOptimistically,
   renameCategoryOptimistically,
@@ -24,6 +25,23 @@ const snapshot = {
 };
 
 describe("preference client state", () => {
+  it("reconciles only successful updates from another tab", () => {
+    expect(
+      isExternalPreferenceUpdate(
+        { type: "preferences-updated", sourceId: "other-tab" },
+        "this-tab",
+      ),
+    ).toBe(true);
+    expect(
+      isExternalPreferenceUpdate(
+        { type: "preferences-updated", sourceId: "this-tab" },
+        "this-tab",
+      ),
+    ).toBe(false);
+    expect(isExternalPreferenceUpdate({ type: "other" }, "this-tab")).toBe(
+      false,
+    );
+  });
   it("applies an optimistic scalar patch without mutating the source", () => {
     const next = applyPreferencePatch(snapshot, {
       layout: "split",

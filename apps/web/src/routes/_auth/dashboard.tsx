@@ -7,6 +7,7 @@ import {
   categoryValidationMessage,
   clearCategoryError,
   insertCategoryOptimistically,
+  isExternalPreferenceUpdate,
   type PreferenceStatus,
   preferenceStatusMessage,
   removeCategoryOptimistically,
@@ -62,7 +63,7 @@ function RouteComponent() {
 
     const channel = new BroadcastChannel(`feedline-preferences:${ownerId}`);
     channel.onmessage = (event) => {
-      if (event.data?.sourceId === sourceId) return;
+      if (!isExternalPreferenceUpdate(event.data, sourceId)) return;
       setUndo(null);
       undoCategoryRef.current = null;
       setStatus("conflict");

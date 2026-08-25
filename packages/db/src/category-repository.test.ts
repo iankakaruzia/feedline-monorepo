@@ -61,19 +61,33 @@ function fakeDatabase(results: QueryResult[] = []) {
 }
 
 describe("category repository", () => {
-  it("appends without colliding with a pending row at the next position", async () => {
+  it("appends after active rows and leaves pending rows out of active order", async () => {
     const category = {
       id: "new-category",
       ownerId: "owner-a",
       name: "News",
       normalizedName: "news",
-      position: 3,
+      position: 1,
       pendingDeleteAt: null,
     };
     const fake = fakeDatabase([
       [],
       [{ ownerId: "owner-a", revision: 2 }],
-      [{ maxActivePosition: 2, maxOwnerPosition: 3 }],
+      [
+        {
+          id: "active-category",
+          position: 0,
+          pendingDeleteAt: null,
+        },
+        {
+          id: "pending-category",
+          position: 1,
+          pendingDeleteAt: new Date(),
+        },
+      ],
+      [],
+      [],
+      [],
       [category],
     ]);
 
@@ -88,7 +102,7 @@ describe("category repository", () => {
       ownerId: "owner-a",
       name: "News",
       normalizedName: "news",
-      position: 4,
+      position: 1,
     });
     expect(fake.database.transaction).toHaveBeenCalledOnce();
     expect(fake.tx.insert).toHaveBeenCalled();
@@ -182,9 +196,11 @@ describe("category repository", () => {
     expect(fake.conditions).toContain(
       '("category"."owner_id" = $1 and "category"."id" = $2 and "category"."pending_delete_at" is null)',
     );
-    expect(fake.conditions).toContain(
-      '("category"."owner_id" = $1 and "category"."id" = $2 and "category"."pending_delete_at" is not null)',
-    );
+    expect(
+      fake.conditions.some((condition) =>
+        condition.includes('"category"."pending_delete_at" >'),
+      ),
+    ).toBe(true);
   });
 
   it("returns an empty finalization result when no expired candidates exist", async () => {
