@@ -32,6 +32,12 @@ export const env = createEnv({
       .default("development"),
     RESEND_API_KEY: z.string().min(1),
     RESEND_FROM_EMAIL: z.string().min(1),
+    SENTRY_DSN: z.url().optional(),
+    QSTASH_TOKEN: z.string().min(1).optional(),
+    QSTASH_CURRENT_SIGNING_KEY: z.string().min(1).optional(),
+    QSTASH_NEXT_SIGNING_KEY: z.string().min(1).optional(),
+    QSTASH_SCHEDULE_ID: z.string().min(1).default("feedline-refresh"),
+    PUBLIC_SERVER_URL: z.url().optional(),
     FEED_FETCH_TIMEOUT_MS: positiveInteger.max(120_000).default(10_000),
     FEED_FETCH_MAX_RESPONSE_BYTES: positiveInteger
       .max(33_554_432)

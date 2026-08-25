@@ -7,7 +7,8 @@
     "check-types": "tsc -b",
     "compile": "bun build --compile --minify --sourcemap --bytecode ./src/index.ts --outfile server",
     "dev": "tsx watch src/index.ts",
-    "start": "node dist/index.mjs"
+    "start": "node dist/index.mjs",
+    "qstash:refresh-schedule": "tsx src/configure-refresh-schedule.ts"
   },
   "dependencies": {
     "@feedline-monorepo/api": "workspace:*",
@@ -17,6 +18,8 @@
     "@feedline-monorepo/feed-ingestion": "workspace:*",
     "@hono/node-server": "^2.0.12",
     "@hono/trpc-server": "^0.4.2",
+    "@sentry/node": "^10.17.0",
+    "@upstash/qstash": "^2.8.0",
     "@trpc/server": "catalog:",
     "better-auth": "catalog:",
     "dotenv": "catalog:",

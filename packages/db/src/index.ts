@@ -1,9 +1,11 @@
 import { env } from "@feedline-monorepo/env/server";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { createFeedRepository } from "./feed-repository";
+import { createRefreshRepository } from "./refresh-repository";
 import * as schema from "./schema";
 
 export { createFeedRepository } from "./feed-repository";
+export { createRefreshRepository } from "./refresh-repository";
 
 export function createDb() {
   return drizzle(env.DATABASE_URL, { schema });
@@ -11,3 +13,4 @@ export function createDb() {
 
 export const db = createDb();
 export const feedRepository = createFeedRepository(db);
+export const refreshRepository = createRefreshRepository(db);
