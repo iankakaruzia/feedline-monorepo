@@ -50,6 +50,13 @@
       "when": 1787279169086,
       "tag": "0006_bitter_yellow_claw",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1787680000000,
+      "tag": "0007_set_category_subscription_delete_null",
+      "breakpoints": true
     }
   ]
 }

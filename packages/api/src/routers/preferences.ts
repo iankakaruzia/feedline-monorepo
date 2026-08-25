@@ -1,25 +1,32 @@
-import { db } from "@feedline-monorepo/db";
+import { categoryRepository, db } from "@feedline-monorepo/db";
 import {
   category,
   userPreference,
 } from "@feedline-monorepo/db/schema/data-model";
 import { TRPCError } from "@trpc/server";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import { z } from "zod";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { protectedProcedure, router } from "../index";
 import {
   assertCompleteCategoryOrder,
   buildPreferenceSnapshot,
+  categoryIdMutationSchema,
+  createCategorySchema,
+  normalizeCategoryName,
   type PreferenceCategory,
   PreferenceConflictError,
   type PreferenceSnapshot,
   preferencePatchSchema,
+  renameCategorySchema,
+  reorderCategoriesSchema,
 } from "../preferences";
 
-const reorderCategoriesSchema = z.object({
-  revision: z.number().int().nonnegative(),
-  orderedCategoryIds: z.array(z.string().uuid()),
-});
+const CATEGORY_FINALIZATION_LIMIT = 100;
+const CATEGORY_UNDO_WINDOW_MS = 30_000;
+type Transaction = Parameters<typeof db.transaction>[0] extends (
+  tx: infer InnerTransaction,
+) => unknown
+  ? InnerTransaction
+  : never;
 
 function conflict(snapshot: PreferenceSnapshot): never {
   throw new TRPCError({
@@ -31,6 +38,10 @@ function conflict(snapshot: PreferenceSnapshot): never {
 }
 
 async function readSnapshot(ownerId: string) {
+  await categoryRepository.finalizeExpired(
+    CATEGORY_FINALIZATION_LIMIT,
+    new Date(),
+  );
   const [preference] = await db
     .select()
     .from(userPreference)
@@ -42,18 +53,166 @@ async function readSnapshot(ownerId: string) {
       position: category.position,
     })
     .from(category)
-    .where(eq(category.ownerId, ownerId))
+    .where(and(eq(category.ownerId, ownerId), isNull(category.pendingDeleteAt)))
     .orderBy(asc(category.position), asc(category.id));
 
   return buildPreferenceSnapshot(preference ?? null, categories);
 }
 
+async function readSnapshotInTransaction(tx: Transaction, ownerId: string) {
+  const [preference] = await tx
+    .select()
+    .from(userPreference)
+    .where(eq(userPreference.ownerId, ownerId));
+  const categories = await tx
+    .select({
+      id: category.id,
+      name: category.name,
+      position: category.position,
+    })
+    .from(category)
+    .where(and(eq(category.ownerId, ownerId), isNull(category.pendingDeleteAt)))
+    .orderBy(asc(category.position), asc(category.id));
+  return buildPreferenceSnapshot(preference ?? null, categories);
+}
+
+async function assertRevision(ownerId: string, revision: number) {
+  return db.transaction(async (tx) => {
+    await tx
+      .insert(userPreference)
+      .values({ ownerId: ownerId })
+      .onConflictDoNothing({ target: userPreference.ownerId });
+    const [preference] = await tx
+      .select()
+      .from(userPreference)
+      .where(eq(userPreference.ownerId, ownerId))
+      .for("update");
+    if (!preference || preference.revision !== revision) {
+      return conflict(await readSnapshotInTransaction(tx, ownerId));
+    }
+  });
+}
+
+function badRequest(error: unknown): never {
+  if (error instanceof TRPCError) throw error;
+  let cause: unknown = error;
+  while (cause && typeof cause === "object") {
+    if ("code" in cause && cause.code === "23505") {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: "A category with that name already exists",
+      });
+    }
+    cause = "cause" in cause ? cause.cause : null;
+  }
+  throw new TRPCError({
+    code: "BAD_REQUEST",
+    message:
+      error instanceof Error ? error.message : "Invalid category mutation",
+  });
+}
+
+async function categorySnapshot(ownerId: string) {
+  return readSnapshot(ownerId);
+}
+
 export const preferencesRouter = router({
   get: protectedProcedure.query(({ ctx }) => readSnapshot(ctx.ownerId)),
+
+  createCategory: protectedProcedure
+    .input(createCategorySchema)
+    .mutation(async ({ ctx, input }) => {
+      await categoryRepository.finalizeExpired(
+        CATEGORY_FINALIZATION_LIMIT,
+        new Date(),
+      );
+      await assertRevision(ctx.ownerId, input.revision);
+      try {
+        const normalized = normalizeCategoryName(input.name);
+        await categoryRepository.create(
+          ctx.ownerId,
+          normalized.name,
+          normalized.normalizedName,
+        );
+        return categorySnapshot(ctx.ownerId);
+      } catch (error) {
+        return badRequest(error);
+      }
+    }),
+
+  renameCategory: protectedProcedure
+    .input(renameCategorySchema)
+    .mutation(async ({ ctx, input }) => {
+      await categoryRepository.finalizeExpired(
+        CATEGORY_FINALIZATION_LIMIT,
+        new Date(),
+      );
+      await assertRevision(ctx.ownerId, input.revision);
+      try {
+        const normalized = normalizeCategoryName(input.name);
+        const saved = await categoryRepository.rename(
+          ctx.ownerId,
+          input.categoryId,
+          normalized.name,
+          normalized.normalizedName,
+        );
+        if (!saved) throw new Error("Category not found");
+        return categorySnapshot(ctx.ownerId);
+      } catch (error) {
+        return badRequest(error);
+      }
+    }),
+
+  requestDeleteCategory: protectedProcedure
+    .input(categoryIdMutationSchema)
+    .mutation(async ({ ctx, input }) => {
+      await categoryRepository.finalizeExpired(
+        CATEGORY_FINALIZATION_LIMIT,
+        new Date(),
+      );
+      await assertRevision(ctx.ownerId, input.revision);
+      try {
+        const undoUntil = new Date(Date.now() + CATEGORY_UNDO_WINDOW_MS);
+        const saved = await categoryRepository.requestDelete(
+          ctx.ownerId,
+          input.categoryId,
+          undoUntil,
+        );
+        if (!saved) throw new Error("Category not found");
+        return { snapshot: await categorySnapshot(ctx.ownerId), undoUntil };
+      } catch (error) {
+        return badRequest(error);
+      }
+    }),
+
+  undoDeleteCategory: protectedProcedure
+    .input(categoryIdMutationSchema)
+    .mutation(async ({ ctx, input }) => {
+      await categoryRepository.finalizeExpired(
+        CATEGORY_FINALIZATION_LIMIT,
+        new Date(),
+      );
+      await assertRevision(ctx.ownerId, input.revision);
+      try {
+        const saved = await categoryRepository.undoDelete(
+          ctx.ownerId,
+          input.categoryId,
+        );
+        if (!saved)
+          throw new Error("Category not found or delete window expired");
+        return categorySnapshot(ctx.ownerId);
+      } catch (error) {
+        return badRequest(error);
+      }
+    }),
 
   update: protectedProcedure
     .input(preferencePatchSchema)
     .mutation(async ({ ctx, input }) => {
+      await categoryRepository.finalizeExpired(
+        CATEGORY_FINALIZATION_LIMIT,
+        new Date(),
+      );
       return db.transaction(async (tx) => {
         await tx
           .insert(userPreference)
@@ -73,7 +232,12 @@ export const preferencesRouter = router({
               position: category.position,
             })
             .from(category)
-            .where(eq(category.ownerId, ctx.ownerId))
+            .where(
+              and(
+                eq(category.ownerId, ctx.ownerId),
+                isNull(category.pendingDeleteAt),
+              ),
+            )
             .orderBy(asc(category.position), asc(category.id));
           return conflict(
             buildPreferenceSnapshot(preference ?? null, categories),
@@ -104,7 +268,12 @@ export const preferencesRouter = router({
             position: category.position,
           })
           .from(category)
-          .where(eq(category.ownerId, ctx.ownerId))
+          .where(
+            and(
+              eq(category.ownerId, ctx.ownerId),
+              isNull(category.pendingDeleteAt),
+            ),
+          )
           .orderBy(asc(category.position), asc(category.id));
 
         return buildPreferenceSnapshot(updated ?? null, categories);
@@ -114,6 +283,10 @@ export const preferencesRouter = router({
   reorderCategories: protectedProcedure
     .input(reorderCategoriesSchema)
     .mutation(async ({ ctx, input }) => {
+      await categoryRepository.finalizeExpired(
+        CATEGORY_FINALIZATION_LIMIT,
+        new Date(),
+      );
       return db.transaction(async (tx) => {
         await tx
           .insert(userPreference)
@@ -132,7 +305,12 @@ export const preferencesRouter = router({
             position: category.position,
           })
           .from(category)
-          .where(eq(category.ownerId, ctx.ownerId))
+          .where(
+            and(
+              eq(category.ownerId, ctx.ownerId),
+              isNull(category.pendingDeleteAt),
+            ),
+          )
           .orderBy(asc(category.position), asc(category.id));
 
         if (!preference || preference.revision !== input.revision) {
@@ -162,7 +340,12 @@ export const preferencesRouter = router({
           await tx
             .update(category)
             .set({ position: sql`${category.position} + ${temporaryOffset}` })
-            .where(eq(category.ownerId, ctx.ownerId));
+            .where(
+              and(
+                eq(category.ownerId, ctx.ownerId),
+                isNull(category.pendingDeleteAt),
+              ),
+            );
 
           const positions = sql.join(
             input.orderedCategoryIds.map(
