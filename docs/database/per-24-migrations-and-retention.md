@@ -16,18 +16,19 @@ The current chain is:
 6. `0005_legal_blue_marvel.sql` applies the final auth/schema compatibility fixes.
 7. `0006_bitter_yellow_claw.sql` records the non-transactional feed-item URL index rollout without executing DDL.
 8. `0007_set_category_subscription_delete_null.sql` applies PostgreSQL's column-specific `ON DELETE SET NULL (category_id)` corrective action to the subscription composite category FK.
+9. `0009_blushing_bishop.sql` records the non-transactional category pending-delete index rollout without executing DDL.
 
 Future changes follow expand, backfill/validate, and contract phases. Backfills must be bounded by stable primary-key ranges, record progress, and be safe to restart. A failed deployment keeps the additive schema and rolls application traffic back to the last compatible release. The fix is a new corrective migration, never a rollback of an applied migration.
 
 Drizzle's source representation intentionally leaves `subscription_owner_category_fk` at `NO ACTION` because its composite `onDelete` option applies to every local column and cannot represent PostgreSQL's column-specific `SET NULL (category_id)`. The nullable scalar `subscription_category_id_category_id_fk` remains `SET NULL` in source, and migration 0007 is the explicit database corrective contract that preserves `owner_id` while uncategorizing on category deletion. Do not generate a follow-up migration that replaces the corrective constraint with all-column `SET NULL`.
 
-The feed-item URL lookup index is intentionally a separately executable rollout because Drizzle Kit migrations run transactionally. Run `pnpm db:migrate` first, then execute the current validated, non-transactional production script:
+The feed-item URL lookup and category pending-delete indexes are intentionally separately executable rollouts because Drizzle Kit migrations run transactionally. Run `pnpm db:migrate` first, then execute the current validated, non-transactional production script:
 
 ```bash
 pnpm db:concurrent-indexes
 ```
 
-`IF NOT EXISTS` only prevents a duplicate-name error; it does not prove that the existing index is valid or has the required definition. The rollout script creates the index concurrently when needed and then runs this executable postcondition check. It must complete without error, confirming `indisvalid = true` and the expected `pg_get_indexdef` value; otherwise the rollout is not complete.
+`IF NOT EXISTS` only prevents a duplicate-name error; it does not prove that the existing index is valid or has the required definition. The rollout script creates both indexes concurrently when needed and then runs executable postcondition checks. It must complete without error, confirming `indisvalid = true` and the expected `pg_get_indexdef` value for each index; otherwise the rollout is not complete.
 
 ```bash
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
@@ -49,6 +50,8 @@ BEGIN
 END $$;
 SQL
 ```
+
+The category index postcondition must match `CREATE INDEX category_pending_delete_idx ON public.category USING btree (pending_delete_at) WHERE (pending_delete_at IS NOT NULL)`.
 
 If the postcondition reports a problem, an operator must review the result before making a corrective change:
 

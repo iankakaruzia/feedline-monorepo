@@ -24,6 +24,10 @@ describe("concurrent index rollout", () => {
     expect(concurrentIndexSql).toContain("indisvalid");
     expect(concurrentIndexSql).toContain("pg_get_indexdef");
     expect(concurrentIndexSql).toContain("feed_item_feed_url_idx");
+    expect(concurrentIndexSql).toContain("category_pending_delete_idx");
+    expect(concurrentIndexSql).toContain(
+      "category_pending_delete_idx is missing, invalid, or has an unexpected definition",
+    );
     expect(concurrentIndexSql).toContain("RAISE EXCEPTION");
   });
 

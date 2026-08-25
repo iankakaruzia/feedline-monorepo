@@ -1,1 +1,3 @@
-CREATE INDEX "category_pending_delete_idx" ON "category" USING btree ("pending_delete_at") WHERE "category"."pending_delete_at" is not null;
+-- 0009 is an immutable migration marker for the non-transactional category index rollout.
+-- Drizzle Kit records this migration in its transaction; it does not execute DDL.
+-- After db:migrate, operators must run: pnpm db:concurrent-indexes
