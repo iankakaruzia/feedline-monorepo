@@ -140,8 +140,16 @@ export function preferenceStatusMessage(status: PreferenceStatus) {
 export function categoryValidationMessage(error: unknown) {
   if (error && typeof error === "object" && "message" in error) {
     const message = (error as { message?: unknown }).message;
-    if (typeof message === "string" && message !== "BAD_REQUEST")
-      return message;
+    if (message === "A category with that name already exists") return message;
   }
   return "Category name is not valid.";
+}
+
+export function clearCategoryError(
+  errors: Record<string, string>,
+  key: string,
+) {
+  const next = { ...errors };
+  delete next[key];
+  return next;
 }

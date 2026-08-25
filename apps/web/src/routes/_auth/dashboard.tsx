@@ -5,6 +5,7 @@ import {
   applyCategoryOrder,
   applyPreferencePatch,
   categoryValidationMessage,
+  clearCategoryError,
   insertCategoryOptimistically,
   type PreferenceStatus,
   preferenceStatusMessage,
@@ -42,6 +43,8 @@ function RouteComponent() {
     until: Date;
   } | null>(null);
   const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const undoButtonRef = useRef<HTMLButtonElement | null>(null);
+  const categoryListRef = useRef<HTMLOListElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const undoCategoryRef = useRef<{
     id: string;
@@ -59,6 +62,8 @@ function RouteComponent() {
     const channel = new BroadcastChannel(`feedline-preferences:${ownerId}`);
     channel.onmessage = (event) => {
       if (event.data?.sourceId === sourceId) return;
+      setUndo(null);
+      undoCategoryRef.current = null;
       setStatus("conflict");
       void queryClient.invalidateQueries({
         queryKey: trpc.preferences.get.queryKey(),
@@ -178,7 +183,7 @@ function RouteComponent() {
     mutationFn: createOptions.mutationFn,
     onMutate: async (input) => {
       setStatus("saving");
-      setCategoryErrors({});
+      setCategoryErrors((current) => clearCategoryError(current, "create"));
       await queryClient.cancelQueries({
         queryKey: trpc.preferences.get.queryKey(),
       });
@@ -206,7 +211,10 @@ function RouteComponent() {
         setRetry(null);
         setStatus("conflict");
       } else {
-        setCategoryErrors({ create: categoryValidationMessage(error) });
+        setCategoryErrors((current) => ({
+          ...current,
+          create: categoryValidationMessage(error),
+        }));
         setRetry(() => () => createMutation.mutate(input));
         setStatus(isCategoryValidation(error) ? "validation" : "rolledBack");
       }
@@ -228,7 +236,9 @@ function RouteComponent() {
     mutationFn: renameOptions.mutationFn,
     onMutate: async (input) => {
       setStatus("saving");
-      setCategoryErrors({});
+      setCategoryErrors((current) =>
+        clearCategoryError(current, input.categoryId),
+      );
       await queryClient.cancelQueries({
         queryKey: trpc.preferences.get.queryKey(),
       });
@@ -380,9 +390,22 @@ function RouteComponent() {
     undoMutation.isPending;
 
   useEffect(() => {
-    if (deleteCandidate) dialogRef.current?.focus();
-    else deleteTriggerRef.current?.focus();
-  }, [deleteCandidate]);
+    if (deleteCandidate) {
+      dialogRef.current?.focus();
+      return;
+    }
+    if (undo) {
+      undoButtonRef.current?.focus();
+      return;
+    }
+    if (deleteTriggerRef.current?.isConnected) {
+      deleteTriggerRef.current.focus();
+      return;
+    }
+    categoryListRef.current
+      ?.querySelector<HTMLButtonElement>("button:not(:disabled)")
+      ?.focus();
+  }, [deleteCandidate, undo]);
 
   const updatePreference = (patch: {
     layout?: "comfortable" | "compact" | "split";
@@ -561,6 +584,8 @@ function RouteComponent() {
               <input
                 className="min-w-0 flex-1 rounded-md border bg-background px-3 py-2"
                 id="new-category-name"
+                name="categoryName"
+                autoComplete="off"
                 aria-required="true"
                 aria-describedby={
                   categoryErrors.create ? "create-category-error" : undefined
@@ -583,7 +608,11 @@ function RouteComponent() {
                 {categoryErrors.create}
               </p>
             ) : null}
-            <ol className="space-y-2" aria-label="Category order">
+            <ol
+              className="space-y-2"
+              aria-label="Category order"
+              ref={categoryListRef}
+            >
               {preferences.data.categories.map((category, index) => (
                 <li
                   className="space-y-3 rounded-md border px-3 py-3"
@@ -628,6 +657,8 @@ function RouteComponent() {
                     <input
                       className="min-w-0 flex-1 rounded-md border bg-background px-3 py-2 text-sm"
                       id={`rename-${category.id}`}
+                      name={`category-${category.id}-name`}
+                      autoComplete="off"
                       value={renameNames[category.id] ?? category.name}
                       aria-required="true"
                       aria-describedby={
@@ -685,6 +716,7 @@ function RouteComponent() {
                 type="button"
                 disabled={isSaving}
                 aria-label={`Undo deletion of ${undo.name}`}
+                ref={undoButtonRef}
                 onClick={() => {
                   if (preferences.data)
                     undoMutation.mutate({
@@ -728,6 +760,34 @@ function RouteComponent() {
           ref={dialogRef}
           onKeyDown={(event) => {
             if (event.key === "Escape") setDeleteCandidate(null);
+            if (event.key !== "Tab" || !dialogRef.current) return;
+            const focusable = Array.from(
+              dialogRef.current.querySelectorAll<HTMLElement>(
+                'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+              ),
+            );
+            if (focusable.length === 0) {
+              event.preventDefault();
+              dialogRef.current.focus();
+              return;
+            }
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (
+              event.shiftKey &&
+              (document.activeElement === first ||
+                document.activeElement === dialogRef.current)
+            ) {
+              event.preventDefault();
+              last.focus();
+            } else if (
+              !event.shiftKey &&
+              (document.activeElement === last ||
+                document.activeElement === dialogRef.current)
+            ) {
+              event.preventDefault();
+              first.focus();
+            }
           }}
         >
           <div className="w-full max-w-md space-y-4 rounded-lg bg-background p-6 shadow-lg">

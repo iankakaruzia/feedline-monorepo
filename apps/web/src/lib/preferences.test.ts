@@ -4,6 +4,7 @@ import {
   applyCategoryOrder,
   applyPreferencePatch,
   categoryValidationMessage,
+  clearCategoryError,
   insertCategoryOptimistically,
   preferenceStatusMessage,
   removeCategoryOptimistically,
@@ -53,14 +54,25 @@ describe("preference client state", () => {
 
   it("selects a user-readable category validation message", () => {
     expect(
-      categoryValidationMessage({ message: "Category name already exists" }),
-    ).toBe("Category name already exists");
+      categoryValidationMessage({
+        message: "A category with that name already exists",
+      }),
+    ).toBe("A category with that name already exists");
     expect(categoryValidationMessage({ message: "BAD_REQUEST" })).toBe(
       "Category name is not valid.",
     );
-    expect(categoryValidationMessage(new Error("duplicate category"))).toBe(
-      "duplicate category",
+    expect(categoryValidationMessage(new Error("database details"))).toBe(
+      "Category name is not valid.",
     );
+  });
+
+  it("clears only the requested category error", () => {
+    expect(
+      clearCategoryError(
+        { create: "Create failed", a: "Rename failed" },
+        "create",
+      ),
+    ).toEqual({ a: "Rename failed" });
   });
 
   it("optimistically removes and restores a category in its original position", () => {

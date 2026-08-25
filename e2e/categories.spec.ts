@@ -15,6 +15,14 @@ test("manages categories with keyboard-accessible controls", async ({
   await page.getByRole("button", { name: "Sign Up" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
 
+  await expect(page.getByLabel("New category name")).toHaveAttribute(
+    "name",
+    "categoryName",
+  );
+  await expect(page.getByLabel("New category name")).toHaveAttribute(
+    "autocomplete",
+    "off",
+  );
   await page.getByLabel("New category name").fill("Reading");
   await page.getByRole("button", { name: "Create category" }).click();
   await expect(page.getByText("Reading", { exact: true })).toBeVisible();
@@ -30,12 +38,19 @@ test("manages categories with keyboard-accessible controls", async ({
 
   await page.getByRole("button", { name: "Delete Read later" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
-  await page.getByRole("button", { name: "Confirm delete Read later" }).click();
+  await expect(page.getByRole("dialog")).toContainText("10 minutes");
+  await page.getByRole("dialog").press("Tab");
+  await expect(page.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await page.getByRole("dialog").press("Shift+Tab");
   await expect(
-    page.getByRole("button", { name: "Undo deletion of Read later" }),
-  ).toBeVisible();
-  await page
-    .getByRole("button", { name: "Undo deletion of Read later" })
-    .click();
+    page.getByRole("button", { name: "Confirm delete Read later" }),
+  ).toBeFocused();
+  await page.getByRole("button", { name: "Confirm delete Read later" }).click();
+  const undoButton = page.getByRole("button", {
+    name: "Undo deletion of Read later",
+  });
+  await expect(undoButton).toBeVisible();
+  await expect(undoButton).toBeFocused();
+  await undoButton.click();
   await expect(page.getByText("Read later", { exact: true })).toBeVisible();
 });
