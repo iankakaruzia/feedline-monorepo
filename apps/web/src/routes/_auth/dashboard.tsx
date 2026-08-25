@@ -45,6 +45,7 @@ function RouteComponent() {
   const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
   const undoButtonRef = useRef<HTMLButtonElement | null>(null);
   const categoryListRef = useRef<HTMLOListElement | null>(null);
+  const dialogCloseFocusRef = useRef<"trigger" | "undo" | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const undoCategoryRef = useRef<{
     id: string;
@@ -314,6 +315,7 @@ function RouteComponent() {
           context.previous,
         );
       setDeleteCandidate(null);
+      dialogCloseFocusRef.current = "trigger";
       if (isPreferenceConflict(error)) {
         setRetry(null);
         setStatus("conflict");
@@ -331,6 +333,7 @@ function RouteComponent() {
         result.snapshot,
       );
       setDeleteCandidate(null);
+      dialogCloseFocusRef.current = "undo";
       setUndo({
         id: input.categoryId,
         name: undoCategoryRef.current?.name ?? "Category",
@@ -394,7 +397,9 @@ function RouteComponent() {
       dialogRef.current?.focus();
       return;
     }
-    if (undo) {
+    const focusIntent = dialogCloseFocusRef.current;
+    dialogCloseFocusRef.current = null;
+    if (focusIntent === "undo" && undo) {
       undoButtonRef.current?.focus();
       return;
     }
@@ -759,7 +764,10 @@ function RouteComponent() {
           tabIndex={-1}
           ref={dialogRef}
           onKeyDown={(event) => {
-            if (event.key === "Escape") setDeleteCandidate(null);
+            if (event.key === "Escape") {
+              dialogCloseFocusRef.current = "trigger";
+              setDeleteCandidate(null);
+            }
             if (event.key !== "Tab" || !dialogRef.current) return;
             const focusable = Array.from(
               dialogRef.current.querySelectorAll<HTMLElement>(
@@ -801,7 +809,10 @@ function RouteComponent() {
               <button
                 className="rounded-md border px-3 py-2 text-sm"
                 type="button"
-                onClick={() => setDeleteCandidate(null)}
+                onClick={() => {
+                  dialogCloseFocusRef.current = "trigger";
+                  setDeleteCandidate(null);
+                }}
               >
                 Cancel
               </button>

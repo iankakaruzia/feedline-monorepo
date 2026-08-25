@@ -51,6 +51,9 @@ test("manages categories with keyboard-accessible controls", async ({
   });
   await expect(undoButton).toBeVisible();
   await expect(undoButton).toBeFocused();
+  await page.getByRole("button", { name: "Delete Work" }).click();
+  await page.getByRole("dialog").press("Escape");
+  await expect(page.getByRole("button", { name: "Delete Work" })).toBeFocused();
   await undoButton.click();
   await expect(page.getByText("Read later", { exact: true })).toBeVisible();
 });
