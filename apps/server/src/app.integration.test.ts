@@ -8,9 +8,9 @@ import {
   feed,
   subscription,
 } from "@feedline-monorepo/db/schema/data-model";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { app } from "./app";
+import { app, feedFetchGateway } from "./app";
 
 describe("server health boundary", () => {
   it("responds OK on GET / without calling external publishers", async () => {
@@ -30,6 +30,89 @@ describe("server health boundary", () => {
         data: "OK",
       },
     });
+  });
+});
+
+describe("feed subscriptions", () => {
+  it("returns resolved metadata and identifies duplicate subscriptions", async () => {
+    const email = `subscription-${randomUUID()}@example.com`;
+    const signUpResponse = await authRequest("/api/auth/sign-up/email", {
+      method: "POST",
+      body: JSON.stringify({
+        name: "Subscription User",
+        email,
+        password: "correct horse battery staple",
+      }),
+    });
+    const cookie = sessionCookie(signUpResponse);
+    const body = new TextEncoder().encode(
+      "<rss><channel><title>Resolved Feed</title><description>Description</description><link>https://example.com</link><item><guid>one</guid><title>One</title></item></channel></rss>",
+    );
+    const fetch = vi.spyOn(feedFetchGateway, "fetch").mockResolvedValue({
+      ok: true,
+      kind: "content",
+      status: 200,
+      finalUrl: "https://example.com/feed.xml",
+      canonicalUrl: null,
+      body,
+      contentType: "application/rss+xml",
+      etag: null,
+      lastModified: null,
+      retryAfterMs: null,
+    });
+
+    const call = () =>
+      authRequest("/trpc/ingestion.subscribe?batch=1", {
+        method: "POST",
+        headers: { cookie: cookie ?? "" },
+        body: JSON.stringify({ 0: { url: "https://example.com/feed.xml" } }),
+      });
+
+    const added = await call();
+    expect(added.status).toBe(200);
+    expect(await added.json()).toMatchObject([
+      {
+        result: {
+          data: {
+            status: "added",
+            title: "Resolved Feed",
+            description: "Description",
+            canonicalUrl: "https://example.com/feed.xml",
+          },
+        },
+      },
+    ]);
+
+    const duplicate = await call();
+    expect(duplicate.status).toBe(200);
+    expect(await duplicate.json()).toMatchObject([
+      { result: { data: { status: "duplicate" } } },
+    ]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    const subscriptions = await authRequest("/trpc/ingestion.subscriptions", {
+      headers: { cookie: cookie ?? "" },
+    });
+    expect(await subscriptions.json()).toMatchObject({
+      result: { data: [{ title: "Resolved Feed" }] },
+    });
+
+    const otherSignUp = await authRequest("/api/auth/sign-up/email", {
+      method: "POST",
+      body: JSON.stringify({
+        name: "Other Subscription User",
+        email: `other-subscription-${randomUUID()}@example.com`,
+        password: "correct horse battery staple",
+      }),
+    });
+    const otherSubscriptions = await authRequest(
+      "/trpc/ingestion.subscriptions",
+      { headers: { cookie: sessionCookie(otherSignUp) ?? "" } },
+    );
+    expect(await otherSubscriptions.json()).toMatchObject({
+      result: { data: [] },
+    });
+    fetch.mockRestore();
   });
 });
 

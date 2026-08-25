@@ -46,6 +46,7 @@ export type UpsertFeedInput = {
 
 export type UpsertFeedResult = {
   feedId: string;
+  subscriptionCreated: boolean;
   insertedCount: number;
   updatedCount: number;
 };
@@ -89,6 +90,24 @@ export function findMatchingItem(
 
 export function createFeedRepository(database: Database) {
   return {
+    async listSubscriptions(ownerId: string) {
+      return database
+        .select({
+          id: subscription.id,
+          feedId: feed.id,
+          title: feed.title,
+          description: feed.description,
+          canonicalUrl: feed.canonicalUrl,
+          siteUrl: feed.siteUrl,
+          iconUrl: feed.iconUrl,
+          categoryId: subscription.categoryId,
+          customTitle: subscription.customTitle,
+        })
+        .from(subscription)
+        .innerJoin(feed, eq(subscription.feedId, feed.id))
+        .where(eq(subscription.ownerId, ownerId))
+        .orderBy(asc(subscription.createdAt), asc(subscription.id));
+    },
     async upsertFeed(input: UpsertFeedInput): Promise<UpsertFeedResult> {
       const canonicalUrl = normalizeCanonicalUrl(input.sourceUrl);
       if (!canonicalUrl) {
@@ -133,7 +152,7 @@ export function createFeedRepository(database: Database) {
 
         if (!savedFeed) throw new Error("Feed upsert returned no feed");
 
-        await tx
+        const [savedSubscription] = await tx
           .insert(subscription)
           .values({
             ownerId: input.ownerId,
@@ -144,7 +163,8 @@ export function createFeedRepository(database: Database) {
           })
           .onConflictDoNothing({
             target: [subscription.ownerId, subscription.feedId],
-          });
+          })
+          .returning({ id: subscription.id });
 
         await tx.execute(
           sql`SELECT pg_advisory_xact_lock(hashtext(${savedFeed.id}))`,
@@ -233,7 +253,12 @@ export function createFeedRepository(database: Database) {
           updatedCount += 1;
         }
 
-        return { feedId: savedFeed.id, insertedCount, updatedCount };
+        return {
+          feedId: savedFeed.id,
+          subscriptionCreated: Boolean(savedSubscription),
+          insertedCount,
+          updatedCount,
+        };
       });
     },
   };
