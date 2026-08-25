@@ -15,16 +15,21 @@ The current chain is:
 5. `0004_blue_tombstone.sql` applies the final nullability and foreign-key contract after validation.
 6. `0005_legal_blue_marvel.sql` applies the final auth/schema compatibility fixes.
 7. `0006_bitter_yellow_claw.sql` records the non-transactional feed-item URL index rollout without executing DDL.
+8. `0007_set_category_subscription_delete_null.sql` applies PostgreSQL's column-specific `ON DELETE SET NULL (category_id)` corrective action to the subscription composite category FK.
+9. `0008_validate_subscription_owner_category_fk.sql` validates the corrected subscription composite category FK in a later migration.
+10. `0009_blushing_bishop.sql` records the non-transactional category pending-delete index rollout without executing DDL.
 
 Future changes follow expand, backfill/validate, and contract phases. Backfills must be bounded by stable primary-key ranges, record progress, and be safe to restart. A failed deployment keeps the additive schema and rolls application traffic back to the last compatible release. The fix is a new corrective migration, never a rollback of an applied migration.
 
-The feed-item URL lookup index is intentionally a separately executable rollout because Drizzle Kit migrations run transactionally. Run `pnpm db:migrate` first, then execute the current validated, non-transactional production script:
+Drizzle's source representation intentionally leaves `subscription_owner_category_fk` at `NO ACTION` because its composite `onDelete` option applies to every local column and cannot represent PostgreSQL's column-specific `SET NULL (category_id)`. The nullable scalar `subscription_category_id_category_id_fk` remains `SET NULL` in source, and migration 0007 is the explicit database corrective contract that preserves `owner_id` while uncategorizing on category deletion. Do not generate a follow-up migration that replaces the corrective constraint with all-column `SET NULL`.
+
+The feed-item URL lookup and category pending-delete indexes are intentionally separately executable rollouts because Drizzle Kit migrations run transactionally. Run `pnpm db:migrate` first, then execute the current validated, non-transactional production script:
 
 ```bash
 pnpm db:concurrent-indexes
 ```
 
-`IF NOT EXISTS` only prevents a duplicate-name error; it does not prove that the existing index is valid or has the required definition. The rollout script creates the index concurrently when needed and then runs this executable postcondition check. It must complete without error, confirming `indisvalid = true` and the expected `pg_get_indexdef` value; otherwise the rollout is not complete.
+`IF NOT EXISTS` only prevents a duplicate-name error; it does not prove that the existing index is valid or has the required definition. The rollout script creates both indexes concurrently when needed and then runs executable postcondition checks. It must complete without error, confirming `indisvalid = true` and the expected `pg_get_indexdef` value for each index; otherwise the rollout is not complete.
 
 ```bash
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
@@ -47,11 +52,14 @@ END $$;
 SQL
 ```
 
+The category index postcondition must match `CREATE INDEX category_pending_delete_idx ON public.category USING btree (pending_delete_at) WHERE (pending_delete_at IS NOT NULL)`.
+
 If the postcondition reports a problem, an operator must review the result before making a corrective change:
 
 1. **Missing:** Confirm that the production database and schema are the intended targets, then rerun `pnpm db:concurrent-indexes`. Do not mark the rollout complete until the postcondition passes.
 2. **Invalid:** Stop the index rollout and inspect active index creation and database logs. After operator review confirms that no valid replacement is being built, run `DROP INDEX CONCURRENTLY public.feed_item_feed_url_idx;`, then rerun `pnpm db:concurrent-indexes` and verify the postcondition.
 3. **Mismatched definition:** Compare `pg_get_indexdef` with the required definition and investigate the unexpected index before changing it. After operator review confirms it is safe to replace, run `DROP INDEX CONCURRENTLY public.feed_item_feed_url_idx;`, then rerun `pnpm db:concurrent-indexes` and verify the postcondition.
+4. **Category index failure:** Review only `category_pending_delete_idx` and its active build. After operator review confirms it is safe to replace, run `DROP INDEX CONCURRENTLY public.category_pending_delete_idx;`, then rerun `pnpm db:concurrent-indexes` and verify the category postcondition. Do not remove or rebuild `feed_item_feed_url_idx` for a category index failure.
 
 Do not add the index to `0006` or wrap the rollout in a transaction. Drizzle Kit wraps generated migrations in a transaction, so `CREATE INDEX CONCURRENTLY` remains intentionally separate. Validate constraints before enforcing them. Restore is reserved for data loss: rehearse the encrypted backup in an isolated database, then apply all later migrations forward.
 

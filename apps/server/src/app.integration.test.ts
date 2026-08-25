@@ -3,7 +3,11 @@ import { purgeExpiredGuests } from "@feedline-monorepo/api/guest-lifecycle";
 import { createAuth } from "@feedline-monorepo/auth";
 import { db } from "@feedline-monorepo/db";
 import { user } from "@feedline-monorepo/db/schema/auth";
-import { category } from "@feedline-monorepo/db/schema/data-model";
+import {
+  category,
+  feed,
+  subscription,
+} from "@feedline-monorepo/db/schema/data-model";
 import { describe, expect, it } from "vitest";
 
 import { app } from "./app";
@@ -485,6 +489,205 @@ describe("email/password authentication", () => {
 });
 
 describe("preference persistence", () => {
+  it("manages categories with revisioned create, rename, reorder, undo, and delete", async () => {
+    const signUpResponse = await authRequest("/api/auth/sign-up/email", {
+      method: "POST",
+      body: JSON.stringify({
+        name: "Category API User",
+        email: `category-api-${randomUUID()}@example.com`,
+        password: "correct horse battery staple",
+      }),
+    });
+    const cookie = sessionCookie(signUpResponse);
+
+    const call = (procedure: string, input: unknown) =>
+      authRequest(`/trpc/preferences.${procedure}?batch=1`, {
+        method: "POST",
+        headers: { cookie: cookie ?? "" },
+        body: JSON.stringify({ 0: input }),
+      });
+    const data = async (response: Response) => {
+      const body = (await response.json()) as Array<{
+        result?: { data: unknown };
+      }>;
+      return body[0]?.result?.data as {
+        snapshot?: {
+          revision: number;
+          categories: Array<{ id: string; name: string }>;
+        };
+        revision: number;
+        categories: Array<{ id: string; name: string }>;
+        undoUntil?: string;
+      };
+    };
+
+    const created = await call("createCategory", {
+      revision: 0,
+      name: " Work ",
+    });
+    expect(created.status).toBe(200);
+    const createdData = await data(created);
+    expect(createdData.categories).toHaveLength(1);
+    expect(createdData.categories[0]).toMatchObject({ name: "Work" });
+
+    const categoryId = createdData.categories[0]?.id;
+    if (!categoryId) throw new Error("Category was not created");
+
+    const renamed = await call("renameCategory", {
+      revision: 1,
+      categoryId,
+      name: "Inbox",
+    });
+    expect(renamed.status).toBe(200);
+    expect((await data(renamed)).categories[0]).toMatchObject({
+      name: "Inbox",
+    });
+
+    const requested = await call("requestDeleteCategory", {
+      revision: 2,
+      categoryId,
+    });
+    expect(requested.status).toBe(200);
+    const requestedData = await data(requested);
+    expect(requestedData.snapshot?.categories).toEqual([]);
+    expect(requestedData.undoUntil).toBeTruthy();
+    expect(new Date(requestedData.undoUntil ?? "").getTime()).toBeGreaterThan(
+      Date.now() + 9 * 60 * 1000,
+    );
+    expect(new Date(requestedData.undoUntil ?? "").getTime()).toBeLessThan(
+      Date.now() + 11 * 60 * 1000,
+    );
+
+    const undone = await call("undoDeleteCategory", {
+      revision: 3,
+      categoryId,
+    });
+    expect(undone.status).toBe(200);
+    expect((await data(undone)).categories[0]).toMatchObject({
+      id: categoryId,
+      name: "Inbox",
+    });
+
+    const duplicate = await call("createCategory", {
+      revision: 4,
+      name: " inbox ",
+    });
+    expect(duplicate.status).toBe(400);
+    expect(JSON.stringify(await duplicate.json())).toContain("already exists");
+
+    const stale = await call("createCategory", { revision: 0, name: "Stale" });
+    expect(stale.status).toBe(409);
+    expect(JSON.stringify(await stale.json())).toContain("preferenceConflict");
+
+    const empty = await call("createCategory", { revision: 4, name: "   " });
+    expect(empty.status).toBe(400);
+
+    const persisted = await authRequest("/trpc/preferences.get", {
+      headers: { cookie: cookie ?? "" },
+    });
+    expect(await persisted.json()).toMatchObject({
+      result: {
+        data: { revision: 4, categories: [{ id: categoryId, name: "Inbox" }] },
+      },
+    });
+
+    const otherSignUp = await authRequest("/api/auth/sign-up/email", {
+      method: "POST",
+      body: JSON.stringify({
+        name: "Other Category Owner",
+        email: `other-category-${randomUUID()}@example.com`,
+        password: "correct horse battery staple",
+      }),
+    });
+    const otherCookie = sessionCookie(otherSignUp);
+    const otherUser = (await otherSignUp.clone().json()) as {
+      user: { id: string };
+    };
+    const otherCategoryId = randomUUID();
+    await db.insert(category).values({
+      id: otherCategoryId,
+      ownerId: otherUser.user.id,
+      name: "Other",
+      normalizedName: "other",
+      position: 0,
+    });
+    const crossOwner = await call("renameCategory", {
+      revision: 4,
+      categoryId: otherCategoryId,
+      name: "Leaked",
+    });
+    expect(crossOwner.status).toBe(400);
+    const unchanged = await authRequest("/trpc/preferences.get", {
+      headers: { cookie: cookie ?? "" },
+    });
+    expect(await unchanged.json()).toMatchObject({
+      result: { data: { revision: 4 } },
+    });
+
+    await db.$client.query(
+      "UPDATE category SET pending_delete_at = now() - interval '1 second' WHERE id = $1",
+      [categoryId],
+    );
+    const expiredUndo = await call("undoDeleteCategory", {
+      revision: 4,
+      categoryId,
+    });
+    expect(expiredUndo.status).toBe(409);
+    expect(JSON.stringify(await expiredUndo.json())).toContain(
+      "preferenceConflict",
+    );
+
+    const feedId = randomUUID();
+    await db.insert(feed).values({
+      id: feedId,
+      canonicalUrl: `https://category-api.example/${feedId}`,
+      title: "Category API feed",
+    });
+    await db.insert(subscription).values({
+      ownerId: otherUser.user.id,
+      feedId,
+      categoryId: otherCategoryId,
+    });
+    await db.$client.query(
+      "UPDATE category SET pending_delete_at = now() - interval '1 second' WHERE id = $1",
+      [otherCategoryId],
+    );
+    const finalized = await authRequest("/trpc/preferences.get", {
+      headers: { cookie: otherCookie ?? "" },
+    });
+    expect(finalized.status).toBe(200);
+    expect(await finalized.json()).toMatchObject({
+      result: { data: { categories: [] } },
+    });
+    const uncategorized = await db.$client.query<{
+      category_id: string | null;
+    }>("SELECT category_id FROM subscription WHERE feed_id = $1", [feedId]);
+    expect(uncategorized.rows[0]?.category_id).toBeNull();
+  });
+
+  it("serializes same-revision category mutations", async () => {
+    const signUpResponse = await authRequest("/api/auth/sign-up/email", {
+      method: "POST",
+      body: JSON.stringify({
+        name: "Concurrent Category User",
+        email: `concurrent-category-${randomUUID()}@example.com`,
+        password: "correct horse battery staple",
+      }),
+    });
+    const cookie = sessionCookie(signUpResponse);
+    const request = (name: string) =>
+      authRequest("/trpc/preferences.createCategory?batch=1", {
+        method: "POST",
+        headers: { cookie: cookie ?? "" },
+        body: JSON.stringify({ 0: { revision: 0, name } }),
+      });
+
+    const responses = await Promise.all([request("One"), request("Two")]);
+    expect(responses.map((response) => response.status).sort()).toEqual([
+      200, 409,
+    ]);
+  });
+
   it("persists preferences and rejects stale revisions", async () => {
     const signUpResponse = await authRequest("/api/auth/sign-up/email", {
       method: "POST",
@@ -584,6 +787,15 @@ describe("preference persistence", () => {
         position: 1,
       },
     ]);
+    const pendingId = randomUUID();
+    await db.insert(category).values({
+      id: pendingId,
+      ownerId: signUpBody.user.id,
+      name: "Pending",
+      normalizedName: `pending-${randomUUID()}`,
+      position: 2,
+      pendingDeleteAt: new Date(Date.now() + 60_000),
+    });
 
     const response = await authRequest(
       "/trpc/preferences.reorderCategories?batch=1",
@@ -610,6 +822,11 @@ describe("preference persistence", () => {
         },
       },
     ]);
+    const pending = await db.$client.query<{ position: number }>(
+      "SELECT position FROM category WHERE id = $1",
+      [pendingId],
+    );
+    expect(pending.rows[0]?.position).toBe(2);
   });
 
   it("serializes concurrent writes so one stale mutation is rejected", async () => {

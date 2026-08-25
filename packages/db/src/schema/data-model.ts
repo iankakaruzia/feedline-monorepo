@@ -165,6 +165,9 @@ export const category = pgTable(
     unique("category_owner_position_unique").on(table.ownerId, table.position),
     unique("category_owner_id_unique").on(table.ownerId, table.id),
     index("category_owner_position_idx").on(table.ownerId, table.position),
+    index("category_pending_delete_idx")
+      .on(table.pendingDeleteAt)
+      .where(sql`${table.pendingDeleteAt} is not null`),
   ],
 );
 
@@ -197,6 +200,10 @@ export const subscription = pgTable(
       columns: [table.ownerId, table.categoryId],
       foreignColumns: [category.ownerId, category.id],
       name: "subscription_owner_category_fk",
+      // Drizzle cannot express PostgreSQL's column-specific SET NULL action
+      // for a composite FK. The nullable scalar FK above handles category
+      // deletion; migration 0007 applies SET NULL to category_id only while
+      // this composite FK preserves owner/category isolation.
     }),
   ],
 );

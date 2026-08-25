@@ -14,6 +14,28 @@ export const refreshIntervalSchema = z.union([
   z.literal(3600),
 ]);
 
+export const categoryRevisionSchema = z.object({
+  revision: z.number().int().nonnegative(),
+});
+export const createCategorySchema = categoryRevisionSchema.extend({
+  name: z.string().trim().min(1).max(80),
+});
+export const renameCategorySchema = categoryRevisionSchema.extend({
+  categoryId: z.string().uuid(),
+  name: z.string().trim().min(1).max(80),
+});
+export const categoryIdMutationSchema = categoryRevisionSchema.extend({
+  categoryId: z.string().uuid(),
+});
+export const reorderCategoriesSchema = categoryRevisionSchema.extend({
+  orderedCategoryIds: z.array(z.string().uuid()),
+});
+
+export function normalizeCategoryName(name: string) {
+  const displayName = name.trim();
+  return { name: displayName, normalizedName: displayName.toLowerCase() };
+}
+
 function isValidTimeZone(value: string) {
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: value });

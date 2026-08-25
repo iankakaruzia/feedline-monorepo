@@ -47,9 +47,9 @@ describe("PER-24 migrated database", () => {
       FROM pg_indexes
       WHERE schemaname = 'public'
         AND indexname IN (
-          'feed_item_search_idx', 'subscription_owner_category_feed_idx',
-          'bookmark_owner_created_idx',
-          'user_guest_expiry_idx'
+           'feed_item_search_idx', 'subscription_owner_category_feed_idx',
+           'bookmark_owner_created_idx',
+           'user_guest_expiry_idx'
         )
     `);
 
@@ -114,6 +114,45 @@ describe("PER-24 migrated database", () => {
     ).rejects.toThrow();
 
     await pool.query(`DELETE FROM "user" WHERE id = $1`, [userId]);
+  });
+
+  it("preserves category lifecycle columns and owner-scoped uniqueness", async () => {
+    const columns = await pool.query<{ column_name: string }>(`
+      SELECT column_name
+      FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND table_name = 'category'
+        AND column_name = 'pending_delete_at'
+    `);
+    expect(columns.rows).toEqual([{ column_name: "pending_delete_at" }]);
+
+    const constraints = await pool.query<{ conname: string }>(`
+      SELECT conname
+      FROM pg_constraint
+      WHERE conrelid = 'category'::regclass
+        AND conname IN (
+          'category_owner_name_unique',
+          'category_owner_position_unique'
+        )
+    `);
+    expect(constraints.rows.map((row) => row.conname).sort()).toEqual([
+      "category_owner_name_unique",
+      "category_owner_position_unique",
+    ]);
+  });
+
+  it("sets subscription categories to null when the owner-scoped category is deleted", async () => {
+    const constraint = await pool.query<{
+      confdeltype: string;
+      conname: string;
+    }>(`
+      SELECT conname, confdeltype
+      FROM pg_constraint
+      WHERE conname = 'subscription_owner_category_fk'
+    `);
+    expect(constraint.rows).toEqual([
+      { conname: "subscription_owner_category_fk", confdeltype: "n" },
+    ]);
   });
 
   it("uncategorizes subscriptions when a category is deleted", async () => {

@@ -4,9 +4,17 @@ import { useEffect, useRef, useState } from "react";
 import {
   applyCategoryOrder,
   applyPreferencePatch,
+  categoryValidationMessage,
+  clearCategoryError,
+  insertCategoryOptimistically,
+  isExternalPreferenceUpdate,
   type PreferenceStatus,
   preferenceStatusMessage,
+  removeCategoryOptimistically,
+  renameCategoryOptimistically,
+  restoreCategoryOptimistically,
 } from "@/lib/preferences";
+import { scheduleUndoExpiration } from "@/lib/undo";
 
 const TIME_ZONE_OPTIONS = ["UTC", ...Intl.supportedValuesOf("timeZone")];
 
@@ -22,7 +30,40 @@ function RouteComponent() {
   const preferences = useQuery(trpc.preferences.get.queryOptions());
   const [status, setStatus] = useState<PreferenceStatus | null>(null);
   const [retry, setRetry] = useState<(() => void) | null>(null);
+  const [createName, setCreateName] = useState("");
+  const [renameNames, setRenameNames] = useState<Record<string, string>>({});
+  const [categoryErrors, setCategoryErrors] = useState<Record<string, string>>(
+    {},
+  );
+  const [deleteCandidate, setDeleteCandidate] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  const [undo, setUndo] = useState<{
+    id: string;
+    name: string;
+    until: Date;
+  } | null>(null);
+  const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const undoButtonRef = useRef<HTMLButtonElement | null>(null);
+  const categoryListRef = useRef<HTMLOListElement | null>(null);
+  const dialogCloseFocusRef = useRef<"trigger" | "undo" | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const undoCategoryRef = useRef<{
+    id: string;
+    name: string;
+    position: number;
+  } | null>(null);
   const sourceId = useRef(globalThis.crypto.randomUUID()).current;
+
+  useEffect(() => {
+    if (!undo) return;
+
+    return scheduleUndoExpiration(undo.until, () => {
+      setUndo(null);
+      undoCategoryRef.current = null;
+    });
+  }, [undo]);
 
   const privateData = useQuery(trpc.privateData.queryOptions());
 
@@ -32,7 +73,9 @@ function RouteComponent() {
 
     const channel = new BroadcastChannel(`feedline-preferences:${ownerId}`);
     channel.onmessage = (event) => {
-      if (event.data?.sourceId === sourceId) return;
+      if (!isExternalPreferenceUpdate(event.data, sourceId)) return;
+      setUndo(null);
+      undoCategoryRef.current = null;
       setStatus("conflict");
       void queryClient.invalidateQueries({
         queryKey: trpc.preferences.get.queryKey(),
@@ -141,7 +184,244 @@ function RouteComponent() {
     },
   });
 
-  const isSaving = updateMutation.isPending || reorderMutation.isPending;
+  const createOptions = trpc.preferences.createCategory.mutationOptions();
+  const renameOptions = trpc.preferences.renameCategory.mutationOptions();
+  const deleteOptions =
+    trpc.preferences.requestDeleteCategory.mutationOptions();
+  const undoOptions = trpc.preferences.undoDeleteCategory.mutationOptions();
+
+  const createMutation = useMutation({
+    mutationKey: createOptions.mutationKey,
+    mutationFn: createOptions.mutationFn,
+    onMutate: async (input) => {
+      setStatus("saving");
+      setCategoryErrors((current) => clearCategoryError(current, "create"));
+      await queryClient.cancelQueries({
+        queryKey: trpc.preferences.get.queryKey(),
+      });
+      const previous = queryClient.getQueryData(
+        trpc.preferences.get.queryKey(),
+      );
+      if (previous) {
+        queryClient.setQueryData(
+          trpc.preferences.get.queryKey(),
+          insertCategoryOptimistically(previous, {
+            id: crypto.randomUUID(),
+            name: input.name.trim(),
+          }),
+        );
+      }
+      return { previous };
+    },
+    onError: (error, input, context) => {
+      if (context?.previous)
+        queryClient.setQueryData(
+          trpc.preferences.get.queryKey(),
+          context.previous,
+        );
+      if (isPreferenceConflict(error)) {
+        setRetry(null);
+        setStatus("conflict");
+      } else {
+        setCategoryErrors((current) => ({
+          ...current,
+          create: categoryValidationMessage(error),
+        }));
+        setRetry(() => () => createMutation.mutate(input));
+        setStatus(isCategoryValidation(error) ? "validation" : "rolledBack");
+      }
+      void queryClient.invalidateQueries({
+        queryKey: trpc.preferences.get.queryKey(),
+      });
+    },
+    onSuccess: (snapshot) => {
+      queryClient.setQueryData(trpc.preferences.get.queryKey(), snapshot);
+      setCreateName("");
+      setRetry(null);
+      setStatus("saved");
+      announcePreferenceChange(session.data?.user.id, sourceId);
+    },
+  });
+
+  const renameMutation = useMutation({
+    mutationKey: renameOptions.mutationKey,
+    mutationFn: renameOptions.mutationFn,
+    onMutate: async (input) => {
+      setStatus("saving");
+      setCategoryErrors((current) =>
+        clearCategoryError(current, input.categoryId),
+      );
+      await queryClient.cancelQueries({
+        queryKey: trpc.preferences.get.queryKey(),
+      });
+      const previous = queryClient.getQueryData(
+        trpc.preferences.get.queryKey(),
+      );
+      if (previous)
+        queryClient.setQueryData(
+          trpc.preferences.get.queryKey(),
+          renameCategoryOptimistically(
+            previous,
+            input.categoryId,
+            input.name.trim(),
+          ),
+        );
+      return { previous };
+    },
+    onError: (error, input, context) => {
+      if (context?.previous)
+        queryClient.setQueryData(
+          trpc.preferences.get.queryKey(),
+          context.previous,
+        );
+      if (isPreferenceConflict(error)) {
+        setRetry(null);
+        setStatus("conflict");
+      } else {
+        setCategoryErrors((current) => ({
+          ...current,
+          [input.categoryId]: categoryValidationMessage(error),
+        }));
+        setRetry(() => () => renameMutation.mutate(input));
+        setStatus(isCategoryValidation(error) ? "validation" : "rolledBack");
+      }
+      void queryClient.invalidateQueries({
+        queryKey: trpc.preferences.get.queryKey(),
+      });
+    },
+    onSuccess: (snapshot) => {
+      queryClient.setQueryData(trpc.preferences.get.queryKey(), snapshot);
+      setRetry(null);
+      setStatus("saved");
+      announcePreferenceChange(session.data?.user.id, sourceId);
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationKey: deleteOptions.mutationKey,
+    mutationFn: deleteOptions.mutationFn,
+    onMutate: async (input) => {
+      setStatus("saving");
+      await queryClient.cancelQueries({
+        queryKey: trpc.preferences.get.queryKey(),
+      });
+      const previous = queryClient.getQueryData(
+        trpc.preferences.get.queryKey(),
+      );
+      undoCategoryRef.current =
+        previous?.categories.find(
+          (category) => category.id === input.categoryId,
+        ) ?? null;
+      if (previous)
+        queryClient.setQueryData(
+          trpc.preferences.get.queryKey(),
+          removeCategoryOptimistically(previous, input.categoryId),
+        );
+      return { previous };
+    },
+    onError: (error, input, context) => {
+      if (context?.previous)
+        queryClient.setQueryData(
+          trpc.preferences.get.queryKey(),
+          context.previous,
+        );
+      setDeleteCandidate(null);
+      dialogCloseFocusRef.current = "trigger";
+      if (isPreferenceConflict(error)) {
+        setRetry(null);
+        setStatus("conflict");
+      } else {
+        setRetry(() => () => deleteMutation.mutate(input));
+        setStatus("rolledBack");
+      }
+      void queryClient.invalidateQueries({
+        queryKey: trpc.preferences.get.queryKey(),
+      });
+    },
+    onSuccess: (result, input) => {
+      queryClient.setQueryData(
+        trpc.preferences.get.queryKey(),
+        result.snapshot,
+      );
+      setDeleteCandidate(null);
+      dialogCloseFocusRef.current = "undo";
+      setUndo({
+        id: input.categoryId,
+        name: undoCategoryRef.current?.name ?? "Category",
+        until: new Date(result.undoUntil),
+      });
+      setRetry(null);
+      setStatus("deleteScheduled");
+      announcePreferenceChange(session.data?.user.id, sourceId);
+    },
+  });
+
+  const undoMutation = useMutation({
+    mutationKey: undoOptions.mutationKey,
+    mutationFn: undoOptions.mutationFn,
+    onMutate: async () => {
+      setStatus("saving");
+      await queryClient.cancelQueries({
+        queryKey: trpc.preferences.get.queryKey(),
+      });
+      const previous = queryClient.getQueryData(
+        trpc.preferences.get.queryKey(),
+      );
+      if (previous && undoCategoryRef.current)
+        queryClient.setQueryData(
+          trpc.preferences.get.queryKey(),
+          restoreCategoryOptimistically(previous, undoCategoryRef.current),
+        );
+      return { previous };
+    },
+    onError: (error, input, context) => {
+      if (context?.previous)
+        queryClient.setQueryData(
+          trpc.preferences.get.queryKey(),
+          context.previous,
+        );
+      setRetry(() => () => undoMutation.mutate(input));
+      setStatus(isPreferenceConflict(error) ? "conflict" : "rolledBack");
+      void queryClient.invalidateQueries({
+        queryKey: trpc.preferences.get.queryKey(),
+      });
+    },
+    onSuccess: (snapshot) => {
+      queryClient.setQueryData(trpc.preferences.get.queryKey(), snapshot);
+      setUndo(null);
+      setRetry(null);
+      setStatus("undoRestored");
+      announcePreferenceChange(session.data?.user.id, sourceId);
+    },
+  });
+
+  const isSaving =
+    updateMutation.isPending ||
+    reorderMutation.isPending ||
+    createMutation.isPending ||
+    renameMutation.isPending ||
+    deleteMutation.isPending ||
+    undoMutation.isPending;
+
+  useEffect(() => {
+    if (deleteCandidate) {
+      dialogRef.current?.focus();
+      return;
+    }
+    const focusIntent = dialogCloseFocusRef.current;
+    dialogCloseFocusRef.current = null;
+    if (focusIntent === "undo" && undo) {
+      undoButtonRef.current?.focus();
+      return;
+    }
+    if (deleteTriggerRef.current?.isConnected) {
+      deleteTriggerRef.current.focus();
+      return;
+    }
+    categoryListRef.current
+      ?.querySelector<HTMLButtonElement>("button:not(:disabled)")
+      ?.focus();
+  }, [deleteCandidate, undo]);
 
   const updatePreference = (patch: {
     layout?: "comfortable" | "compact" | "split";
@@ -173,6 +453,36 @@ function RouteComponent() {
     reorderMutation.mutate({
       revision: snapshot.revision,
       orderedCategoryIds,
+    });
+  };
+
+  const submitCreate = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!preferences.data || isSaving) return;
+    createMutation.mutate({
+      revision: preferences.data.revision,
+      name: createName,
+    });
+  };
+
+  const submitRename = (
+    event: React.FormEvent<HTMLFormElement>,
+    categoryId: string,
+  ) => {
+    event.preventDefault();
+    if (!preferences.data || isSaving) return;
+    renameMutation.mutate({
+      revision: preferences.data.revision,
+      categoryId,
+      name: renameNames[categoryId] ?? "",
+    });
+  };
+
+  const confirmDelete = () => {
+    if (!preferences.data || !deleteCandidate || isSaving) return;
+    deleteMutation.mutate({
+      revision: preferences.data.revision,
+      categoryId: deleteCandidate.id,
     });
   };
 
@@ -272,40 +582,173 @@ function RouteComponent() {
           </div>
         ) : null}
 
-        {preferences.data?.categories.length ? (
+        {preferences.data ? (
           <div className="space-y-2">
-            <h3 className="font-medium text-sm">Category order</h3>
-            <ol className="space-y-2" aria-label="Category order">
+            <div>
+              <h3 className="font-medium text-sm">Categories</h3>
+              <p className="text-muted-foreground text-sm">
+                Organize feeds with names you recognize.
+              </p>
+            </div>
+            <form
+              className="flex flex-col gap-2 sm:flex-row"
+              onSubmit={submitCreate}
+            >
+              <label className="sr-only" htmlFor="new-category-name">
+                New category name
+              </label>
+              <input
+                className="min-w-0 flex-1 rounded-md border bg-background px-3 py-2"
+                id="new-category-name"
+                name="categoryName"
+                autoComplete="off"
+                aria-required="true"
+                aria-describedby={
+                  categoryErrors.create ? "create-category-error" : undefined
+                }
+                placeholder="New category name"
+                value={createName}
+                disabled={isSaving}
+                onChange={(event) => setCreateName(event.target.value)}
+              />
+              <button
+                className="rounded-md border px-3 py-2 text-sm"
+                type="submit"
+                disabled={isSaving}
+              >
+                Create category
+              </button>
+            </form>
+            {categoryErrors.create ? (
+              <p id="create-category-error" role="alert">
+                {categoryErrors.create}
+              </p>
+            ) : null}
+            <ol
+              className="space-y-2"
+              aria-label="Category order"
+              ref={categoryListRef}
+            >
               {preferences.data.categories.map((category, index) => (
                 <li
-                  className="flex items-center justify-between rounded-md border px-3 py-2"
+                  className="space-y-3 rounded-md border px-3 py-3"
                   key={category.id}
                 >
-                  <span>{category.name}</span>
-                  <span className="flex gap-2">
-                    <button
-                      className="rounded border px-2 py-1 text-sm disabled:opacity-50"
-                      type="button"
-                      disabled={index === 0 || isSaving}
-                      onClick={() => moveCategory(category.id, -1)}
+                  <div className="flex items-center justify-between gap-3">
+                    <span>{category.name}</span>
+                    <span className="flex gap-2">
+                      <button
+                        className="rounded border px-2 py-1 text-sm disabled:opacity-50"
+                        type="button"
+                        aria-label={`Move up ${category.name}`}
+                        disabled={index === 0 || isSaving}
+                        onClick={() => moveCategory(category.id, -1)}
+                      >
+                        Move up
+                      </button>
+                      <button
+                        className="rounded border px-2 py-1 text-sm disabled:opacity-50"
+                        type="button"
+                        aria-label={`Move down ${category.name}`}
+                        disabled={
+                          index === preferences.data.categories.length - 1 ||
+                          isSaving
+                        }
+                        onClick={() => moveCategory(category.id, 1)}
+                      >
+                        Move down
+                      </button>
+                    </span>
+                  </div>
+                  <form
+                    className="flex flex-col gap-2 sm:flex-row"
+                    onSubmit={(event) => submitRename(event, category.id)}
+                  >
+                    <label
+                      className="sr-only"
+                      htmlFor={`rename-${category.id}`}
                     >
-                      Move up
-                    </button>
-                    <button
-                      className="rounded border px-2 py-1 text-sm disabled:opacity-50"
-                      type="button"
-                      disabled={
-                        index === preferences.data.categories.length - 1 ||
-                        isSaving
+                      Rename {category.name}
+                    </label>
+                    <input
+                      className="min-w-0 flex-1 rounded-md border bg-background px-3 py-2 text-sm"
+                      id={`rename-${category.id}`}
+                      name={`category-${category.id}-name`}
+                      autoComplete="off"
+                      value={renameNames[category.id] ?? category.name}
+                      aria-required="true"
+                      aria-describedby={
+                        categoryErrors[category.id]
+                          ? `error-${category.id}`
+                          : undefined
                       }
-                      onClick={() => moveCategory(category.id, 1)}
+                      disabled={isSaving}
+                      onChange={(event) =>
+                        setRenameNames((current) => ({
+                          ...current,
+                          [category.id]: event.target.value,
+                        }))
+                      }
+                    />
+                    <button
+                      className="rounded-md border px-3 py-2 text-sm"
+                      type="submit"
+                      aria-label={`Save name for ${category.name}`}
+                      disabled={isSaving}
                     >
-                      Move down
+                      Save name
                     </button>
-                  </span>
+                    <button
+                      className="rounded-md border px-3 py-2 text-sm"
+                      type="button"
+                      aria-label={`Delete ${category.name}`}
+                      disabled={isSaving}
+                      onClick={(event) => {
+                        deleteTriggerRef.current = event.currentTarget;
+                        setDeleteCandidate({
+                          id: category.id,
+                          name: category.name,
+                        });
+                      }}
+                    >
+                      Delete
+                    </button>
+                  </form>
+                  {categoryErrors[category.id] ? (
+                    <p id={`error-${category.id}`} role="alert">
+                      {categoryErrors[category.id]}
+                    </p>
+                  ) : null}
                 </li>
               ))}
             </ol>
+            <fieldset className="rounded-md border border-dashed px-3 py-2 text-sm">
+              <legend className="sr-only">Fixed category</legend>
+              Uncategorized
+            </fieldset>
+            {undo ? (
+              <button
+                className="rounded-md border px-3 py-2 text-sm"
+                type="button"
+                disabled={isSaving}
+                aria-label={`Undo deletion of ${undo.name}`}
+                ref={undoButtonRef}
+                onClick={() => {
+                  if (preferences.data)
+                    undoMutation.mutate({
+                      revision: preferences.data.revision,
+                      categoryId: undo.id,
+                    });
+                }}
+              >
+                Undo deletion of {undo.name} (until{" "}
+                {undo.until.toLocaleTimeString([], {
+                  hour: "numeric",
+                  minute: "2-digit",
+                })}
+                )
+              </button>
+            ) : null}
           </div>
         ) : null}
 
@@ -323,6 +766,80 @@ function RouteComponent() {
       <p className="text-muted-foreground text-sm">
         {privateData.data?.message}
       </p>
+      {deleteCandidate ? (
+        <div
+          className="fixed inset-0 grid place-items-center bg-black/40 p-6"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-category-title"
+          tabIndex={-1}
+          ref={dialogRef}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              dialogCloseFocusRef.current = "trigger";
+              setDeleteCandidate(null);
+            }
+            if (event.key !== "Tab" || !dialogRef.current) return;
+            const focusable = Array.from(
+              dialogRef.current.querySelectorAll<HTMLElement>(
+                'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+              ),
+            );
+            if (focusable.length === 0) {
+              event.preventDefault();
+              dialogRef.current.focus();
+              return;
+            }
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (
+              event.shiftKey &&
+              (document.activeElement === first ||
+                document.activeElement === dialogRef.current)
+            ) {
+              event.preventDefault();
+              last.focus();
+            } else if (
+              !event.shiftKey &&
+              (document.activeElement === last ||
+                document.activeElement === dialogRef.current)
+            ) {
+              event.preventDefault();
+              first.focus();
+            }
+          }}
+        >
+          <div className="w-full max-w-md space-y-4 rounded-lg bg-background p-6 shadow-lg">
+            <h2 id="delete-category-title" className="font-medium text-lg">
+              Delete {deleteCandidate.name}?
+            </h2>
+            <p className="text-muted-foreground text-sm">
+              Deletion is scheduled for 10 minutes. You can undo it before then.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                className="rounded-md border px-3 py-2 text-sm"
+                type="button"
+                onClick={() => {
+                  dialogCloseFocusRef.current = "trigger";
+                  setDeleteCandidate(null);
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                className="rounded-md border px-3 py-2 text-sm"
+                type="button"
+                disabled={isSaving}
+                onClick={confirmDelete}
+                aria-label={`Confirm delete ${deleteCandidate.name}`}
+              >
+                Confirm delete
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -343,4 +860,9 @@ function isPreferenceConflict(error: unknown) {
   }
   const data = (error as { data?: { code?: unknown } }).data;
   return data?.code === "CONFLICT";
+}
+
+function isCategoryValidation(error: unknown) {
+  if (!error || typeof error !== "object" || !("data" in error)) return false;
+  return (error as { data?: { code?: unknown } }).data?.code === "BAD_REQUEST";
 }
