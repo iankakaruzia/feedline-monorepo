@@ -67,29 +67,49 @@ describe("preference client state", () => {
     expect(snapshot.categories[1]).toEqual({ id: "b", name: "B", position: 1 });
   });
 
-  it("removes and restores a category at its prior position immutably", () => {
-    const removed = removeCategoryOptimistically(snapshot, "a");
-    const restored = restoreCategoryOptimistically(removed, {
-      id: "a",
-      name: "A",
-      position: 0,
-    });
+  it.each([
+    ["after", "z", "a"],
+    ["before", "a", "z"],
+  ])(
+    "restores a category before its equal-position successor when its ID sorts %s",
+    (_, restoredId, successorId) => {
+      const removed = removeCategoryOptimistically(
+        {
+          ...snapshot,
+          categories: [
+            { id: restoredId, name: "Restored", position: 0 },
+            { id: successorId, name: "Successor", position: 1 },
+          ],
+        },
+        restoredId,
+      );
+      const restored = restoreCategoryOptimistically(removed, {
+        id: restoredId,
+        name: "Restored",
+        position: 0,
+      });
 
-    expect(removed.categories).toEqual([{ id: "b", name: "B", position: 0 }]);
-    expect(restored.categories).toEqual(snapshot.categories);
-    expect(snapshot.categories).toEqual([
-      { id: "a", name: "A", position: 0 },
-      { id: "b", name: "B", position: 1 },
-    ]);
-  });
+      expect(restored.categories.map((category) => category.id)).toEqual([
+        restoredId,
+        successorId,
+      ]);
+    },
+  );
 
-  it("rejects unknown category IDs while applying an active order", () => {
-    expect(() => applyCategoryOrder(snapshot, ["a", "unknown"])).toThrow(
-      "Unknown category",
-    );
-    expect(snapshot.categories).toEqual([
-      { id: "a", name: "A", position: 0 },
-      { id: "b", name: "B", position: 1 },
-    ]);
-  });
+  it.each([
+    ["duplicate", ["a", "a"]],
+    ["incomplete", ["a"]],
+    ["unknown", ["a", "unknown"]],
+  ])(
+    "rejects %s category IDs while applying an active order",
+    (_, orderedIds) => {
+      expect(() => applyCategoryOrder(snapshot, orderedIds)).toThrow(
+        "Category order must contain each active category exactly once",
+      );
+      expect(snapshot.categories).toEqual([
+        { id: "a", name: "A", position: 0 },
+        { id: "b", name: "B", position: 1 },
+      ]);
+    },
+  );
 });

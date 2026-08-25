@@ -36,6 +36,17 @@ export function applyCategoryOrder(
   const categories = new Map(
     snapshot.categories.map((category) => [category.id, category]),
   );
+  const orderedIds = new Set(orderedCategoryIds);
+
+  if (
+    orderedCategoryIds.length !== snapshot.categories.length ||
+    orderedIds.size !== orderedCategoryIds.length ||
+    [...orderedIds].some((id) => !categories.has(id))
+  ) {
+    throw new Error(
+      "Category order must contain each active category exactly once",
+    );
+  }
 
   return {
     ...snapshot,
@@ -93,7 +104,8 @@ export function restoreCategoryOptimistically(
 ): PreferenceSnapshot {
   const categories = [...snapshot.categories, { ...category }].sort(
     (left, right) =>
-      left.position - right.position || left.id.localeCompare(right.id),
+      left.position - right.position ||
+      (left.id === category.id ? -1 : right.id === category.id ? 1 : 0),
   );
 
   return { ...snapshot, categories: withDenseCategoryPositions(categories) };
