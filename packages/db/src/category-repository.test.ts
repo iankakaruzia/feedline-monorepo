@@ -1,3 +1,4 @@
+import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it, vi } from "vitest";
 
 import { createCategoryRepository } from "./category-repository";
@@ -8,6 +9,7 @@ function fakeDatabase(results: QueryResult[] = []) {
   let resultIndex = 0;
   const conditions: string[] = [];
   const whereCalls: unknown[] = [];
+  const valuesCalls: unknown[] = [];
   const tx = {
     insert: vi.fn(() => chain()),
     select: vi.fn(() => chain()),
@@ -18,13 +20,20 @@ function fakeDatabase(results: QueryResult[] = []) {
 
   function chain() {
     const builder = {
-      values: vi.fn(() => builder),
+      values: vi.fn((values: unknown) => {
+        valuesCalls.push(values);
+        return builder;
+      }),
       onConflictDoNothing: vi.fn(() => builder),
       set: vi.fn(() => builder),
       from: vi.fn(() => builder),
-      where: vi.fn((condition: { toSQL?: () => { sql: string } }) => {
+      where: vi.fn((condition: { getSQL?: () => unknown }) => {
         whereCalls.push(condition);
-        if (condition?.toSQL) conditions.push(condition.toSQL().sql);
+        if (condition?.getSQL) {
+          conditions.push(
+            new PgDialect().sqlToQuery(condition.getSQL() as never).sql,
+          );
+        }
         return builder;
       }),
       orderBy: vi.fn(() => builder),
@@ -47,11 +56,12 @@ function fakeDatabase(results: QueryResult[] = []) {
     tx,
     conditions,
     whereCalls,
+    valuesCalls,
   };
 }
 
 describe("category repository", () => {
-  it("appends after active categories and ignores pending-delete rows", async () => {
+  it("appends without colliding with a pending row at the next position", async () => {
     const category = {
       id: "new-category",
       ownerId: "owner-a",
@@ -63,7 +73,7 @@ describe("category repository", () => {
     const fake = fakeDatabase([
       [],
       [{ ownerId: "owner-a", revision: 2 }],
-      [{ maxPosition: 2 }],
+      [{ maxActivePosition: 2, maxOwnerPosition: 3 }],
       [category],
     ]);
 
@@ -74,6 +84,12 @@ describe("category repository", () => {
     );
 
     expect(saved).toEqual(category);
+    expect(fake.valuesCalls).toContainEqual({
+      ownerId: "owner-a",
+      name: "News",
+      normalizedName: "news",
+      position: 4,
+    });
     expect(fake.database.transaction).toHaveBeenCalledOnce();
     expect(fake.tx.insert).toHaveBeenCalled();
   });
@@ -109,6 +125,9 @@ describe("category repository", () => {
 
     expect(fake.tx.update).toHaveBeenCalledTimes(2);
     expect(fake.whereCalls).toHaveLength(3);
+    expect(fake.conditions).toContain(
+      '("category"."owner_id" = $1 and "category"."id" = $2 and "category"."pending_delete_at" is null)',
+    );
   });
 
   it("surfaces duplicate normalized names without translating the database error", async () => {
@@ -125,5 +144,62 @@ describe("category repository", () => {
         "news",
       ),
     ).rejects.toBe(duplicate);
+  });
+
+  it("returns pending and restored categories through owner-scoped lifecycle writes", async () => {
+    const saved = {
+      id: "category-a",
+      ownerId: "owner-a",
+      name: "News",
+      normalizedName: "news",
+      position: 0,
+      pendingDeleteAt: new Date(),
+    };
+    const fake = fakeDatabase([
+      [],
+      [{ ownerId: "owner-a", revision: 0 }],
+      [saved],
+      [],
+      [],
+      [{ ownerId: "owner-a", revision: 1 }],
+      [{ ...saved, pendingDeleteAt: null }],
+    ]);
+    const repository = createCategoryRepository(fake.database as never);
+
+    expect(
+      await repository.requestDelete(
+        "owner-a",
+        "category-a",
+        saved.pendingDeleteAt,
+      ),
+    ).toEqual(saved);
+    expect(await repository.undoDelete("owner-a", "category-a")).toEqual({
+      ...saved,
+      pendingDeleteAt: null,
+    });
+    expect(fake.tx.update).toHaveBeenCalledTimes(4);
+    expect(fake.whereCalls).toHaveLength(6);
+    expect(fake.conditions).toContain(
+      '("category"."owner_id" = $1 and "category"."id" = $2 and "category"."pending_delete_at" is null)',
+    );
+    expect(fake.conditions).toContain(
+      '("category"."owner_id" = $1 and "category"."id" = $2 and "category"."pending_delete_at" is not null)',
+    );
+  });
+
+  it("returns an empty finalization result when no expired candidates exist", async () => {
+    const fake = fakeDatabase([[]]);
+
+    await expect(
+      createCategoryRepository(fake.database as never).finalizeExpired(
+        1,
+        new Date(),
+      ),
+    ).resolves.toEqual({
+      finalizedOwnerIds: [],
+      finalizedCategoryIds: [],
+      ownerCount: 0,
+      categoryCount: 0,
+    });
   });
 });

@@ -55,11 +55,14 @@ describe("category repository persistence", () => {
     await repository.create(ownerId, "Later", "later");
     await repository.create(ownerId, "Earlier", "earlier");
 
-    const categories = await db
+    const secondPool = new Pool({ connectionString: env.DATABASE_URL });
+    const secondDb = drizzle(secondPool, { schema });
+    const categories = await secondDb
       .select()
       .from(category)
       .where(eq(category.ownerId, ownerId))
       .orderBy(asc(category.position));
+    await secondPool.end();
 
     expect(
       categories.map(({ name, position }) => ({ name, position })),
@@ -98,6 +101,22 @@ describe("category repository persistence", () => {
     expect(assigned?.categoryId).toBe(saved.id);
   });
 
+  it("skips a pending row occupying the next active position", async () => {
+    const ownerId = currentOwner();
+    await repository.create(ownerId, "Active", "active");
+    await db.insert(category).values({
+      ownerId,
+      name: "Pending",
+      normalizedName: "pending",
+      position: 1,
+      pendingDeleteAt: new Date(Date.now() + 60_000),
+    });
+
+    const saved = await repository.create(ownerId, "New", "new");
+
+    expect(saved.position).toBe(2);
+  });
+
   it("finalizes expired categories, uncategorizes subscriptions, and compacts active positions", async () => {
     const ownerId = currentOwner();
     const feedId = await createFeed();
@@ -112,6 +131,10 @@ describe("category repository persistence", () => {
       new Date(Date.now() - 1_000),
     );
 
+    const beforeFinalize = await db
+      .select()
+      .from(userPreference)
+      .where(eq(userPreference.ownerId, ownerId));
     const result = await repository.finalizeExpired(10, new Date());
     const remaining = await db
       .select()
@@ -128,6 +151,56 @@ describe("category repository persistence", () => {
     expect(result).toMatchObject({ ownerCount: 1, categoryCount: 1 });
     expect(remaining.map((item) => item.position)).toEqual([0]);
     expect(assigned?.categoryId).toBeNull();
+    const afterFinalize = await db
+      .select()
+      .from(userPreference)
+      .where(eq(userPreference.ownerId, ownerId));
+    expect(afterFinalize[0]?.revision).toBe(
+      (beforeFinalize[0]?.revision ?? 0) + 1,
+    );
+    await expect(
+      repository.finalizeExpired(10, new Date()),
+    ).resolves.toMatchObject({
+      ownerCount: 0,
+      categoryCount: 0,
+    });
+    const afterRepeat = await db
+      .select()
+      .from(userPreference)
+      .where(eq(userPreference.ownerId, ownerId));
+    expect(afterRepeat[0]?.revision).toBe(afterFinalize[0]?.revision);
+  });
+
+  it("finalizes no more than the requested number of categories", async () => {
+    const ownerId = currentOwner();
+    const first = await repository.create(ownerId, "First", "first");
+    const second = await repository.create(ownerId, "Second", "second");
+    await repository.requestDelete(
+      ownerId,
+      first.id,
+      new Date(Date.now() - 1_000),
+    );
+    await repository.requestDelete(
+      ownerId,
+      second.id,
+      new Date(Date.now() - 1_000),
+    );
+
+    await expect(
+      repository.finalizeExpired(1, new Date()),
+    ).resolves.toMatchObject({
+      categoryCount: 1,
+    });
+    expect(
+      (
+        await db.select().from(category).where(eq(category.ownerId, ownerId))
+      ).filter((item) => item.pendingDeleteAt !== null),
+    ).toHaveLength(1);
+    await expect(
+      repository.finalizeExpired(1, new Date()),
+    ).resolves.toMatchObject({
+      categoryCount: 1,
+    });
   });
 
   it("does not allow another owner to rename or delete a category", async () => {
@@ -149,7 +222,17 @@ describe("category repository persistence", () => {
 
   it("rolls back category and revision state when a duplicate create fails", async () => {
     const ownerId = currentOwner();
+    const feedId = await createFeed();
     await repository.create(ownerId, "Existing", "existing");
+    const existing = (
+      await db.select().from(category).where(eq(category.ownerId, ownerId))
+    )[0];
+    if (!existing) throw new Error("Expected existing category");
+    await db.insert(subscription).values({
+      ownerId,
+      feedId,
+      categoryId: existing.id,
+    });
     const before = await db
       .select()
       .from(userPreference)
@@ -169,6 +252,13 @@ describe("category repository persistence", () => {
       .where(eq(userPreference.ownerId, ownerId));
     expect(afterCategories).toHaveLength(1);
     expect(afterPreference[0]?.revision).toBe(before[0]?.revision);
+    const [unchangedSubscription] = await db
+      .select()
+      .from(subscription)
+      .where(
+        and(eq(subscription.ownerId, ownerId), eq(subscription.feedId, feedId)),
+      );
+    expect(unchangedSubscription?.categoryId).toBe(existing.id);
   });
 });
 

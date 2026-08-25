@@ -33,23 +33,23 @@ export function createCategoryRepository(database: Database) {
         await lockPreference(tx, ownerId);
         const [positionRow] = await tx
           .select({
-            maxPosition: sql<number>`coalesce(max(${category.position}), -1)`,
+            maxActivePosition: sql<number>`coalesce(max(${category.position}) filter (where ${category.pendingDeleteAt} is null), -1)`,
+            maxOwnerPosition: sql<number>`coalesce(max(${category.position}), -1)`,
           })
           .from(category)
-          .where(
-            and(
-              eq(category.ownerId, ownerId),
-              isNull(category.pendingDeleteAt),
-            ),
-          );
-        const maxPosition = positionRow?.maxPosition ?? -1;
+          .where(eq(category.ownerId, ownerId));
+        const nextActivePosition = (positionRow?.maxActivePosition ?? -1) + 1;
+        const nextPosition =
+          (positionRow?.maxOwnerPosition ?? -1) >= nextActivePosition
+            ? (positionRow?.maxOwnerPosition ?? -1) + 1
+            : nextActivePosition;
         const [saved] = await tx
           .insert(category)
           .values({
             ownerId,
             name,
             normalizedName,
-            position: Number(maxPosition) + 1,
+            position: Number(nextPosition),
           })
           .returning();
         if (!saved) throw new Error("Category insert returned no category");
