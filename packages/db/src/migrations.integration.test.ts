@@ -42,13 +42,14 @@ describe("PER-24 migrated database", () => {
       "user_preference",
     ]);
 
-    const indexes = await pool.query<{ indexname: string }>(`
-      SELECT indexname
+    const indexes = await pool.query<{ indexname: string; indexdef: string }>(`
+      SELECT indexname, indexdef
       FROM pg_indexes
       WHERE schemaname = 'public'
         AND indexname IN (
           'feed_item_search_idx', 'subscription_owner_category_feed_idx',
-          'bookmark_owner_created_idx', 'user_guest_expiry_idx'
+          'bookmark_owner_created_idx',
+          'user_guest_expiry_idx'
         )
     `);
 

@@ -15,10 +15,12 @@
     "db:generate": "drizzle-kit generate",
     "db:studio": "drizzle-kit studio",
     "db:migrate": "drizzle-kit migrate",
+    "db:concurrent-indexes": "tsx src/concurrent-indexes.ts",
     "db:fixtures": "tsx src/fixtures.ts"
   },
   "dependencies": {
     "@feedline-monorepo/env": "workspace:*",
+    "@feedline-monorepo/feed-ingestion": "workspace:*",
     "dotenv": "catalog:",
     "drizzle-orm": "^0.45.2",
     "pg": "^8.22.0",

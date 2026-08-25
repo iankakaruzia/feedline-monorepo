@@ -1,0 +1,477 @@
+import { randomUUID } from "node:crypto";
+
+import { createLegacyItemFingerprint } from "@feedline-monorepo/feed-ingestion";
+import { and, eq } from "drizzle-orm";
+import { afterAll, describe, expect, it } from "vitest";
+
+import { db } from ".";
+import { createFeedRepository } from "./feed-repository";
+import {
+  bookmark,
+  feedItem,
+  itemReadState,
+  subscription,
+  user,
+} from "./schema";
+
+const repository = createFeedRepository(db);
+
+describe("feed repository", () => {
+  it("updates the exact identity when URL and fingerprint aliases target other rows", async () => {
+    const ownerId = `per29-exact-${randomUUID()}`;
+    const refreshedTitle = "Exact refreshed";
+    const fingerprint = createLegacyItemFingerprint(
+      refreshedTitle,
+      "Summary",
+      "<p>Content</p>",
+    );
+    await db.insert(user).values({
+      id: ownerId,
+      name: "PER-29 exact identity test",
+      email: `${ownerId}@example.test`,
+      emailVerified: true,
+      isAnonymous: false,
+    });
+
+    const firstResult = await repository.upsertFeed({
+      ownerId,
+      sourceUrl: "https://example.test/exact-feed.xml",
+      parsedFeed: parsedFeedWithEntries([
+        parsedEntry(
+          "exact-guid",
+          "https://example.test/exact",
+          "guid",
+          "Old exact",
+        ),
+        parsedEntry(
+          "https://example.test/article#comments",
+          "https://example.test/article#comments",
+          "url",
+        ),
+        parsedEntry(fingerprint, null, "fingerprint", refreshedTitle),
+      ]),
+    });
+    const [exactBefore] = await db
+      .select()
+      .from(feedItem)
+      .where(
+        and(
+          eq(feedItem.feedId, firstResult.feedId),
+          eq(feedItem.identityValue, "exact-guid"),
+        ),
+      );
+    if (!exactBefore) throw new Error("Expected exact identity fixture");
+    const itemsBefore = await db
+      .select()
+      .from(feedItem)
+      .where(eq(feedItem.feedId, firstResult.feedId));
+    expect(itemsBefore).toHaveLength(3);
+    expect(new Set(itemsBefore.map((item) => item.id)).size).toBe(3);
+    expect(
+      itemsBefore.filter(
+        (item) => item.itemUrl === "https://example.test/article",
+      ),
+    ).toHaveLength(1);
+    expect(
+      itemsBefore.filter(
+        (item) =>
+          item.identityKind === "fingerprint" &&
+          item.identityValue === fingerprint,
+      ),
+    ).toHaveLength(1);
+
+    const result = await repository.upsertFeed({
+      ownerId,
+      sourceUrl: "https://example.test/exact-feed.xml#fragment",
+      parsedFeed: parsedFeedWithEntries([
+        parsedEntry(
+          "exact-guid",
+          "HTTPS://EXAMPLE.TEST:443/article",
+          "guid",
+          refreshedTitle,
+          fingerprint,
+        ),
+      ]),
+    });
+
+    expect(result).toMatchObject({
+      feedId: firstResult.feedId,
+      insertedCount: 0,
+      updatedCount: 1,
+    });
+    const items = await db
+      .select()
+      .from(feedItem)
+      .where(eq(feedItem.feedId, firstResult.feedId));
+    expect(items).toHaveLength(3);
+    expect(items.find((item) => item.id === exactBefore.id)).toMatchObject({
+      identityKind: "guid",
+      identityValue: "exact-guid",
+      itemUrl: "https://example.test/article",
+    });
+    expect(items.find((item) => item.identityKind === "url")).toMatchObject({
+      identityValue: "https://example.test/article",
+      title: "https://example.test/article#comments",
+    });
+    expect(
+      items.find((item) => item.identityValue === fingerprint),
+    ).toMatchObject({
+      title: refreshedTitle,
+      itemUrl: null,
+    });
+
+    await db.delete(user).where(eq(user.id, ownerId));
+  });
+
+  it("matches noncanonical stored URL aliases without changing the stable row", async () => {
+    const ownerId = `per29-legacy-url-${randomUUID()}`;
+    await db.insert(user).values({
+      id: ownerId,
+      name: "PER-29 stored URL test",
+      email: `${ownerId}@example.test`,
+      emailVerified: true,
+      isAnonymous: false,
+    });
+
+    const firstResult = await repository.upsertFeed({
+      ownerId,
+      sourceUrl: "https://example.test/stored-url-feed.xml",
+      parsedFeed: parsedFeed(
+        "Stable",
+        "stable-guid",
+        "https://example.test/article",
+      ),
+    });
+    const [stableItem] = await db
+      .select()
+      .from(feedItem)
+      .where(eq(feedItem.feedId, firstResult.feedId));
+    if (!stableItem) throw new Error("Expected stored URL fixture");
+    await db
+      .update(feedItem)
+      .set({ itemUrl: "HTTPS://EXAMPLE.TEST:443/article#legacy" })
+      .where(eq(feedItem.id, stableItem.id));
+
+    await repository.upsertFeed({
+      ownerId,
+      sourceUrl: "https://example.test/stored-url-feed.xml",
+      parsedFeed: parsedFeed(
+        "Refreshed",
+        "new-guid",
+        "https://example.test/article",
+      ),
+    });
+
+    const items = await db
+      .select()
+      .from(feedItem)
+      .where(eq(feedItem.feedId, firstResult.feedId));
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      id: stableItem.id,
+      identityValue: "stable-guid",
+      title: "Refreshed",
+      itemUrl: "https://example.test/article",
+    });
+
+    await db.delete(user).where(eq(user.id, ownerId));
+  });
+
+  it("promotes a legacy fingerprint alias and updates it on the next refresh", async () => {
+    const ownerId = `per29-legacy-promotion-${randomUUID()}`;
+    await db.insert(user).values({
+      id: ownerId,
+      name: "PER-29 legacy promotion test",
+      email: `${ownerId}@example.test`,
+      emailVerified: true,
+      isAnonymous: false,
+    });
+
+    const sourceUrl = `https://example.test/legacy-promotion-feed-${randomUUID()}.xml`;
+    const legacyFingerprint = createLegacyItemFingerprint(
+      "Legacy title",
+      "Summary",
+      "<p>Content</p>",
+    );
+    const legacyEntry = parsedEntry(
+      legacyFingerprint,
+      null,
+      "fingerprint",
+      "Legacy title",
+    );
+    const firstResult = await repository.upsertFeed({
+      ownerId,
+      sourceUrl,
+      parsedFeed: parsedFeedWithEntries([legacyEntry]),
+    });
+    const [legacyItem] = await db
+      .select()
+      .from(feedItem)
+      .where(eq(feedItem.feedId, firstResult.feedId));
+    if (!legacyItem) throw new Error("Expected legacy item fixture");
+
+    const currentEntry = parsedEntry(
+      "current-guid",
+      null,
+      "guid",
+      "Current title",
+      legacyFingerprint,
+    );
+    const firstRefresh = await repository.upsertFeed({
+      ownerId,
+      sourceUrl,
+      parsedFeed: parsedFeedWithEntries([currentEntry]),
+    });
+
+    expect(firstRefresh).toMatchObject({
+      insertedCount: 0,
+      updatedCount: 1,
+    });
+    const [promotedItem] = await db
+      .select()
+      .from(feedItem)
+      .where(eq(feedItem.feedId, firstResult.feedId));
+    expect(promotedItem).toMatchObject({
+      id: legacyItem.id,
+      identityKind: "guid",
+      identityValue: "current-guid",
+      title: "Current title",
+    });
+
+    const secondRefresh = await repository.upsertFeed({
+      ownerId,
+      sourceUrl,
+      parsedFeed: parsedFeedWithEntries([
+        parsedEntry(
+          "current-guid",
+          null,
+          "guid",
+          "Current title after refresh",
+          legacyFingerprint,
+        ),
+      ]),
+    });
+
+    expect(secondRefresh).toMatchObject({
+      insertedCount: 0,
+      updatedCount: 1,
+    });
+    const items = await db
+      .select()
+      .from(feedItem)
+      .where(eq(feedItem.feedId, firstResult.feedId));
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      id: legacyItem.id,
+      identityKind: "guid",
+      identityValue: "current-guid",
+      title: "Current title after refresh",
+    });
+
+    await db.delete(user).where(eq(user.id, ownerId));
+  });
+
+  it("deduplicates canonical feeds and preserves subscription and item state", async () => {
+    const ownerId = `per29-${randomUUID()}`;
+    const sourceUrl = "https://Example.test:443/feeds/./main.xml#top";
+    const feedUrl = "https://example.test/article?id=1#comments";
+    const first = parsedFeed("First title", "guid-1", feedUrl);
+    const second = parsedFeed(
+      "Updated title",
+      "unstable-guid",
+      "HTTPS://EXAMPLE.TEST:443/article?id=1#new",
+    );
+
+    await db.insert(user).values({
+      id: ownerId,
+      name: "PER-29 test",
+      email: `${ownerId}@example.test`,
+      emailVerified: true,
+      isAnonymous: false,
+    });
+
+    const firstResult = await repository.upsertFeed({
+      ownerId,
+      sourceUrl,
+      parsedFeed: first,
+      customTitle: "My feed",
+      refreshInterval: 123,
+    });
+    const [firstItem] = await db
+      .select()
+      .from(feedItem)
+      .where(eq(feedItem.feedId, firstResult.feedId));
+    if (!firstItem) throw new Error("Expected first item");
+
+    await db.insert(bookmark).values({ ownerId, itemId: firstItem.id });
+    await db.insert(itemReadState).values({
+      ownerId,
+      itemId: firstItem.id,
+      isRead: true,
+      readAt: new Date(),
+    });
+
+    const secondResult = await repository.upsertFeed({
+      ownerId,
+      sourceUrl: "https://example.test/feeds/main.xml",
+      parsedFeed: second,
+      customTitle: "Must not replace this",
+      refreshInterval: 999,
+    });
+
+    expect(secondResult).toMatchObject({
+      feedId: firstResult.feedId,
+      insertedCount: 0,
+      updatedCount: 1,
+    });
+
+    const [savedItem] = await db
+      .select()
+      .from(feedItem)
+      .where(eq(feedItem.feedId, firstResult.feedId));
+    const [savedSubscription] = await db
+      .select()
+      .from(subscription)
+      .where(
+        and(
+          eq(subscription.ownerId, ownerId),
+          eq(subscription.feedId, firstResult.feedId),
+        ),
+      );
+
+    expect(savedItem).toMatchObject({
+      id: firstItem.id,
+      identityKind: "guid",
+      identityValue: "guid-1",
+      title: "Updated title",
+      itemUrl: "https://example.test/article?id=1",
+    });
+    expect(savedSubscription).toMatchObject({
+      customTitle: "My feed",
+      refreshInterval: 123,
+    });
+    await expect(
+      db
+        .select()
+        .from(bookmark)
+        .where(
+          and(eq(bookmark.ownerId, ownerId), eq(bookmark.itemId, firstItem.id)),
+        ),
+    ).resolves.toHaveLength(1);
+    await expect(
+      db
+        .select()
+        .from(itemReadState)
+        .where(
+          and(
+            eq(itemReadState.ownerId, ownerId),
+            eq(itemReadState.itemId, firstItem.id),
+          ),
+        ),
+    ).resolves.toHaveLength(1);
+
+    await db.delete(user).where(eq(user.id, ownerId));
+  });
+
+  it("serializes concurrent upserts for one canonical feed", async () => {
+    const ownerId = `per29-concurrent-${randomUUID()}`;
+    await db.insert(user).values({
+      id: ownerId,
+      name: "PER-29 concurrent test",
+      email: `${ownerId}@example.test`,
+      emailVerified: true,
+      isAnonymous: false,
+    });
+
+    const sourceUrl = "https://example.test/concurrent-feed.xml#fragment";
+    const stableResult = await repository.upsertFeed({
+      ownerId,
+      sourceUrl,
+      parsedFeed: parsedFeed(
+        "Stable title",
+        "stable-guid",
+        "https://example.test/concurrent-item",
+      ),
+    });
+    const [stableItem] = await db
+      .select()
+      .from(feedItem)
+      .where(eq(feedItem.feedId, stableResult.feedId));
+    if (!stableItem) throw new Error("Expected stable item fixture");
+
+    const results = await Promise.all([
+      repository.upsertFeed({
+        ownerId,
+        sourceUrl,
+        parsedFeed: parsedFeed(
+          "Concurrent title A",
+          "concurrent-guid-a",
+          "HTTPS://EXAMPLE.TEST:443/concurrent-item#one",
+        ),
+      }),
+      repository.upsertFeed({
+        ownerId,
+        sourceUrl,
+        parsedFeed: parsedFeed(
+          "Concurrent title B",
+          "concurrent-guid-b",
+          "https://example.test/concurrent-item#two",
+        ),
+      }),
+    ]);
+
+    expect(results[0]?.feedId).toBe(results[1]?.feedId);
+    const items = await db
+      .select()
+      .from(feedItem)
+      .where(eq(feedItem.feedId, stableResult.feedId));
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      id: stableItem.id,
+      identityKind: "guid",
+      identityValue: "stable-guid",
+    });
+
+    await db.delete(user).where(eq(user.id, ownerId));
+  });
+});
+
+function parsedFeed(title: string, identity: string, url: string) {
+  return parsedFeedWithEntries([parsedEntry(identity, url, "guid", title)]);
+}
+
+function parsedFeedWithEntries(entries: ReturnType<typeof parsedEntry>[]) {
+  return {
+    format: "rss2" as const,
+    title: "Test feed",
+    description: null,
+    siteUrl: null,
+    iconUrl: null,
+    entries,
+    diagnostics: [],
+  };
+}
+
+function parsedEntry(
+  identity: string,
+  url: string | null,
+  identityKind: "guid" | "url" | "fingerprint" = "guid",
+  title = identity,
+  legacyFingerprint?: string,
+) {
+  return {
+    identity,
+    identityKind,
+    url,
+    title,
+    author: null,
+    publishedAt: null,
+    summary: "Summary",
+    contentHtml: "<p>Content</p>",
+    ...(legacyFingerprint ? { legacyFingerprint } : {}),
+  };
+}
+
+afterAll(async () => {
+  await db.$client.end();
+});

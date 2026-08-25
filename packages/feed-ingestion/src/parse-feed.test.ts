@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 import { FeedParserError } from "./errors.js";
+import { createItemFingerprint, createLegacyItemFingerprint } from "./index";
 import { parseFeed } from "./index.js";
 
 function fixture(name: string): string {
@@ -9,6 +9,48 @@ function fixture(name: string): string {
 }
 
 describe("parseFeed", () => {
+  it("creates fingerprints from normalized title, summary, and publication time", () => {
+    expect(
+      createItemFingerprint(
+        "  Same   title ",
+        "Summary <strong>text</strong>",
+        new Date("2024-01-15T10:30:00.000Z"),
+      ),
+    ).toBe(
+      createItemFingerprint(
+        "Same title",
+        "Summary text",
+        new Date("2024-01-15T10:30:00.000Z"),
+      ),
+    );
+  });
+
+  it("retains the legacy title, summary, and content fingerprint algorithm", () => {
+    expect(
+      createLegacyItemFingerprint("Title", "Summary", "<p>Content</p>"),
+    ).toBe("fb29e7ff67156c9b58b0d1a1cb475c20e691c3b7d5fea924bc7adb7fe60b1bf9");
+  });
+
+  it("exposes the legacy fingerprint from raw feed values", () => {
+    const result = parseFeed(
+      `<rss><channel><title>Feed</title><item>
+        <guid>stable-guid</guid><title>Legacy title</title>
+        <description>Summary   text</description>
+        <content:encoded xmlns:content="http://purl.org/rss/1.0/modules/content/"><![CDATA[<p>Legacy</p>]]></content:encoded>
+      </item></channel></rss>`,
+    );
+    const entry = result.entries[0];
+
+    expect(entry?.summary).toBe("Summary text");
+    expect(entry?.legacyFingerprint).toBe(
+      createLegacyItemFingerprint(
+        "Legacy title",
+        "Summary   text",
+        "<p>Legacy</p>",
+      ),
+    );
+  });
+
   it("normalizes an RSS 2.0 channel and item", () => {
     const result = parseFeed(
       `<?xml version="1.0"?>
@@ -39,6 +81,8 @@ describe("parseFeed", () => {
         {
           identity: "post-1",
           identityKind: "guid",
+          legacyFingerprint:
+            "a7cf88ebd92b9808d5d7673e14f82b498b4577f5009b26e1416c7b24b23293c0",
           url: "https://example.com/post-1",
           title: "Hello & goodbye",
           author: "Ada Lovelace",
@@ -160,6 +204,8 @@ describe("parseFeed", () => {
       {
         identity: "item-1",
         identityKind: "guid",
+        legacyFingerprint:
+          "0e163cb646e4e79b290ccf928ec9df14af2e89f063008805040ad8e8e34c8515",
         url: "https://example.com/posts/one",
         title: "First — post",
         author: "Ada",
@@ -171,6 +217,8 @@ describe("parseFeed", () => {
         identity:
           "b5db15c9cf2464ad83e010170526ab34f43c6a837947917c33ac02a7cb70edc2",
         identityKind: "fingerprint",
+        legacyFingerprint:
+          "b5db15c9cf2464ad83e010170526ab34f43c6a837947917c33ac02a7cb70edc2",
         url: null,
         title: "Second post",
         author: null,
@@ -197,6 +245,8 @@ describe("parseFeed", () => {
       {
         identity: "tag:atom.example,2024:one",
         identityKind: "guid",
+        legacyFingerprint:
+          "fe25028824ac22814be20e0f0c0e116119e4a6a1edbc1ac297745570a1a259fb",
         url: "https://atom.example/one",
         title: "Atom entry",
         author: "Grace Hopper",
@@ -223,6 +273,8 @@ describe("parseFeed", () => {
       {
         identity: "https://rdf.example/item-2",
         identityKind: "guid",
+        legacyFingerprint:
+          "3a94601d4a32d7aa81ef988f1f58c87f9a2e67c15840a0794333c6406b434153",
         url: "https://rdf.example/item-2",
         title: "RDF item two",
         author: "Linus",
@@ -233,6 +285,8 @@ describe("parseFeed", () => {
       {
         identity: "https://rdf.example/item-1",
         identityKind: "guid",
+        legacyFingerprint:
+          "e7558f2206817d688ba26bcc1631f0b317a5649a88dd9e036a67e61b0fb6ed2d",
         url: "https://rdf.example/item-1",
         title: "RDF item one",
         author: "Linus",
@@ -296,6 +350,65 @@ describe("parseFeed", () => {
     expect(result.entries[1]?.identityKind).toBe("fingerprint");
     expect(result.entries[0]?.identity).toMatch(/^[a-f0-9]{64}$/);
     expect(result.entries[0]?.identity).not.toBe(result.entries[1]?.identity);
+  });
+
+  it.each([
+    [
+      "RSS",
+      `<rss><channel><title>Feed</title><item><title>  Same title  </title>
+        <description>Summary <strong>text</strong></description>
+        <pubDate>2024-01-15T10:30:00+00:00</pubDate></item></channel></rss>`,
+      `<rss><channel><title>Feed</title><item><title>Same   title</title>
+        <description>Summary text</description>
+        <pubDate>Mon, 15 Jan 2024 10:30:00 GMT</pubDate></item></channel></rss>`,
+    ],
+    [
+      "Atom",
+      `<feed><title>Feed</title><entry><title>  Same title  </title>
+        <summary>Summary <strong>text</strong></summary>
+        <published>2024-01-15T10:30:00+00:00</published></entry></feed>`,
+      `<feed><title>Feed</title><entry><title>Same   title</title>
+        <summary>Summary text</summary>
+        <published>Mon, 15 Jan 2024 10:30:00 GMT</published></entry></feed>`,
+    ],
+    [
+      "RDF",
+      `<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><channel><title>Feed</title></channel>
+        <item><title>  Same title  </title><description>Summary <strong>text</strong></description>
+        <date>2024-01-15T10:30:00+00:00</date></item></rdf:RDF>`,
+      `<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><channel><title>Feed</title></channel>
+        <item><title>Same   title</title><description>Summary text</description>
+        <date>Mon, 15 Jan 2024 10:30:00 GMT</date></item></rdf:RDF>`,
+    ],
+  ])(
+    "uses the normalized fallback fingerprint for %s",
+    (_format, first, second) => {
+      const firstEntry = parseFeed(first).entries[0];
+      const secondEntry = parseFeed(second).entries[0];
+
+      expect(firstEntry?.identityKind).toBe("fingerprint");
+      expect(firstEntry?.identity).toBe(secondEntry?.identity);
+    },
+  );
+
+  it("keeps GUID and URL identity precedence over fallback fingerprints", () => {
+    const result = parseFeed(
+      `<rss><channel><title>Feed</title>
+      <item><guid>stable-guid</guid><link>/article</link><title>Entry</title></item>
+      <item><link>/article</link><title>Entry</title></item>
+    </channel></rss>`,
+      { sourceUrl: "https://example.com/feed.xml" },
+    );
+
+    expect(
+      result.entries.map(({ identity, identityKind }) => [
+        identity,
+        identityKind,
+      ]),
+    ).toEqual([
+      ["stable-guid", "guid"],
+      ["https://example.com/article", "url"],
+    ]);
   });
 
   it("prefers an Atom author name over email metadata", () => {

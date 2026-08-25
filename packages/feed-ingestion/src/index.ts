@@ -1,3 +1,4 @@
+export { normalizeCanonicalUrl } from "./canonical-url.js";
 export type {
   EntryIdentityKind,
   FeedDiagnostic,
@@ -34,3 +35,4 @@ export {
 } from "./normalize-content.js";
 export { parseFeed } from "./parse-feed.js";
 export { validateFeedUrl, validateResolvedAddresses } from "./url-policy.js";
+export { createItemFingerprint, createLegacyItemFingerprint } from "./xml.js";

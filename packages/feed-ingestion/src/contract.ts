@@ -9,6 +9,7 @@ export type FeedDiagnostic = {
 export type ParsedEntry = {
   identity: string;
   identityKind: EntryIdentityKind;
+  legacyFingerprint?: string;
   url: string | null;
   title: string;
   author: string | null;

@@ -13,10 +13,47 @@ The current chain is:
 3. `0002_flowery_pride.sql` creates the partial anonymous-user expiry index.
 4. `0003_clever_doctor_faustus.sql` installs the owner-first and descending keyset-pagination indexes.
 5. `0004_blue_tombstone.sql` applies the final nullability and foreign-key contract after validation.
+6. `0005_legal_blue_marvel.sql` applies the final auth/schema compatibility fixes.
+7. `0006_bitter_yellow_claw.sql` records the non-transactional feed-item URL index rollout without executing DDL.
 
 Future changes follow expand, backfill/validate, and contract phases. Backfills must be bounded by stable primary-key ranges, record progress, and be safe to restart. A failed deployment keeps the additive schema and rolls application traffic back to the last compatible release. The fix is a new corrective migration, never a rollback of an applied migration.
 
-For large production indexes, use a separately executed `CREATE INDEX CONCURRENTLY` migration because PostgreSQL does not permit it inside a transaction. Validate constraints before enforcing them. Restore is reserved for data loss: rehearse the encrypted backup in an isolated database, then apply all later migrations forward.
+The feed-item URL lookup index is intentionally a separately executable rollout because Drizzle Kit migrations run transactionally. Run `pnpm db:migrate` first, then execute the current validated, non-transactional production script:
+
+```bash
+pnpm db:concurrent-indexes
+```
+
+`IF NOT EXISTS` only prevents a duplicate-name error; it does not prove that the existing index is valid or has the required definition. The rollout script creates the index concurrently when needed and then runs this executable postcondition check. It must complete without error, confirming `indisvalid = true` and the expected `pg_get_indexdef` value; otherwise the rollout is not complete.
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+DO $$
+DECLARE
+  index_is_valid boolean;
+  index_definition text;
+BEGIN
+  SELECT i.indisvalid, pg_get_indexdef(i.indexrelid)
+  INTO index_is_valid, index_definition
+  FROM pg_index i
+  JOIN pg_class c ON c.oid = i.indexrelid
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'public' AND c.relname = 'feed_item_feed_url_idx';
+
+  IF NOT FOUND OR NOT index_is_valid OR index_definition <> 'CREATE INDEX feed_item_feed_url_idx ON public.feed_item USING btree (feed_id, item_url)' THEN
+    RAISE EXCEPTION 'feed_item_feed_url_idx is missing, invalid, or has an unexpected definition: %', index_definition;
+  END IF;
+END $$;
+SQL
+```
+
+If the postcondition reports a problem, an operator must review the result before making a corrective change:
+
+1. **Missing:** Confirm that the production database and schema are the intended targets, then rerun `pnpm db:concurrent-indexes`. Do not mark the rollout complete until the postcondition passes.
+2. **Invalid:** Stop the index rollout and inspect active index creation and database logs. After operator review confirms that no valid replacement is being built, run `DROP INDEX CONCURRENTLY public.feed_item_feed_url_idx;`, then rerun `pnpm db:concurrent-indexes` and verify the postcondition.
+3. **Mismatched definition:** Compare `pg_get_indexdef` with the required definition and investigate the unexpected index before changing it. After operator review confirms it is safe to replace, run `DROP INDEX CONCURRENTLY public.feed_item_feed_url_idx;`, then rerun `pnpm db:concurrent-indexes` and verify the postcondition.
+
+Do not add the index to `0006` or wrap the rollout in a transaction. Drizzle Kit wraps generated migrations in a transaction, so `CREATE INDEX CONCURRENTLY` remains intentionally separate. Validate constraints before enforcing them. Restore is reserved for data loss: rehearse the encrypted backup in an isolated database, then apply all later migrations forward.
 
 ## Fixture database
 
@@ -41,6 +78,8 @@ Retention jobs are bounded and repeatable. Each job records metrics for selected
 | Orphan feeds | After item pruning and 30 days without subscriptions, delete the feed and its remaining canonical dependents. |
 
 Jobs must not delete canonical feeds while a subscription exists. Bookmark and read-state rows contain no source-body copy and cascade with their canonical item. Activity stores no body, search query, IP address, user agent, or arbitrary metadata.
+
+When a refresh matches an existing item only through its legacy content fingerprint, the repository keeps that existing row and, in the same transaction as the mutable-field update, promotes its identity to the incoming current identity. This is a one-time compatibility transition for rows written before current identities were available. Exact identity, URL aliases, and current-fingerprint matches retain their existing identity; later refreshes use the promoted current identity without creating duplicates.
 
 ## Verification
 
