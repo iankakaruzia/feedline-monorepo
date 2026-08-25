@@ -24,9 +24,11 @@ describe("concurrent index rollout", () => {
     expect(concurrentIndexSql).toContain("indisvalid");
     expect(concurrentIndexSql).toContain("pg_get_indexdef");
     expect(concurrentIndexSql).toContain("feed_item_feed_url_idx");
-    expect(concurrentIndexSql).toContain("category_pending_delete_idx");
     expect(concurrentIndexSql).toContain(
-      "category_pending_delete_idx is missing, invalid, or has an unexpected definition",
+      'CREATE INDEX CONCURRENTLY IF NOT EXISTS "category_pending_delete_idx" ON "category" USING btree ("pending_delete_at") WHERE "pending_delete_at" IS NOT NULL;',
+    );
+    expect(concurrentIndexSql).toContain(
+      "index_definition <> 'CREATE INDEX category_pending_delete_idx ON public.category USING btree (pending_delete_at) WHERE (pending_delete_at IS NOT NULL)'",
     );
     expect(concurrentIndexSql).toContain("RAISE EXCEPTION");
   });

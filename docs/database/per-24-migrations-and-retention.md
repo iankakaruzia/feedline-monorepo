@@ -16,7 +16,8 @@ The current chain is:
 6. `0005_legal_blue_marvel.sql` applies the final auth/schema compatibility fixes.
 7. `0006_bitter_yellow_claw.sql` records the non-transactional feed-item URL index rollout without executing DDL.
 8. `0007_set_category_subscription_delete_null.sql` applies PostgreSQL's column-specific `ON DELETE SET NULL (category_id)` corrective action to the subscription composite category FK.
-9. `0009_blushing_bishop.sql` records the non-transactional category pending-delete index rollout without executing DDL.
+9. `0008_validate_subscription_owner_category_fk.sql` validates the corrected subscription composite category FK in a later migration.
+10. `0009_blushing_bishop.sql` records the non-transactional category pending-delete index rollout without executing DDL.
 
 Future changes follow expand, backfill/validate, and contract phases. Backfills must be bounded by stable primary-key ranges, record progress, and be safe to restart. A failed deployment keeps the additive schema and rolls application traffic back to the last compatible release. The fix is a new corrective migration, never a rollback of an applied migration.
 
@@ -58,6 +59,7 @@ If the postcondition reports a problem, an operator must review the result befor
 1. **Missing:** Confirm that the production database and schema are the intended targets, then rerun `pnpm db:concurrent-indexes`. Do not mark the rollout complete until the postcondition passes.
 2. **Invalid:** Stop the index rollout and inspect active index creation and database logs. After operator review confirms that no valid replacement is being built, run `DROP INDEX CONCURRENTLY public.feed_item_feed_url_idx;`, then rerun `pnpm db:concurrent-indexes` and verify the postcondition.
 3. **Mismatched definition:** Compare `pg_get_indexdef` with the required definition and investigate the unexpected index before changing it. After operator review confirms it is safe to replace, run `DROP INDEX CONCURRENTLY public.feed_item_feed_url_idx;`, then rerun `pnpm db:concurrent-indexes` and verify the postcondition.
+4. **Category index failure:** Review only `category_pending_delete_idx` and its active build. After operator review confirms it is safe to replace, run `DROP INDEX CONCURRENTLY public.category_pending_delete_idx;`, then rerun `pnpm db:concurrent-indexes` and verify the category postcondition. Do not remove or rebuild `feed_item_feed_url_idx` for a category index failure.
 
 Do not add the index to `0006` or wrap the rollout in a transaction. Drizzle Kit wraps generated migrations in a transaction, so `CREATE INDEX CONCURRENTLY` remains intentionally separate. Validate constraints before enforcing them. Restore is reserved for data loss: rehearse the encrypted backup in an isolated database, then apply all later migrations forward.
 
