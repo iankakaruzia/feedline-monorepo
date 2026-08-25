@@ -559,6 +559,7 @@ function RouteComponent() {
             id="feed-url"
             name="feedUrl"
             type="url"
+            required
             inputMode="url"
             autoComplete="url"
             placeholder="https://example.com/feed.xml"
@@ -588,6 +589,11 @@ function RouteComponent() {
         {subscriptionMessage ? (
           <p role="status" aria-live="polite">
             {subscriptionMessage}
+          </p>
+        ) : null}
+        {subscriptions.isPending ? (
+          <p role="status" aria-live="polite">
+            Loading your feeds…
           </p>
         ) : null}
         {subscriptions.isError ? (
