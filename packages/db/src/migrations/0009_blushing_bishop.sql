@@ -1,0 +1,1 @@
+CREATE INDEX "category_pending_delete_idx" ON "category" USING btree ("pending_delete_at") WHERE "category"."pending_delete_at" is not null;

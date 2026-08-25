@@ -165,6 +165,9 @@ export const category = pgTable(
     unique("category_owner_position_unique").on(table.ownerId, table.position),
     unique("category_owner_id_unique").on(table.ownerId, table.id),
     index("category_owner_position_idx").on(table.ownerId, table.position),
+    index("category_pending_delete_idx")
+      .on(table.pendingDeleteAt)
+      .where(sql`${table.pendingDeleteAt} is not null`),
   ],
 );
 

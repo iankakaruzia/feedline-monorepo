@@ -47,14 +47,15 @@ describe("PER-24 migrated database", () => {
       FROM pg_indexes
       WHERE schemaname = 'public'
         AND indexname IN (
-          'feed_item_search_idx', 'subscription_owner_category_feed_idx',
-          'bookmark_owner_created_idx',
-          'user_guest_expiry_idx'
+           'feed_item_search_idx', 'subscription_owner_category_feed_idx',
+           'bookmark_owner_created_idx',
+           'user_guest_expiry_idx', 'category_pending_delete_idx'
         )
     `);
 
     expect(indexes.rows.map((row) => row.indexname).sort()).toEqual([
       "bookmark_owner_created_idx",
+      "category_pending_delete_idx",
       "feed_item_search_idx",
       "subscription_owner_category_feed_idx",
       "user_guest_expiry_idx",

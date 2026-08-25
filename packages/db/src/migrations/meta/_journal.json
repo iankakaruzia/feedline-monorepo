@@ -64,6 +64,13 @@
       "when": 1787680000001,
       "tag": "0008_validate_subscription_owner_category_fk",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1787696727200,
+      "tag": "0009_blushing_bishop",
+      "breakpoints": true
     }
   ]
 }
