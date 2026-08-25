@@ -202,4 +202,59 @@ describe("category repository", () => {
       categoryCount: 0,
     });
   });
+
+  it("finalizes a candidate only within its owner and updates subscriptions and positions", async () => {
+    const expiredAt = new Date("2026-08-25T00:00:00Z");
+    const expired = {
+      id: "expired-category",
+      ownerId: "owner-a",
+      name: "Expired",
+      normalizedName: "expired",
+      position: 0,
+      pendingDeleteAt: expiredAt,
+    };
+    const active = {
+      ...expired,
+      id: "active-category",
+      name: "Active",
+      normalizedName: "active",
+      position: 1,
+      pendingDeleteAt: null,
+    };
+    const fake = fakeDatabase([
+      [expired],
+      [],
+      [{ ownerId: "owner-a", revision: 4 }],
+      [expired, active],
+      [],
+      [],
+      [],
+      [],
+      [],
+    ]);
+
+    await expect(
+      createCategoryRepository(fake.database as never).finalizeExpired(
+        1,
+        new Date("2026-08-26T00:00:00Z"),
+      ),
+    ).resolves.toEqual({
+      finalizedOwnerIds: ["owner-a"],
+      finalizedCategoryIds: ["expired-category"],
+      ownerCount: 1,
+      categoryCount: 1,
+    });
+
+    expect(fake.tx.update).toHaveBeenCalledTimes(4);
+    expect(fake.tx.delete).toHaveBeenCalledOnce();
+    expect(fake.conditions).toContain(
+      '("subscription"."owner_id" = $1 and "subscription"."category_id" in ($2))',
+    );
+    expect(fake.conditions).toContain(
+      '("category"."owner_id" = $1 and "category"."id" in ($2))',
+    );
+    expect(fake.conditions).toContain(
+      '("category"."owner_id" = $1 and "category"."id" = $2)',
+    );
+  });
 });
