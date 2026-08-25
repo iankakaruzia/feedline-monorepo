@@ -2,6 +2,7 @@ import {
   calculateRetryAt,
   classifyFetchFailure,
   type FeedFetchResult,
+  type FetchFailureCode,
   getRefreshDemand,
   parseFeed,
 } from "@feedline-monorepo/feed-ingestion";
@@ -83,10 +84,11 @@ async function processFeed(
   feed: ClaimedFeed,
   deps: RefreshJobDependencies,
 ): Promise<boolean> {
+  let leaseLost = false;
   const renewal = deps.repository.renewLease
     ? setInterval(
         () => {
-          void deps.repository.renewLease?.({
+          const renewalResult = deps.repository.renewLease?.({
             feedId: feed.id,
             leaseToken: feed.leaseToken,
             expiresAt: new Date(
@@ -94,12 +96,27 @@ async function processFeed(
                 (deps.leaseMs ?? 60_000),
             ),
           });
+          void renewalResult
+            ?.then((valid) => {
+              if (!valid) leaseLost = true;
+            })
+            .catch((error: unknown) => {
+              deps.onError?.(
+                sanitizeRefreshError(error),
+                feed.id,
+                "lease-renewal",
+              );
+              leaseLost = true;
+            });
         },
         Math.max(1_000, Math.floor((deps.leaseMs ?? 60_000) / 2)),
       )
     : undefined;
   try {
-    return await processFeedWithLease(feed, deps);
+    return await processFeedWithLease(feed, deps, () => leaseLost);
+  } catch (error) {
+    deps.onError?.(sanitizeRefreshError(error), feed.id, "refresh");
+    return false;
   } finally {
     if (renewal) clearInterval(renewal);
   }
@@ -108,6 +125,7 @@ async function processFeed(
 async function processFeedWithLease(
   feed: ClaimedFeed,
   deps: RefreshJobDependencies,
+  leaseLost: () => boolean,
 ): Promise<boolean> {
   const startedAt = (deps.now ?? (() => new Date()))();
   const correlationId = crypto.randomUUID();
@@ -134,8 +152,10 @@ async function processFeedWithLease(
     );
   }
 
+  if (leaseLost()) return false;
   const demand = await deps.repository.getRefreshDemand(feed.id);
   if (result.kind === "not_modified") {
+    if (leaseLost()) return false;
     const finishedAt = (deps.now ?? (() => new Date()))();
     const nextFetchAt =
       demand === null ? null : new Date(finishedAt.getTime() + demand * 1000);
@@ -150,7 +170,7 @@ async function processFeedWithLease(
       retryAt: null,
       nextFetchAt,
     });
-    await deps.repository.complete({
+    const persisted = await deps.repository.complete({
       feedId: feed.id,
       leaseToken: feed.leaseToken,
       now: finishedAt,
@@ -163,7 +183,7 @@ async function processFeedWithLease(
       health: "active",
       failureCount: 0,
     });
-    return true;
+    return persisted !== false;
   }
 
   try {
@@ -173,6 +193,7 @@ async function processFeedWithLease(
     const ownerId = await deps.repository.findOwner(feed.id);
     if (!ownerId || !deps.ingest) throw new Error("Feed has no ingest owner");
     const counts = await deps.ingest(ownerId, feed.id, result.finalUrl, parsed);
+    if (leaseLost()) return false;
     const finishedAt = (deps.now ?? (() => new Date()))();
     const nextFetchAt =
       demand === null ? null : new Date(finishedAt.getTime() + demand * 1000);
@@ -189,7 +210,7 @@ async function processFeedWithLease(
       retryAt: null,
       nextFetchAt,
     });
-    await deps.repository.complete({
+    const persisted = await deps.repository.complete({
       feedId: feed.id,
       leaseToken: feed.leaseToken,
       now: finishedAt,
@@ -202,7 +223,7 @@ async function processFeedWithLease(
       health: "active",
       failureCount: 0,
     });
-    return true;
+    return persisted !== false;
   } catch (error) {
     deps.onError?.(sanitizeRefreshError(error), feed.id, correlationId);
     return finishFailure(
@@ -221,13 +242,13 @@ async function finishFailure(
   deps: RefreshJobDependencies,
   startedAt: Date,
   correlationId: string,
-  code: string,
+  code: FetchFailureCode | "malformed_feed",
   result?: { status?: number; retryAfterMs?: number | null },
 ): Promise<boolean> {
   const failureClass =
     code === "malformed_feed"
       ? "retryable"
-      : classifyFetchFailure({ code: code as never, status: result?.status });
+      : classifyFetchFailure({ code, status: result?.status });
   const failureCount = feed.failureCount + 1;
   const retryAt = calculateRetryAt({
     now: startedAt,
@@ -251,7 +272,7 @@ async function finishFailure(
     nextFetchAt,
     errorCategory: code,
   });
-  await deps.repository.complete({
+  const persisted = await deps.repository.complete({
     feedId: feed.id,
     leaseToken: feed.leaseToken,
     now: finishedAt,
@@ -261,13 +282,14 @@ async function finishFailure(
     failureCount,
     likelyPermanentFailureAt: failureClass === "permanent" ? startedAt : null,
   });
-  return false;
+  return persisted !== false;
 }
 
 export { getRefreshDemand };
 
-export function sanitizeRefreshError(_error: unknown): Error {
-  return new Error("Feed refresh failed");
+export function sanitizeRefreshError(error: unknown): Error {
+  const kind = error instanceof Error ? error.constructor.name : typeof error;
+  return new Error(`Feed refresh failed (${kind})`);
 }
 
 async function mapWithConcurrency<T, R>(

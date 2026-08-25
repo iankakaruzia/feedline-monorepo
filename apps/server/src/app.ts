@@ -69,7 +69,11 @@ app.get("/", (c) => {
 
 app.post("/internal/jobs/refresh", async (c) => {
   const body = await c.req.text();
-  if (!env.QSTASH_CURRENT_SIGNING_KEY || !env.QSTASH_NEXT_SIGNING_KEY) {
+  if (
+    !env.QSTASH_CURRENT_SIGNING_KEY ||
+    !env.QSTASH_NEXT_SIGNING_KEY ||
+    !env.PUBLIC_SERVER_URL
+  ) {
     return c.text("Refresh signing is not configured", 503);
   }
   const receiver = new Receiver({
@@ -94,6 +98,7 @@ app.post("/internal/jobs/refresh", async (c) => {
     const result = await runRefreshJob({
       repository: refreshRepository,
       gateway: feedFetchGateway,
+      batchSize: 4,
       onError: (error, feedId, correlationId) => {
         Sentry.withScope((scope) => {
           scope.setTag("job", "refresh");

@@ -237,7 +237,7 @@ describe("refresh job", () => {
     const safe = sanitizeRefreshError(
       new Error("token=secret https://private.example/article"),
     );
-    expect(safe.message).toBe("Feed refresh failed");
+    expect(safe.message).toBe("Feed refresh failed (Error)");
     expect(safe.message).not.toContain("secret");
     expect(safe.message).not.toContain("private.example");
   });
@@ -281,5 +281,75 @@ describe("refresh job", () => {
       runRefreshJob({ repository, gateway }),
     ]);
     expect(results.map((result) => result.completed)).toEqual([1, 0]);
+  });
+
+  it("reports a lost completion lease as a failed feed", async () => {
+    const result = await runRefreshJob({
+      repository: {
+        claimDueFeeds: async () => [
+          {
+            id: "feed-1",
+            canonicalUrl: "https://example.test/feed.xml",
+            leaseToken: "lease-1",
+            etag: null,
+            lastModified: null,
+            failureCount: 0,
+          },
+        ],
+        findOwner: async () => "owner-1",
+        getRefreshDemand: async () => null,
+        recordAttempt: async () => undefined,
+        complete: async () => false,
+      },
+      gateway: {
+        fetch: async () => ({
+          ok: true as const,
+          kind: "not_modified" as const,
+          status: 304 as const,
+          finalUrl: "https://example.test/feed.xml",
+          canonicalUrl: null,
+          etag: null,
+          lastModified: null,
+        }),
+      },
+    });
+    expect(result).toMatchObject({ claimed: 1, completed: 0, failed: 1 });
+  });
+
+  it("isolates an attempt persistence failure from another feed", async () => {
+    const feeds = [0, 1].map((index) => ({
+      id: `feed-${index}`,
+      canonicalUrl: `https://example.test/${index}.xml`,
+      leaseToken: `lease-${index}`,
+      etag: null,
+      lastModified: null,
+      failureCount: 0,
+    }));
+    let attempt = 0;
+    const result = await runRefreshJob({
+      concurrency: 2,
+      repository: {
+        claimDueFeeds: async () => feeds,
+        findOwner: async () => "owner-1",
+        getRefreshDemand: async () => null,
+        recordAttempt: async () => {
+          attempt += 1;
+          if (attempt === 1) throw new Error("database unavailable");
+        },
+        complete: async () => true,
+      },
+      gateway: {
+        fetch: async () => ({
+          ok: true as const,
+          kind: "not_modified" as const,
+          status: 304 as const,
+          finalUrl: "https://example.test/feed.xml",
+          canonicalUrl: null,
+          etag: null,
+          lastModified: null,
+        }),
+      },
+    });
+    expect(result).toMatchObject({ claimed: 2, completed: 1, failed: 1 });
   });
 });

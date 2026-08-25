@@ -31,7 +31,10 @@ export function createRefreshRepository(database: Database) {
               ),
             ),
           )
-          .orderBy(asc(feed.nextFetchAt), asc(feed.id))
+          .orderBy(
+            asc(sql`coalesce(${feed.nextFetchAt}, ${feed.retryAt})`),
+            asc(feed.id),
+          )
           .limit(input.limit)
           .for("update", { skipLocked: true });
 
@@ -151,10 +154,12 @@ export function createRefreshRepository(database: Database) {
       return Boolean(updated);
     },
 
-    async healthSummary() {
+    async healthSummary(ownerId: string) {
       const counts = await database
         .select({ health: feed.health, count: sql<number>`count(*)` })
         .from(feed)
+        .innerJoin(subscription, eq(subscription.feedId, feed.id))
+        .where(eq(subscription.ownerId, ownerId))
         .groupBy(feed.health);
       const attempts = await database
         .select({
@@ -172,6 +177,11 @@ export function createRefreshRepository(database: Database) {
           errorCategory: feedFetchAttempt.errorCategory,
         })
         .from(feedFetchAttempt)
+        .innerJoin(
+          subscription,
+          eq(subscription.feedId, feedFetchAttempt.feedId),
+        )
+        .where(eq(subscription.ownerId, ownerId))
         .orderBy(desc(feedFetchAttempt.startedAt))
         .limit(100);
       return {
