@@ -7,7 +7,14 @@ export type PreferencePatch = {
   timezone?: string;
 };
 
-export type PreferenceStatus = "saving" | "saved" | "rolledBack" | "conflict";
+export type PreferenceStatus =
+  | "saving"
+  | "saved"
+  | "rolledBack"
+  | "conflict"
+  | "validation"
+  | "deleteScheduled"
+  | "undoRestored";
 
 function withDenseCategoryPositions(
   categories: PreferenceSnapshot["categories"],
@@ -121,5 +128,20 @@ export function preferenceStatusMessage(status: PreferenceStatus) {
       return "Preferences could not be saved. Previous values were restored.";
     case "conflict":
       return "Preferences changed in another tab or device. The latest values are shown.";
+    case "validation":
+      return "Category name is not valid.";
+    case "deleteScheduled":
+      return "Category deletion scheduled. You can undo this change.";
+    case "undoRestored":
+      return "Category restored.";
   }
+}
+
+export function categoryValidationMessage(error: unknown) {
+  if (error && typeof error === "object" && "message" in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === "string" && message !== "BAD_REQUEST")
+      return message;
+  }
+  return "Category name is not valid.";
 }

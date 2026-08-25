@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyCategoryOrder,
   applyPreferencePatch,
+  categoryValidationMessage,
   insertCategoryOptimistically,
   preferenceStatusMessage,
   removeCategoryOptimistically,
@@ -41,6 +42,38 @@ describe("preference client state", () => {
     expect(preferenceStatusMessage("conflict")).toBe(
       "Preferences changed in another tab or device. The latest values are shown.",
     );
+    expect(preferenceStatusMessage("validation")).toBe(
+      "Category name is not valid.",
+    );
+    expect(preferenceStatusMessage("deleteScheduled")).toBe(
+      "Category deletion scheduled. You can undo this change.",
+    );
+    expect(preferenceStatusMessage("undoRestored")).toBe("Category restored.");
+  });
+
+  it("selects a user-readable category validation message", () => {
+    expect(
+      categoryValidationMessage({ message: "Category name already exists" }),
+    ).toBe("Category name already exists");
+    expect(categoryValidationMessage({ message: "BAD_REQUEST" })).toBe(
+      "Category name is not valid.",
+    );
+    expect(categoryValidationMessage(new Error("duplicate category"))).toBe(
+      "duplicate category",
+    );
+  });
+
+  it("optimistically removes and restores a category in its original position", () => {
+    const removed = removeCategoryOptimistically(snapshot, "a");
+    expect(removed.categories).toEqual([{ id: "b", name: "B", position: 0 }]);
+
+    expect(
+      restoreCategoryOptimistically(removed, {
+        id: "a",
+        name: "A",
+        position: 0,
+      }).categories,
+    ).toEqual(snapshot.categories);
   });
 
   it("appends an optimistic category without mutating the source", () => {
