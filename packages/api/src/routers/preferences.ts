@@ -203,11 +203,10 @@ export const preferencesRouter = router({
                 ),
               )
               .returning();
+            if (!saved) throw new Error("Category not found");
             return saved;
           },
         );
-        const saved = result.value;
-        if (!saved) throw new Error("Category not found");
         return result.snapshot;
       } catch (error) {
         return badRequest(error);
@@ -238,11 +237,10 @@ export const preferencesRouter = router({
                 ),
               )
               .returning();
+            if (!saved) throw new Error("Category not found");
             return saved;
           },
         );
-        const saved = result.value;
-        if (!saved) throw new Error("Category not found");
         return { snapshot: result.snapshot, undoUntil };
       } catch (error) {
         return badRequest(error);
@@ -272,12 +270,11 @@ export const preferencesRouter = router({
                 ),
               )
               .returning();
+            if (!saved)
+              throw new Error("Category not found or delete window expired");
             return saved;
           },
         );
-        const saved = result.value;
-        if (!saved)
-          throw new Error("Category not found or delete window expired");
         return result.snapshot;
       } catch (error) {
         return badRequest(error);

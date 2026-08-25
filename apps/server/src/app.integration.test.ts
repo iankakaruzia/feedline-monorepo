@@ -611,6 +611,12 @@ describe("preference persistence", () => {
       name: "Leaked",
     });
     expect(crossOwner.status).toBe(400);
+    const unchanged = await authRequest("/trpc/preferences.get", {
+      headers: { cookie: cookie ?? "" },
+    });
+    expect(await unchanged.json()).toMatchObject({
+      result: { data: { revision: 4 } },
+    });
 
     const feedId = randomUUID();
     await db.insert(feed).values({
