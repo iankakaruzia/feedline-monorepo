@@ -14,6 +14,7 @@ import {
   renameCategoryOptimistically,
   restoreCategoryOptimistically,
 } from "@/lib/preferences";
+import { optimisticallyAssignCategory } from "@/lib/subscriptions";
 import { scheduleUndoExpiration } from "@/lib/undo";
 
 const TIME_ZONE_OPTIONS = ["UTC", ...Intl.supportedValuesOf("timeZone")];
@@ -136,9 +137,34 @@ function RouteComponent() {
   const assignmentMutation = useMutation({
     mutationKey: assignmentOptions.mutationKey,
     mutationFn: assignmentOptions.mutationFn,
-    onMutate: () => setAssignmentError(null),
-    onError: (error) => {
+    onMutate: async (input) => {
+      setAssignmentError(null);
+      await queryClient.cancelQueries({
+        queryKey: trpc.ingestion.subscriptions.queryKey(),
+      });
+      const previous = queryClient.getQueryData(
+        trpc.ingestion.subscriptions.queryKey(),
+      );
+      if (previous) {
+        queryClient.setQueryData(
+          trpc.ingestion.subscriptions.queryKey(),
+          optimisticallyAssignCategory(
+            previous,
+            input.subscriptionId,
+            input.categoryId,
+          ),
+        );
+      }
+      return { previous };
+    },
+    onError: (error, _input, context) => {
       setAssignmentError(error.message);
+      if (context?.previous) {
+        queryClient.setQueryData(
+          trpc.ingestion.subscriptions.queryKey(),
+          context.previous,
+        );
+      }
       void queryClient.invalidateQueries({
         queryKey: trpc.ingestion.subscriptions.queryKey(),
       });
