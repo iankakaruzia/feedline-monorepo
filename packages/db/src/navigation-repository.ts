@@ -70,8 +70,12 @@ export function buildNavigationSnapshot(
 ): NavigationSnapshot {
   const byCategory = new Map<string, NavigationFeed[]>();
   const uncategorized: NavigationFeed[] = [];
+  const categoryIds = new Set(categories.map((current) => current.id));
   for (const currentFeed of feeds) {
-    if (currentFeed.categoryId === null) {
+    if (
+      currentFeed.categoryId === null ||
+      !categoryIds.has(currentFeed.categoryId)
+    ) {
       uncategorized.push(currentFeed);
       continue;
     }

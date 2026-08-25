@@ -126,6 +126,9 @@ function RouteComponent() {
       void queryClient.invalidateQueries({
         queryKey: trpc.ingestion.subscriptions.queryKey(),
       });
+      void queryClient.invalidateQueries({
+        queryKey: trpc.ingestion.navigation.queryKey(),
+      });
     },
   });
 
@@ -134,7 +137,15 @@ function RouteComponent() {
     mutationKey: assignmentOptions.mutationKey,
     mutationFn: assignmentOptions.mutationFn,
     onMutate: () => setAssignmentError(null),
-    onError: (error) => setAssignmentError(error.message),
+    onError: (error) => {
+      setAssignmentError(error.message);
+      void queryClient.invalidateQueries({
+        queryKey: trpc.ingestion.subscriptions.queryKey(),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: trpc.ingestion.navigation.queryKey(),
+      });
+    },
     onSuccess: (snapshot) => {
       queryClient.setQueryData(trpc.ingestion.navigation.queryKey(), snapshot);
       void queryClient.invalidateQueries({

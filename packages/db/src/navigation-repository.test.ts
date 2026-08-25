@@ -71,4 +71,23 @@ describe("navigation snapshot", () => {
       accessible: "100",
     });
   });
+
+  it("shows feeds whose category is temporarily hidden in Uncategorized", () => {
+    const feed: NavigationFeed = {
+      subscriptionId: "subscription-pending",
+      feedId: "feed-pending",
+      title: "Pending category feed",
+      customTitle: null,
+      iconUrl: null,
+      categoryId: "category-pending",
+      itemCount: 4,
+      unreadCount: 2,
+    };
+
+    expect(buildNavigationSnapshot([], [feed]).uncategorized).toEqual({
+      itemCount: 4,
+      unreadCount: 2,
+      feeds: [feed],
+    });
+  });
 });
