@@ -183,6 +183,10 @@ test("mobile navigation is disclosed from a labeled menu button", async ({
   await expect(
     page.getByRole("navigation", { name: "Application" }),
   ).toBeVisible();
+  await expect(page.getByRole("complementary")).toHaveCSS(
+    "flex-direction",
+    "column",
+  );
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth,

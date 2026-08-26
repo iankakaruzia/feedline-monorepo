@@ -46,7 +46,7 @@ export function NavigationSidebar({
   return (
     <aside
       id="application-sidebar"
-      className="absolute inset-x-0 top-14 z-20 hidden max-h-[calc(100svh-3.5rem)] overflow-y-auto border-b bg-sidebar text-sidebar-foreground shadow-lg data-[open=true]:flex lg:relative lg:inset-auto lg:top-auto lg:flex lg:h-full lg:max-h-none lg:min-h-0 lg:w-(--sidebar-width) lg:shrink-0 lg:flex-col lg:border-r lg:border-b-0 lg:shadow-none lg:transition-[width] lg:duration-200 lg:ease-out data-[collapsed=true]:lg:w-16"
+      className="absolute inset-x-0 top-14 z-20 hidden max-h-[calc(100svh-3.5rem)] overflow-y-auto border-b bg-sidebar text-sidebar-foreground shadow-lg data-[open=true]:flex data-[open=true]:flex-col lg:relative lg:inset-auto lg:top-auto lg:flex lg:h-full lg:max-h-none lg:min-h-0 lg:w-(--sidebar-width) lg:shrink-0 lg:flex-col lg:border-r lg:border-b-0 lg:shadow-none lg:transition-[width] lg:duration-200 lg:ease-out data-[collapsed=true]:lg:w-16"
       data-collapsed={collapsed}
       data-open={mobileOpen}
       aria-label="Application sidebar"
@@ -178,34 +178,7 @@ function NavigationTree({
                 collapsed={collapsed}
               />
             </summary>
-            <ul className="ml-4 border-sidebar-border border-l pl-2">
-              {category.feeds.length > 0 ? (
-                category.feeds.map((feed) => (
-                  <li key={feed.subscriptionId}>
-                    <span className="flex min-h-10 items-center justify-between gap-2 rounded-md px-3 text-sidebar-foreground/80 text-sm">
-                      <span
-                        className="min-w-0 truncate data-[collapsed=true]:lg:sr-only"
-                        data-collapsed={collapsed}
-                      >
-                        {feed.customTitle ?? feed.title}
-                      </span>
-                      <CountLabel
-                        count={feed.unreadCount}
-                        label={`${feed.customTitle ?? feed.title} unread`}
-                        collapsed={collapsed}
-                      />
-                    </span>
-                  </li>
-                ))
-              ) : (
-                <li
-                  className="px-3 py-2 text-sidebar-foreground/60 text-xs data-[collapsed=true]:lg:sr-only"
-                  data-collapsed={collapsed}
-                >
-                  No feeds yet
-                </li>
-              )}
-            </ul>
+            <NavigationFeedList feeds={category.feeds} collapsed={collapsed} />
           </details>
         </li>
       ))}
@@ -229,8 +202,51 @@ function NavigationTree({
               collapsed={collapsed}
             />
           </summary>
+          <NavigationFeedList
+            feeds={navigation.uncategorized.feeds}
+            collapsed={collapsed}
+          />
         </details>
       </li>
+    </ul>
+  );
+}
+
+function NavigationFeedList({
+  feeds,
+  collapsed,
+}: {
+  feeds: NavigationFeed[];
+  collapsed: boolean;
+}) {
+  return (
+    <ul className="ml-4 border-sidebar-border border-l pl-2">
+      {feeds.length > 0 ? (
+        feeds.map((feed) => (
+          <li key={feed.subscriptionId}>
+            <span className="flex min-h-10 items-center justify-between gap-2 rounded-md px-3 text-sidebar-foreground/80 text-sm">
+              <span
+                className="min-w-0 truncate data-[collapsed=true]:lg:sr-only"
+                data-collapsed={collapsed}
+              >
+                {feed.customTitle ?? feed.title}
+              </span>
+              <CountLabel
+                count={feed.unreadCount}
+                label={`${feed.customTitle ?? feed.title} unread`}
+                collapsed={collapsed}
+              />
+            </span>
+          </li>
+        ))
+      ) : (
+        <li
+          className="px-3 py-2 text-sidebar-foreground/60 text-xs data-[collapsed=true]:lg:sr-only"
+          data-collapsed={collapsed}
+        >
+          No feeds yet
+        </li>
+      )}
     </ul>
   );
 }

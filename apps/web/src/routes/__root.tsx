@@ -71,7 +71,7 @@ function RootComponent() {
           {isApplicationRoute ? null : <Header />}
           <main
             id="main-content"
-            className="min-h-0 overflow-auto"
+            className="h-full min-h-0 overflow-auto"
             tabIndex={-1}
           >
             <Outlet />
