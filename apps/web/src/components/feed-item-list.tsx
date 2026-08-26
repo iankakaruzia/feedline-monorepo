@@ -1,10 +1,10 @@
 import type { AppRouter } from "@feedline-monorepo/api/routers/index";
 import { Skeleton } from "@feedline-monorepo/ui/components/skeleton";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { inferRouterOutputs } from "@trpc/server";
 import { Globe2, LoaderCircle } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   appendUniqueItems,
   formatFeedDate,
@@ -19,43 +19,24 @@ type FeedItem =
   inferRouterOutputs<AppRouter>["ingestion"]["items"]["items"][number];
 
 export function FeedItemList() {
-  const queryClient = useQueryClient();
-  const firstPage = useQuery(
-    trpc.ingestion.items.queryOptions({ limit: PAGE_SIZE }),
+  const itemsQuery = useInfiniteQuery(
+    trpc.ingestion.items.infiniteQueryOptions(
+      { limit: PAGE_SIZE },
+      { getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined },
+    ),
   );
-  const [items, setItems] = useState<FeedItem[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [isAppending, setIsAppending] = useState(false);
-  const [appendError, setAppendError] = useState<string | null>(null);
   const [failedIcons, setFailedIcons] = useState<Set<string>>(() => new Set());
 
-  useEffect(() => {
-    if (!firstPage.data) return;
-    setItems(firstPage.data.items);
-    setNextCursor(firstPage.data.nextCursor);
-    setAppendError(null);
-    setFailedIcons(new Set());
-  }, [firstPage.data]);
-
-  const loadMore = async () => {
-    if (!nextCursor || isAppending) return;
-    setIsAppending(true);
-    setAppendError(null);
-    try {
-      const page = await queryClient.fetchQuery(
-        trpc.ingestion.items.queryOptions({
-          cursor: nextCursor,
-          limit: PAGE_SIZE,
-        }),
-      );
-      setItems((current) => appendUniqueItems(current, page.items));
-      setNextCursor(page.nextCursor);
-    } catch {
-      setAppendError("Unable to load more items. Try again.");
-    } finally {
-      setIsAppending(false);
-    }
-  };
+  const items =
+    itemsQuery.data?.pages.reduce<FeedItem[]>(
+      (current, page) => appendUniqueItems(current, page.items),
+      [],
+    ) ?? [];
+  const isAppending = itemsQuery.isFetchingNextPage;
+  const appendError = itemsQuery.isFetchNextPageError
+    ? "Unable to load more items. Try again."
+    : null;
+  const nextCursor = itemsQuery.hasNextPage;
 
   const unreadCount = items.filter((item) => !item.isRead).length;
 
@@ -85,16 +66,16 @@ export function FeedItemList() {
       </header>
 
       <div className="sr-only" aria-live="polite" role="status">
-        {firstPage.isPending
+        {itemsQuery.isPending
           ? "Loading items…"
           : isAppending
             ? "Loading more items…"
             : (appendError ?? "")}
       </div>
 
-      {firstPage.isPending ? <FeedListSkeleton /> : null}
+      {itemsQuery.isPending ? <FeedListSkeleton /> : null}
 
-      {firstPage.isError ? (
+      {itemsQuery.isError && items.length === 0 ? (
         <div className="grid min-h-48 place-items-center rounded-lg border border-dashed p-6 text-center">
           <div>
             <h2 className="font-medium text-lg">The feed is unavailable</h2>
@@ -104,7 +85,7 @@ export function FeedItemList() {
             <button
               className="mt-4 inline-flex min-h-11 items-center rounded-md border px-4 font-medium text-sm hover:bg-muted"
               type="button"
-              onClick={() => firstPage.refetch()}
+              onClick={() => itemsQuery.refetch()}
             >
               Try again
             </button>
@@ -112,7 +93,7 @@ export function FeedItemList() {
         </div>
       ) : null}
 
-      {!firstPage.isPending && !firstPage.isError && items.length === 0 ? (
+      {!itemsQuery.isPending && !itemsQuery.isError && items.length === 0 ? (
         <div className="grid min-h-56 place-items-center rounded-lg border border-dashed p-6 text-center">
           <div>
             <h2 className="font-medium text-lg">Your reading desk is quiet</h2>
@@ -162,7 +143,7 @@ export function FeedItemList() {
           <button
             className="min-h-11 rounded-md border px-3 font-medium hover:bg-muted"
             type="button"
-            onClick={loadMore}
+            onClick={() => itemsQuery.fetchNextPage()}
           >
             Try again
           </button>
@@ -176,7 +157,7 @@ export function FeedItemList() {
             type="button"
             disabled={isAppending}
             aria-busy={isAppending}
-            onClick={loadMore}
+            onClick={() => itemsQuery.fetchNextPage()}
           >
             {isAppending ? (
               <LoaderCircle

@@ -5,17 +5,18 @@ const MAX_ITEM_PAGE_SIZE = 100;
 
 export const itemPageInputSchema = z
   .object({
-    cursor: z.string().min(1).optional(),
+    cursor: z.string().min(1).nullish(),
     limit: z
       .number()
       .int()
       .min(1)
       .max(MAX_ITEM_PAGE_SIZE)
       .default(ITEM_PAGE_SIZE),
+    direction: z.enum(["forward", "backward"]).optional(),
   })
   .strict();
 
-const itemPageCursorSchema = z.object({
+export const itemPageCursorSchema = z.object({
   hasPublishedAt: z.boolean(),
   publishedAt: z.iso.datetime().nullable(),
   receivedAt: z.iso.datetime(),

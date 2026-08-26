@@ -23,6 +23,7 @@ describe("feed item presentation helpers", () => {
     const result = formatFeedDate(
       "2026-08-26T11:00:00.000Z",
       new Date("2026-08-26T12:00:00.000Z"),
+      "en-US",
     );
 
     expect(result.relative).toBe("1 hr. ago");

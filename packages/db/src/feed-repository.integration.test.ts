@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { createLegacyItemFingerprint } from "@feedline-monorepo/feed-ingestion";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { db } from ".";
@@ -705,6 +705,54 @@ describe("feed repository", () => {
 
     await db.delete(user).where(eq(user.id, ownerId));
     await db.delete(user).where(eq(user.id, otherOwnerId));
+  });
+
+  it("does not skip rows when received timestamps differ below millisecond precision", async () => {
+    const ownerId = `per41-precision-${randomUUID()}`;
+    await db.insert(user).values({
+      id: ownerId,
+      name: "PER-41 precision test",
+      email: `${ownerId}@example.test`,
+      emailVerified: true,
+      isAnonymous: false,
+    });
+
+    const result = await repository.upsertFeed({
+      ownerId,
+      sourceUrl: `https://example.test/per41-precision-${randomUUID()}.xml`,
+      parsedFeed: parsedFeedWithEntries([
+        parsedEntry("per41-precision-a", null, "guid", "Precision A"),
+        parsedEntry("per41-precision-b", null, "guid", "Precision B"),
+      ]),
+    });
+    const storedItems = await db
+      .select({ id: feedItem.id, identityValue: feedItem.identityValue })
+      .from(feedItem)
+      .where(eq(feedItem.feedId, result.feedId));
+    const first = storedItems.find(
+      (item) => item.identityValue === "per41-precision-a",
+    );
+    const second = storedItems.find(
+      (item) => item.identityValue === "per41-precision-b",
+    );
+    if (!first || !second) throw new Error("Expected precision fixtures");
+    await db.execute(
+      sql`update feed_item set received_at = '2026-08-26 12:00:00.000100+00'::timestamptz where id = ${first.id}`,
+    );
+    await db.execute(
+      sql`update feed_item set received_at = '2026-08-26 12:00:00.000200+00'::timestamptz where id = ${second.id}`,
+    );
+
+    const firstPage = await repository.listItems(ownerId, { limit: 1 });
+    const secondPage = await repository.listItems(ownerId, {
+      cursor: firstPage.nextCursor ?? undefined,
+      limit: 1,
+    });
+    expect(
+      new Set([...firstPage.items, ...secondPage.items].map((item) => item.id)),
+    ).toEqual(new Set([first.id, second.id]));
+
+    await db.delete(user).where(eq(user.id, ownerId));
   });
 });
 

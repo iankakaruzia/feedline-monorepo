@@ -24,7 +24,11 @@ export function getExcerpt(summary: string | null) {
   return text || "No excerpt available.";
 }
 
-export function formatFeedDate(value: string | Date, now = new Date()) {
+export function formatFeedDate(
+  value: string | Date,
+  now = new Date(),
+  locale?: string | string[],
+) {
   const date = new Date(value);
   const differenceSeconds = (date.getTime() - now.getTime()) / 1000;
   const absoluteSeconds = Math.abs(differenceSeconds);
@@ -40,14 +44,14 @@ export function formatFeedDate(value: string | Date, now = new Date()) {
             : absoluteSeconds < 31_536_000
               ? [differenceSeconds / 2_592_000, "month"]
               : [differenceSeconds / 31_536_000, "year"];
-  const relative = new Intl.RelativeTimeFormat(undefined, {
+  const relative = new Intl.RelativeTimeFormat(locale, {
     numeric: "always",
     style: "short",
   }).format(Math.round(amount), unit as Intl.RelativeTimeFormatUnit);
 
   return {
     relative,
-    full: new Intl.DateTimeFormat(undefined, {
+    full: new Intl.DateTimeFormat(locale, {
       dateStyle: "medium",
       timeStyle: "short",
     }).format(date),

@@ -1402,16 +1402,6 @@ function RouteComponent() {
               Deletion is scheduled for 10 minutes. You can undo it before then.
             </p>
             <div className="flex justify-end gap-2">
-              {subscriptionRemovalError ? (
-                <p
-                  id="remove-subscription-error"
-                  className="mr-auto text-sm"
-                  role="alert"
-                >
-                  Unable to remove this feed. The subscription was kept.{" "}
-                  {subscriptionRemovalError}
-                </p>
-              ) : null}
               <button
                 className="rounded-md border px-3 py-2 text-sm"
                 type="button"
@@ -1493,6 +1483,16 @@ function RouteComponent() {
               the retention window.
             </p>
             <div className="flex justify-end gap-2">
+              {subscriptionRemovalError ? (
+                <p
+                  id="remove-subscription-error"
+                  className="mr-auto text-sm"
+                  role="alert"
+                >
+                  Unable to remove this feed. The subscription was kept.{" "}
+                  {subscriptionRemovalError}
+                </p>
+              ) : null}
               <button
                 className="rounded-md border px-3 py-2 text-sm"
                 type="button"

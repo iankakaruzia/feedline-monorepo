@@ -30,7 +30,7 @@
 - Test: `packages/db/src/item-pagination.test.ts`
 
 **Interfaces:**
-- Produces `ITEM_PAGE_SIZE`, `ItemPageInput`, `ItemPageCursor`, `encodeItemCursor`, `decodeItemCursor`, and `itemCursorSchema` for the repository and API layers.
+- Produces `ITEM_PAGE_SIZE`, `ItemPageInput`, `ItemPageCursor`, `encodeItemCursor`, `decodeItemCursor`, `itemPageInputSchema`, and `itemPageCursorSchema` for the repository and API layers.
 - Cursor sort keys are `{ hasPublishedAt: boolean; publishedAt: string | null; receivedAt: string; id: string }`.
 
 - [ ] **Step 1: Write failing tests** for encoding round trips, dated and undated cursor payloads, malformed base64/JSON, invalid UUIDs, invalid dates, and page-size bounds.
@@ -108,7 +108,7 @@ git commit -m "feat: query mixed feed items with cursors"
 - Test: `packages/api/src/routers/ingestion-router.test.ts`
 
 **Interfaces:**
-- Consumes `feedRepository.listItems` and `itemCursorSchema`.
+- Consumes `feedRepository.listItems`, `itemPageInputSchema`, and `itemPageCursorSchema`.
 - Produces protected `trpc.ingestion.items.queryOptions(input)` with the repository response and plain `BAD_REQUEST` handling for invalid cursors.
 
 - [ ] **Step 1: Write failing router tests** asserting the server uses `ctx.ownerId`, accepts a valid cursor/limit, rejects a malformed cursor, and does not accept an owner ID input.
@@ -243,7 +243,7 @@ git commit -m "test: cover dashboard feed browsing"
 
 - [ ] **Step 1: Run lint and typecheck**.
 
-Run: `pnpm lint && pnpm check-types`
+Run: `pnpm exec biome check --changed --since main && pnpm check-types`
 
 - [ ] **Step 2: Run unit, targeted integration, build, and distribution checks**.
 

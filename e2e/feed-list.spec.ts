@@ -19,5 +19,7 @@ test("dashboard is the all-items surface and links to feed management", async ({
   await expect(page.getByText("Your reading desk is quiet")).toBeVisible();
   await page.getByRole("link", { name: "Manage feeds" }).click();
   await expect(page).toHaveURL(/\/feeds$/);
-  await expect(page.getByRole("heading", { name: "Feeds" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Feeds", exact: true }),
+  ).toBeVisible();
 });

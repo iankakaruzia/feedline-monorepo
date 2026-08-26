@@ -125,7 +125,9 @@ test("authenticated pages expose the application shell and active location", asy
   ).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("main")).toContainText("All Items");
   await page.getByRole("link", { name: "Feeds", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Feeds" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Feeds", exact: true }),
+  ).toBeVisible();
   await page.getByRole("link", { name: "Skip to main content" }).focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("main")).toBeFocused();

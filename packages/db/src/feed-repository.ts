@@ -177,8 +177,8 @@ export function createFeedRepository(database: Database) {
         )
         .orderBy(
           asc(sql`case when ${feedItem.publishedAt} is null then 1 else 0 end`),
-          desc(feedItem.publishedAt),
-          desc(feedItem.receivedAt),
+          desc(normalizedTimestamp(feedItem.publishedAt)),
+          desc(normalizedTimestamp(feedItem.receivedAt)),
           desc(feedItem.id),
         )
         .limit(page.limit + 1);
@@ -499,14 +499,14 @@ function buildItemCursorPredicate(cursor: ItemPageCursor | null) {
   if (cursor.hasPublishedAt && publishedAt) {
     return or(
       isNull(feedItem.publishedAt),
-      lt(feedItem.publishedAt, publishedAt),
+      lt(normalizedTimestamp(feedItem.publishedAt), publishedAt),
       and(
-        eq(feedItem.publishedAt, publishedAt),
-        lt(feedItem.receivedAt, receivedAt),
+        eq(normalizedTimestamp(feedItem.publishedAt), publishedAt),
+        lt(normalizedTimestamp(feedItem.receivedAt), receivedAt),
       ),
       and(
-        eq(feedItem.publishedAt, publishedAt),
-        eq(feedItem.receivedAt, receivedAt),
+        eq(normalizedTimestamp(feedItem.publishedAt), publishedAt),
+        eq(normalizedTimestamp(feedItem.receivedAt), receivedAt),
         lt(feedItem.id, cursor.id),
       ),
     );
@@ -515,10 +515,19 @@ function buildItemCursorPredicate(cursor: ItemPageCursor | null) {
   return and(
     isNull(feedItem.publishedAt),
     or(
-      lt(feedItem.receivedAt, receivedAt),
-      and(eq(feedItem.receivedAt, receivedAt), lt(feedItem.id, cursor.id)),
+      lt(normalizedTimestamp(feedItem.receivedAt), receivedAt),
+      and(
+        eq(normalizedTimestamp(feedItem.receivedAt), receivedAt),
+        lt(feedItem.id, cursor.id),
+      ),
     ),
   );
+}
+
+function normalizedTimestamp(
+  column: typeof feedItem.publishedAt | typeof feedItem.receivedAt,
+) {
+  return sql`date_trunc('milliseconds', ${column})`;
 }
 
 function compareDatesDesc(left: Date | null, right: Date | null) {
