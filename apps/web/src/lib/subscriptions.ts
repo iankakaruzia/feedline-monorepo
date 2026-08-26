@@ -18,11 +18,15 @@ export function optimisticallyUpdateSubscription<
   subscriptions: T[],
   subscriptionId: string,
   customTitle: string | null,
-  categoryId: string | null,
+  categoryId?: string | null,
 ) {
   return subscriptions.map((subscription) =>
     subscription.id === subscriptionId
-      ? { ...subscription, customTitle, categoryId }
+      ? {
+          ...subscription,
+          customTitle,
+          ...(categoryId === undefined ? {} : { categoryId }),
+        }
       : subscription,
   );
 }

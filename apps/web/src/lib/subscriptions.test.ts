@@ -38,6 +38,19 @@ describe("subscription optimistic updates", () => {
     ]);
   });
 
+  it("updates only the title when no category change is requested", () => {
+    expect(
+      optimisticallyUpdateSubscription(
+        subscriptions,
+        "subscription-1",
+        "Renamed title",
+      ),
+    ).toEqual([
+      { ...subscriptions[0], customTitle: "Renamed title" },
+      subscriptions[1],
+    ]);
+  });
+
   it("removes only the requested subscription", () => {
     expect(
       optimisticallyRemoveSubscription(subscriptions, "subscription-1"),

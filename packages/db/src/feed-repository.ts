@@ -278,10 +278,10 @@ export function createFeedRepository(database: Database) {
       ownerId: string;
       subscriptionId: string;
       customTitle: string | null;
-      categoryId: string | null;
+      categoryId?: string | null;
     }) {
       return database.transaction(async (tx) => {
-        if (input.categoryId !== null) {
+        if (input.categoryId !== undefined && input.categoryId !== null) {
           const [ownedCategory] = await tx
             .select({ id: category.id })
             .from(category)
@@ -301,7 +301,9 @@ export function createFeedRepository(database: Database) {
           .update(subscription)
           .set({
             customTitle: input.customTitle,
-            categoryId: input.categoryId,
+            ...(input.categoryId === undefined
+              ? {}
+              : { categoryId: input.categoryId }),
             updatedAt: new Date(),
           })
           .where(

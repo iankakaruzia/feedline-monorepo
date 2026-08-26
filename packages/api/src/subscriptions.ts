@@ -13,7 +13,7 @@ export const updateSubscriptionInputSchema = z.object({
     .max(120)
     .transform((value) => value || null)
     .nullable(),
-  categoryId: z.string().uuid().nullable(),
+  categoryId: z.string().uuid().nullable().optional(),
 });
 
 export const removeSubscriptionInputSchema = z.object({

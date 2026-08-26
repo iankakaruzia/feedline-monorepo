@@ -104,6 +104,7 @@ function RouteComponent() {
   const removeSubscriptionTriggerRef = useRef<HTMLButtonElement | null>(null);
   const undoButtonRef = useRef<HTMLButtonElement | null>(null);
   const categoryListRef = useRef<HTMLOListElement | null>(null);
+  const feedListRef = useRef<HTMLUListElement | null>(null);
   const dialogCloseFocusRef = useRef<"trigger" | "undo" | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const subscriptionDialogRef = useRef<HTMLDivElement | null>(null);
@@ -222,19 +223,27 @@ function RouteComponent() {
             previous,
             input.subscriptionId,
             input.customTitle,
-            input.categoryId,
           ),
         );
       }
       return { previous };
     },
-    onError: (error, _input, context) => {
+    onError: (error, input, context) => {
       setSubscriptionEditError(error.message);
       if (context?.previous) {
         queryClient.setQueryData(
           trpc.ingestion.subscriptions.queryKey(),
           context.previous,
         );
+        const previousSubscription = context.previous.find(
+          (subscription) => subscription.id === input.subscriptionId,
+        );
+        if (previousSubscription) {
+          setSubscriptionNames((current) => ({
+            ...current,
+            [input.subscriptionId]: previousSubscription.customTitle ?? "",
+          }));
+        }
       }
       void queryClient.invalidateQueries({
         queryKey: trpc.ingestion.subscriptions.queryKey(),
@@ -668,6 +677,16 @@ function RouteComponent() {
         removeSubscriptionTriggerRef.current.focus();
         return;
       }
+      const nextFeedControl =
+        feedListRef.current?.querySelector<HTMLButtonElement>(
+          "button:not(:disabled)",
+        );
+      if (nextFeedControl) {
+        nextFeedControl.focus();
+        return;
+      }
+      document.getElementById("feed-url")?.focus();
+      return;
     }
     if (deleteTriggerRef.current?.isConnected) {
       deleteTriggerRef.current.focus();
@@ -906,6 +925,7 @@ function RouteComponent() {
           <ul
             className="grid gap-3 sm:grid-cols-2"
             aria-label="Subscribed feeds"
+            ref={feedListRef}
           >
             {subscriptions.data.map((feed) => (
               <li className="flex gap-3 rounded-md border p-3" key={feed.id}>
@@ -1374,6 +1394,7 @@ function RouteComponent() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="remove-subscription-title"
+          aria-describedby="remove-subscription-description"
           tabIndex={-1}
           ref={subscriptionDialogRef}
           onKeyDown={(event) => {
@@ -1416,7 +1437,10 @@ function RouteComponent() {
             <h2 id="remove-subscription-title" className="font-medium text-lg">
               Remove {removeSubscriptionCandidate.name}?
             </h2>
-            <p className="text-muted-foreground text-sm">
+            <p
+              id="remove-subscription-description"
+              className="text-muted-foreground text-sm"
+            >
               This removes the feed from your account. Its articles, read state,
               and bookmarks stay available while the source is shared or within
               the retention window.

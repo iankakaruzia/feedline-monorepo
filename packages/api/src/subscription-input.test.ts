@@ -37,4 +37,16 @@ describe("subscription inputs", () => {
       }).customTitle,
     ).toBeNull();
   });
+
+  it("allows a title-only update without a stale category", () => {
+    expect(
+      updateSubscriptionInputSchema.parse({
+        subscriptionId: "00000000-0000-4000-8000-000000000001",
+        customTitle: "New title",
+      }),
+    ).toEqual({
+      subscriptionId: "00000000-0000-4000-8000-000000000001",
+      customTitle: "New title",
+    });
+  });
 });
