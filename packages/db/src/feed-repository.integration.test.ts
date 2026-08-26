@@ -8,6 +8,7 @@ import { db } from ".";
 import { createFeedRepository } from "./feed-repository";
 import {
   bookmark,
+  feed,
   feedItem,
   itemReadState,
   subscription,
@@ -433,6 +434,116 @@ describe("feed repository", () => {
     });
 
     await db.delete(user).where(eq(user.id, ownerId));
+  });
+
+  it("edits subscriptions and retains owner state when removing the last subscription", async () => {
+    const ownerId = `per35-${randomUUID()}`;
+    const secondOwnerId = `per35-second-${randomUUID()}`;
+    await db.insert(user).values({
+      id: ownerId,
+      name: "PER-35 test",
+      email: `${ownerId}@example.test`,
+      emailVerified: true,
+      isAnonymous: false,
+    });
+    await db.insert(user).values({
+      id: secondOwnerId,
+      name: "PER-35 second owner test",
+      email: `${secondOwnerId}@example.test`,
+      emailVerified: true,
+      isAnonymous: false,
+    });
+
+    const result = await repository.upsertFeed({
+      ownerId,
+      sourceUrl: "https://example.test/per35.xml",
+      parsedFeed: parsedFeed(
+        "Original feed",
+        "per35-item",
+        "https://example.test/per35-item",
+      ),
+      customTitle: "Original subscription",
+    });
+    const [item] = await db
+      .select()
+      .from(feedItem)
+      .where(eq(feedItem.feedId, result.feedId));
+    if (!item) throw new Error("Expected PER-35 item");
+    await repository.upsertFeed({
+      ownerId: secondOwnerId,
+      sourceUrl: "https://example.test/per35.xml",
+      parsedFeed: parsedFeed(
+        "Original feed",
+        "per35-item",
+        "https://example.test/per35-item",
+      ),
+    });
+    await db.insert(bookmark).values({ ownerId, itemId: item.id });
+    await db.insert(itemReadState).values({
+      ownerId,
+      itemId: item.id,
+      isRead: true,
+      readAt: new Date(),
+    });
+
+    await expect(
+      repository.updateSubscription({
+        ownerId,
+        subscriptionId:
+          (await repository.listSubscriptions(ownerId))[0]?.id ?? "",
+        customTitle: "Edited subscription",
+        categoryId: null,
+      }),
+    ).resolves.toMatchObject({ customTitle: "Edited subscription" });
+
+    const [subscriptionRow] = await repository.listSubscriptions(ownerId);
+    if (!subscriptionRow) throw new Error("Expected PER-35 subscription");
+    await expect(
+      repository.removeSubscription(ownerId, subscriptionRow.id),
+    ).resolves.toMatchObject({ feedId: result.feedId, orphaned: false });
+
+    await expect(
+      db.select().from(subscription).where(eq(subscription.ownerId, ownerId)),
+    ).resolves.toHaveLength(0);
+    await expect(
+      db.select().from(feedItem).where(eq(feedItem.id, item.id)),
+    ).resolves.toHaveLength(1);
+    await expect(
+      db
+        .select()
+        .from(bookmark)
+        .where(
+          and(eq(bookmark.ownerId, ownerId), eq(bookmark.itemId, item.id)),
+        ),
+    ).resolves.toHaveLength(1);
+    await expect(
+      db
+        .select()
+        .from(itemReadState)
+        .where(
+          and(
+            eq(itemReadState.ownerId, ownerId),
+            eq(itemReadState.itemId, item.id),
+          ),
+        ),
+    ).resolves.toHaveLength(1);
+    await expect(
+      db
+        .select({ orphanedAt: feed.orphanedAt })
+        .from(feed)
+        .where(eq(feed.id, result.feedId)),
+    ).resolves.toMatchObject([{ orphanedAt: null }]);
+
+    const [secondSubscription] =
+      await repository.listSubscriptions(secondOwnerId);
+    if (!secondSubscription)
+      throw new Error("Expected second PER-35 subscription");
+    await expect(
+      repository.removeSubscription(secondOwnerId, secondSubscription.id),
+    ).resolves.toMatchObject({ feedId: result.feedId, orphaned: true });
+
+    await db.delete(user).where(eq(user.id, ownerId));
+    await db.delete(user).where(eq(user.id, secondOwnerId));
   });
 });
 

@@ -3,6 +3,22 @@ import type {
   ParsedFeed,
 } from "@feedline-monorepo/feed-ingestion";
 import { parseFeed } from "@feedline-monorepo/feed-ingestion";
+import { z } from "zod";
+
+export const updateSubscriptionInputSchema = z.object({
+  subscriptionId: z.string().uuid(),
+  customTitle: z
+    .string()
+    .trim()
+    .max(120)
+    .transform((value) => value || null)
+    .nullable(),
+  categoryId: z.string().uuid().nullable(),
+});
+
+export const removeSubscriptionInputSchema = z.object({
+  subscriptionId: z.string().uuid(),
+});
 
 export type SubscriptionMetadata = {
   feedId: string;

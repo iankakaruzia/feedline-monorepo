@@ -10,7 +10,10 @@ export {
   createCategoryRepository,
   reindexCategories,
 } from "./category-repository";
-export { createFeedRepository } from "./feed-repository";
+export {
+  createFeedRepository,
+  SubscriptionNotFoundError,
+} from "./feed-repository";
 export {
   buildNavigationSnapshot,
   createNavigationRepository,

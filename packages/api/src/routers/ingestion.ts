@@ -3,6 +3,7 @@ import {
   NavigationResourceNotFoundError,
   navigationRepository,
   refreshRepository,
+  SubscriptionNotFoundError,
 } from "@feedline-monorepo/db";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
@@ -11,7 +12,12 @@ import {
   assignCategoryInputSchema,
   navigationResourceError,
 } from "../navigation";
-import { createSubscriptionService, SubscriptionError } from "../subscriptions";
+import {
+  createSubscriptionService,
+  removeSubscriptionInputSchema,
+  SubscriptionError,
+  updateSubscriptionInputSchema,
+} from "../subscriptions";
 
 export const ingestionRouter = router({
   health: protectedProcedure.query(({ ctx }) =>
@@ -35,6 +41,36 @@ export const ingestionRouter = router({
       } catch (error) {
         if (error instanceof NavigationResourceNotFoundError) {
           throw navigationResourceError(error.message);
+        }
+        throw error;
+      }
+    }),
+  updateSubscription: protectedProcedure
+    .input(updateSubscriptionInputSchema)
+    .mutation(async ({ ctx, input }) => {
+      try {
+        return await feedRepository.updateSubscription({
+          ownerId: ctx.ownerId,
+          ...input,
+        });
+      } catch (error) {
+        if (error instanceof SubscriptionNotFoundError) {
+          throw new TRPCError({ code: "NOT_FOUND", message: error.message });
+        }
+        throw error;
+      }
+    }),
+  removeSubscription: protectedProcedure
+    .input(removeSubscriptionInputSchema)
+    .mutation(async ({ ctx, input }) => {
+      try {
+        return await feedRepository.removeSubscription(
+          ctx.ownerId,
+          input.subscriptionId,
+        );
+      } catch (error) {
+        if (error instanceof SubscriptionNotFoundError) {
+          throw new TRPCError({ code: "NOT_FOUND", message: error.message });
         }
         throw error;
       }

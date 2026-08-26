@@ -14,7 +14,11 @@ import {
   renameCategoryOptimistically,
   restoreCategoryOptimistically,
 } from "@/lib/preferences";
-import { optimisticallyAssignCategory } from "@/lib/subscriptions";
+import {
+  optimisticallyAssignCategory,
+  optimisticallyRemoveSubscription,
+  optimisticallyUpdateSubscription,
+} from "@/lib/subscriptions";
 import { scheduleUndoExpiration } from "@/lib/undo";
 
 const TIME_ZONE_OPTIONS = ["UTC", ...Intl.supportedValuesOf("timeZone")];
@@ -69,6 +73,20 @@ function RouteComponent() {
     null,
   );
   const [assignmentError, setAssignmentError] = useState<string | null>(null);
+  const [subscriptionEditError, setSubscriptionEditError] = useState<
+    string | null
+  >(null);
+  const [subscriptionRemovalError, setSubscriptionRemovalError] = useState<
+    string | null
+  >(null);
+  const [subscriptionNames, setSubscriptionNames] = useState<
+    Record<string, string>
+  >({});
+  const [removeSubscriptionCandidate, setRemoveSubscriptionCandidate] =
+    useState<{
+      id: string;
+      name: string;
+    } | null>(null);
   const [renameNames, setRenameNames] = useState<Record<string, string>>({});
   const [categoryErrors, setCategoryErrors] = useState<Record<string, string>>(
     {},
@@ -83,10 +101,13 @@ function RouteComponent() {
     until: Date;
   } | null>(null);
   const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const removeSubscriptionTriggerRef = useRef<HTMLButtonElement | null>(null);
   const undoButtonRef = useRef<HTMLButtonElement | null>(null);
   const categoryListRef = useRef<HTMLOListElement | null>(null);
   const dialogCloseFocusRef = useRef<"trigger" | "undo" | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const subscriptionDialogRef = useRef<HTMLDivElement | null>(null);
+  const subscriptionDialogCloseFocusRef = useRef(false);
   const undoCategoryRef = useRef<{
     id: string;
     name: string;
@@ -176,6 +197,113 @@ function RouteComponent() {
       queryClient.setQueryData(trpc.ingestion.navigation.queryKey(), snapshot);
       void queryClient.invalidateQueries({
         queryKey: trpc.ingestion.subscriptions.queryKey(),
+      });
+    },
+  });
+
+  const updateSubscriptionOptions =
+    trpc.ingestion.updateSubscription.mutationOptions();
+  const updateSubscriptionMutation = useMutation({
+    mutationKey: updateSubscriptionOptions.mutationKey,
+    mutationFn: updateSubscriptionOptions.mutationFn,
+    onMutate: async (input) => {
+      setSubscriptionEditError(null);
+      setSubscriptionMessage(null);
+      await queryClient.cancelQueries({
+        queryKey: trpc.ingestion.subscriptions.queryKey(),
+      });
+      const previous = queryClient.getQueryData(
+        trpc.ingestion.subscriptions.queryKey(),
+      );
+      if (previous) {
+        queryClient.setQueryData(
+          trpc.ingestion.subscriptions.queryKey(),
+          optimisticallyUpdateSubscription(
+            previous,
+            input.subscriptionId,
+            input.customTitle,
+            input.categoryId,
+          ),
+        );
+      }
+      return { previous };
+    },
+    onError: (error, _input, context) => {
+      setSubscriptionEditError(error.message);
+      if (context?.previous) {
+        queryClient.setQueryData(
+          trpc.ingestion.subscriptions.queryKey(),
+          context.previous,
+        );
+      }
+      void queryClient.invalidateQueries({
+        queryKey: trpc.ingestion.subscriptions.queryKey(),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: trpc.ingestion.navigation.queryKey(),
+      });
+    },
+    onSuccess: (_result, input) => {
+      setSubscriptionNames((current) => ({
+        ...current,
+        [input.subscriptionId]: input.customTitle ?? "",
+      }));
+      setSubscriptionMessage("Feed subscription updated.");
+      void queryClient.invalidateQueries({
+        queryKey: trpc.ingestion.subscriptions.queryKey(),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: trpc.ingestion.navigation.queryKey(),
+      });
+    },
+  });
+
+  const removeSubscriptionOptions =
+    trpc.ingestion.removeSubscription.mutationOptions();
+  const removeSubscriptionMutation = useMutation({
+    mutationKey: removeSubscriptionOptions.mutationKey,
+    mutationFn: removeSubscriptionOptions.mutationFn,
+    onMutate: async (input) => {
+      setSubscriptionRemovalError(null);
+      setSubscriptionMessage(null);
+      await queryClient.cancelQueries({
+        queryKey: trpc.ingestion.subscriptions.queryKey(),
+      });
+      const previous = queryClient.getQueryData(
+        trpc.ingestion.subscriptions.queryKey(),
+      );
+      if (previous) {
+        queryClient.setQueryData(
+          trpc.ingestion.subscriptions.queryKey(),
+          optimisticallyRemoveSubscription(previous, input.subscriptionId),
+        );
+      }
+      return { previous };
+    },
+    onError: (error, _input, context) => {
+      setSubscriptionRemovalError(error.message);
+      if (context?.previous) {
+        queryClient.setQueryData(
+          trpc.ingestion.subscriptions.queryKey(),
+          context.previous,
+        );
+      }
+      void queryClient.invalidateQueries({
+        queryKey: trpc.ingestion.subscriptions.queryKey(),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: trpc.ingestion.navigation.queryKey(),
+      });
+    },
+    onSuccess: () => {
+      setRemoveSubscriptionCandidate(null);
+      subscriptionDialogCloseFocusRef.current = true;
+      setSubscriptionMessage("Feed subscription removed.");
+      void queryClient.invalidateQueries({
+        queryKey: trpc.ingestion.subscriptions.queryKey(),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: trpc.ingestion.navigation.queryKey(),
       });
     },
   });
@@ -515,11 +643,17 @@ function RouteComponent() {
     renameMutation.isPending ||
     deleteMutation.isPending ||
     undoMutation.isPending ||
-    assignmentMutation.isPending;
+    assignmentMutation.isPending ||
+    updateSubscriptionMutation.isPending ||
+    removeSubscriptionMutation.isPending;
 
   useEffect(() => {
     if (deleteCandidate) {
       dialogRef.current?.focus();
+      return;
+    }
+    if (removeSubscriptionCandidate) {
+      subscriptionDialogRef.current?.focus();
       return;
     }
     const focusIntent = dialogCloseFocusRef.current;
@@ -528,6 +662,13 @@ function RouteComponent() {
       undoButtonRef.current?.focus();
       return;
     }
+    if (subscriptionDialogCloseFocusRef.current) {
+      subscriptionDialogCloseFocusRef.current = false;
+      if (removeSubscriptionTriggerRef.current?.isConnected) {
+        removeSubscriptionTriggerRef.current.focus();
+        return;
+      }
+    }
     if (deleteTriggerRef.current?.isConnected) {
       deleteTriggerRef.current.focus();
       return;
@@ -535,7 +676,7 @@ function RouteComponent() {
     categoryListRef.current
       ?.querySelector<HTMLButtonElement>("button:not(:disabled)")
       ?.focus();
-  }, [deleteCandidate, undo]);
+  }, [deleteCandidate, removeSubscriptionCandidate, undo]);
 
   const updatePreference = (patch: {
     layout?: "comfortable" | "compact" | "split";
@@ -597,6 +738,19 @@ function RouteComponent() {
     deleteMutation.mutate({
       revision: preferences.data.revision,
       categoryId: deleteCandidate.id,
+    });
+  };
+
+  const submitSubscriptionEdit = (
+    event: React.FormEvent<HTMLFormElement>,
+    feed: NonNullable<typeof subscriptions.data>[number],
+  ) => {
+    event.preventDefault();
+    if (updateSubscriptionMutation.isPending) return;
+    updateSubscriptionMutation.mutate({
+      subscriptionId: feed.id,
+      customTitle: subscriptionNames[feed.id]?.trim() || null,
+      categoryId: feed.categoryId,
     });
   };
 
@@ -803,12 +957,74 @@ function RouteComponent() {
                       </select>
                     </label>
                   ) : null}
+                  <form
+                    className="mt-3 flex flex-col gap-2 sm:flex-row"
+                    onSubmit={(event) => submitSubscriptionEdit(event, feed)}
+                  >
+                    <label
+                      className="grid min-w-0 flex-1 gap-1 text-sm"
+                      htmlFor={`subscription-title-${feed.id}`}
+                    >
+                      Custom title for {feed.title}
+                      <input
+                        className="min-w-0 rounded-md border bg-background px-2 py-1 text-sm"
+                        id={`subscription-title-${feed.id}`}
+                        name={`subscription-${feed.id}-title`}
+                        autoComplete="off"
+                        value={
+                          subscriptionNames[feed.id] ?? feed.customTitle ?? ""
+                        }
+                        disabled={isSaving}
+                        placeholder={feed.title}
+                        onChange={(event) =>
+                          setSubscriptionNames((current) => ({
+                            ...current,
+                            [feed.id]: event.target.value,
+                          }))
+                        }
+                      />
+                    </label>
+                    <button
+                      className="rounded-md border px-3 py-2 text-sm"
+                      type="submit"
+                      disabled={isSaving}
+                    >
+                      Save feed
+                    </button>
+                    <button
+                      className="rounded-md border px-3 py-2 text-sm"
+                      type="button"
+                      disabled={isSaving}
+                      aria-label={`Remove ${feed.customTitle ?? feed.title}`}
+                      onClick={(event) => {
+                        removeSubscriptionTriggerRef.current =
+                          event.currentTarget;
+                        setSubscriptionRemovalError(null);
+                        setRemoveSubscriptionCandidate({
+                          id: feed.id,
+                          name: feed.customTitle ?? feed.title,
+                        });
+                      }}
+                    >
+                      Remove
+                    </button>
+                  </form>
                 </div>
               </li>
             ))}
           </ul>
         ) : null}
         {assignmentError ? <p role="alert">{assignmentError}</p> : null}
+        {subscriptionEditError ? (
+          <p role="alert">
+            Unable to update this feed. {subscriptionEditError}
+          </p>
+        ) : null}
+        {subscriptionRemovalError ? (
+          <p role="alert">
+            Unable to remove this feed. The subscription was kept. Try again.
+          </p>
+        ) : null}
       </section>
 
       <section
@@ -1147,6 +1363,87 @@ function RouteComponent() {
                 aria-label={`Confirm delete ${deleteCandidate.name}`}
               >
                 Confirm delete
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {removeSubscriptionCandidate ? (
+        <div
+          className="fixed inset-0 grid place-items-center bg-black/40 p-6"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="remove-subscription-title"
+          tabIndex={-1}
+          ref={subscriptionDialogRef}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              subscriptionDialogCloseFocusRef.current = true;
+              setRemoveSubscriptionCandidate(null);
+              return;
+            }
+            if (event.key !== "Tab" || !subscriptionDialogRef.current) return;
+            const focusable = Array.from(
+              subscriptionDialogRef.current.querySelectorAll<HTMLElement>(
+                'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+              ),
+            );
+            if (focusable.length === 0) {
+              event.preventDefault();
+              subscriptionDialogRef.current.focus();
+              return;
+            }
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (
+              event.shiftKey &&
+              (document.activeElement === first ||
+                document.activeElement === subscriptionDialogRef.current)
+            ) {
+              event.preventDefault();
+              last.focus();
+            } else if (
+              !event.shiftKey &&
+              (document.activeElement === last ||
+                document.activeElement === subscriptionDialogRef.current)
+            ) {
+              event.preventDefault();
+              first.focus();
+            }
+          }}
+        >
+          <div className="w-full max-w-md space-y-4 rounded-lg bg-background p-6 shadow-lg">
+            <h2 id="remove-subscription-title" className="font-medium text-lg">
+              Remove {removeSubscriptionCandidate.name}?
+            </h2>
+            <p className="text-muted-foreground text-sm">
+              This removes the feed from your account. Its articles, read state,
+              and bookmarks stay available while the source is shared or within
+              the retention window.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                className="rounded-md border px-3 py-2 text-sm"
+                type="button"
+                onClick={() => {
+                  subscriptionDialogCloseFocusRef.current = true;
+                  setRemoveSubscriptionCandidate(null);
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                className="rounded-md border px-3 py-2 text-sm"
+                type="button"
+                disabled={isSaving}
+                aria-label={`Confirm remove ${removeSubscriptionCandidate.name}`}
+                onClick={() =>
+                  removeSubscriptionMutation.mutate({
+                    subscriptionId: removeSubscriptionCandidate.id,
+                  })
+                }
+              >
+                Confirm remove
               </button>
             </div>
           </div>

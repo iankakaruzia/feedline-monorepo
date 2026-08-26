@@ -8,7 +8,7 @@ import { and, asc, eq, isNotNull, ne, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import type * as schema from "./schema";
-import { feed, feedItem, subscription } from "./schema";
+import { category, feed, feedItem, subscription } from "./schema";
 
 type ExistingItem = typeof feedItem.$inferSelect;
 type Database = NodePgDatabase<typeof schema>;
@@ -50,6 +50,13 @@ export type UpsertFeedResult = {
   insertedCount: number;
   updatedCount: number;
 };
+
+export class SubscriptionNotFoundError extends Error {
+  constructor(message = "Subscription was not found") {
+    super(message);
+    this.name = "SubscriptionNotFoundError";
+  }
+}
 
 export function findMatchingItem(
   existing: ExistingItem[],
@@ -166,6 +173,11 @@ export function createFeedRepository(database: Database) {
           })
           .returning({ id: subscription.id });
 
+        await tx
+          .update(feed)
+          .set({ orphanedAt: null, updatedAt: new Date() })
+          .where(eq(feed.id, savedFeed.id));
+
         await tx.execute(
           sql`SELECT pg_advisory_xact_lock(hashtext(${savedFeed.id}))`,
         );
@@ -259,6 +271,78 @@ export function createFeedRepository(database: Database) {
           insertedCount,
           updatedCount,
         };
+      });
+    },
+
+    async updateSubscription(input: {
+      ownerId: string;
+      subscriptionId: string;
+      customTitle: string | null;
+      categoryId: string | null;
+    }) {
+      return database.transaction(async (tx) => {
+        if (input.categoryId !== null) {
+          const [ownedCategory] = await tx
+            .select({ id: category.id })
+            .from(category)
+            .where(
+              and(
+                eq(category.ownerId, input.ownerId),
+                eq(category.id, input.categoryId),
+                sql`${category.pendingDeleteAt} is null`,
+              ),
+            )
+            .limit(1);
+          if (!ownedCategory)
+            throw new SubscriptionNotFoundError("Category was not found");
+        }
+
+        const [updated] = await tx
+          .update(subscription)
+          .set({
+            customTitle: input.customTitle,
+            categoryId: input.categoryId,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(subscription.ownerId, input.ownerId),
+              eq(subscription.id, input.subscriptionId),
+            ),
+          )
+          .returning();
+        if (!updated) throw new SubscriptionNotFoundError();
+        return updated;
+      });
+    },
+
+    async removeSubscription(ownerId: string, subscriptionId: string) {
+      return database.transaction(async (tx) => {
+        const [removed] = await tx
+          .delete(subscription)
+          .where(
+            and(
+              eq(subscription.ownerId, ownerId),
+              eq(subscription.id, subscriptionId),
+            ),
+          )
+          .returning({ feedId: subscription.feedId });
+        if (!removed) throw new SubscriptionNotFoundError();
+
+        const remaining = await tx
+          .select({ id: subscription.id })
+          .from(subscription)
+          .where(eq(subscription.feedId, removed.feedId))
+          .limit(1);
+        const orphaned = remaining.length === 0;
+        await tx
+          .update(feed)
+          .set({
+            orphanedAt: orphaned ? new Date() : null,
+            updatedAt: new Date(),
+          })
+          .where(eq(feed.id, removed.feedId));
+        return { feedId: removed.feedId, orphaned };
       });
     },
   };
