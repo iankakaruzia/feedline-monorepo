@@ -20,6 +20,7 @@ import {
   renameCategoryOptimistically,
   restoreCategoryOptimistically,
 } from "@/lib/preferences";
+import { retryStatusMessage } from "@/lib/refresh-status";
 import {
   optimisticallyAssignCategory,
   optimisticallyRemoveSubscription,
@@ -281,10 +282,8 @@ function RouteComponent() {
       setSubscriptionError(null);
       setSubscriptionMessage(null);
     },
-    onSuccess: () => {
-      setSubscriptionMessage(
-        "Feed retry queued. The feed will be checked in the background.",
-      );
+    onSuccess: (result) => {
+      setSubscriptionMessage(retryStatusMessage(result));
       void queryClient.invalidateQueries({
         queryKey: trpc.ingestion.subscriptions.queryKey(),
       });
