@@ -96,6 +96,102 @@ test("sign-up persists the session through refresh and sign-out returns home", a
   await expect(page.getByRole("button", { name: "Sign In" })).toBeVisible();
 });
 
+test("authenticated pages expose the application shell and active location", async ({
+  page,
+}) => {
+  const email = `shell-${Date.now()}@example.com`;
+
+  await page.goto("/login");
+  await page.getByRole("button", { name: "Need an account? Sign Up" }).click();
+  await page.getByLabel("Name").fill("Shell User");
+  await page.getByLabel("Email").fill(email);
+  await page
+    .getByLabel("Password", { exact: true })
+    .fill("correct horse battery staple");
+  await page.getByRole("button", { name: "Sign Up" }).click();
+
+  await expect(
+    page.getByRole("complementary").getByText("Feedline", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("complementary")).toBeVisible();
+  await expect(
+    page.getByRole("navigation", { name: "Application" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("navigation", { name: "Application" }).getByRole("link", {
+      name: "Dashboard",
+      exact: true,
+    }),
+  ).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("main")).toContainText("Reading preferences");
+  await page.getByRole("link", { name: "Skip to main content" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("main")).toBeFocused();
+});
+
+test("desktop sidebar can collapse without removing navigation", async ({
+  page,
+}) => {
+  const email = `shell-collapse-${Date.now()}@example.com`;
+
+  await page.goto("/login");
+  await page.getByRole("button", { name: "Need an account? Sign Up" }).click();
+  await page.getByLabel("Name").fill("Collapse User");
+  await page.getByLabel("Email").fill(email);
+  await page
+    .getByLabel("Password", { exact: true })
+    .fill("correct horse battery staple");
+  await page.getByRole("button", { name: "Sign Up" }).click();
+
+  const sidebar = page.getByRole("complementary");
+  await expect(sidebar).toHaveAttribute("data-collapsed", "false");
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  await expect(sidebar).toHaveAttribute("data-collapsed", "true");
+  await expect(
+    page.getByRole("navigation", { name: "Application" }).getByRole("link", {
+      name: "Dashboard",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Expand sidebar" }),
+  ).toBeVisible();
+});
+
+test("mobile navigation is disclosed from a labeled menu button", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const email = `shell-mobile-${Date.now()}@example.com`;
+
+  await page.goto("/login");
+  await page.getByRole("button", { name: "Need an account? Sign Up" }).click();
+  await page.getByLabel("Name").fill("Mobile User");
+  await page.getByLabel("Email").fill(email);
+  await page
+    .getByLabel("Password", { exact: true })
+    .fill("correct horse battery staple");
+  await page.getByRole("button", { name: "Sign Up" }).click();
+
+  const menuButton = page.getByRole("button", { name: /navigation/ });
+  await expect(menuButton).toHaveAttribute("aria-expanded", "false");
+  await expect(
+    page.getByRole("navigation", { name: "Application" }),
+  ).toBeHidden();
+  await menuButton.click();
+  await expect(menuButton).toHaveAttribute("aria-expanded", "true");
+  await expect(
+    page.getByRole("navigation", { name: "Application" }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(menuButton).toHaveAttribute("aria-expanded", "false");
+});
+
 test("dashboard preferences persist through reload and announce success", async ({
   page,
 }) => {

@@ -5,6 +5,7 @@ import {
   createRootRouteWithContext,
   HeadContent,
   Outlet,
+  useRouterState,
 } from "@tanstack/react-router";
 import { TanStackRouterDevtools } from "@tanstack/react-router-devtools";
 
@@ -41,6 +42,11 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
 });
 
 function RootComponent() {
+  const isApplicationRoute = useRouterState({
+    select: (state) =>
+      state.matches.some((match) => match.routeId === "/_auth"),
+  });
+
   return (
     <>
       <HeadContent />
@@ -57,9 +63,17 @@ function RootComponent() {
         >
           Skip to main content
         </a>
-        <div className="grid h-svh grid-rows-[auto_1fr]">
-          <Header />
-          <main id="main-content" className="min-h-0 overflow-auto">
+        <div
+          className={
+            isApplicationRoute ? "h-svh" : "grid h-svh grid-rows-[auto_1fr]"
+          }
+        >
+          {isApplicationRoute ? null : <Header />}
+          <main
+            id="main-content"
+            className="min-h-0 overflow-auto"
+            tabIndex={-1}
+          >
             <Outlet />
           </main>
         </div>
