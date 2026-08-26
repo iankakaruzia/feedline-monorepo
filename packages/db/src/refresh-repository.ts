@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, isNull, lte, or, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-
+import { deriveFeedHealth } from "./feed-health";
 import type * as schema from "./schema";
 import { feed, feedFetchAttempt, subscription } from "./schema";
 
@@ -61,6 +61,51 @@ export function createRefreshRepository(database: Database) {
         .update(feed)
         .set({ nextFetchAt: now, retryAt: null, updatedAt: now })
         .where(eq(feed.id, feedId));
+    },
+
+    async retryFeed(input: {
+      ownerId: string;
+      subscriptionId: string;
+      now: Date;
+    }): Promise<false | "queued" | "in_progress"> {
+      const [ownedFeed] = await database
+        .select({
+          feedId: subscription.feedId,
+          leaseExpiresAt: feed.leaseExpiresAt,
+        })
+        .from(subscription)
+        .innerJoin(feed, eq(subscription.feedId, feed.id))
+        .where(
+          and(
+            eq(subscription.id, input.subscriptionId),
+            eq(subscription.ownerId, input.ownerId),
+          ),
+        )
+        .limit(1);
+      if (!ownedFeed) return false;
+      const [updated] = await database
+        .update(feed)
+        .set({ nextFetchAt: input.now, retryAt: null, updatedAt: input.now })
+        .where(
+          and(
+            eq(feed.id, ownedFeed.feedId),
+            or(
+              isNull(feed.leaseExpiresAt),
+              lte(feed.leaseExpiresAt, input.now),
+            ),
+          ),
+        )
+        .returning({ id: feed.id });
+      // A currently leased refresh already represents the requested retry.
+      if (updated) return "queued";
+      const [current] = await database
+        .select({ leaseExpiresAt: feed.leaseExpiresAt })
+        .from(feed)
+        .where(eq(feed.id, ownedFeed.feedId))
+        .limit(1);
+      return current?.leaseExpiresAt && current.leaseExpiresAt > input.now
+        ? "in_progress"
+        : false;
     },
 
     async renewLease(input: {
@@ -155,14 +200,24 @@ export function createRefreshRepository(database: Database) {
     },
 
     async healthSummary(ownerId: string) {
-      const counts = await database
-        .select({ health: feed.health, count: sql<number>`count(*)` })
+      const rows = await database
+        .select({
+          health: feed.health,
+          lastSuccessfulFetchAt: feed.lastSuccessfulFetchAt,
+        })
         .from(feed)
         .innerJoin(subscription, eq(subscription.feedId, feed.id))
-        .where(eq(subscription.ownerId, ownerId))
-        .groupBy(feed.health);
-      const attempts = await database
-        .select({
+        .where(eq(subscription.ownerId, ownerId));
+      const counts = new Map<string, number>();
+      for (const row of rows) {
+        const health = deriveFeedHealth({
+          storedHealth: row.health,
+          lastSuccessfulFetchAt: row.lastSuccessfulFetchAt,
+        });
+        counts.set(health, (counts.get(health) ?? 0) + 1);
+      }
+      const recentAttempts = await database
+        .selectDistinctOn([feedFetchAttempt.feedId], {
           feedId: feedFetchAttempt.feedId,
           startedAt: feedFetchAttempt.startedAt,
           finishedAt: feedFetchAttempt.finishedAt,
@@ -181,22 +236,24 @@ export function createRefreshRepository(database: Database) {
           subscription,
           eq(subscription.feedId, feedFetchAttempt.feedId),
         )
-        .where(eq(subscription.ownerId, ownerId))
-        .orderBy(desc(feedFetchAttempt.startedAt))
+        .where(
+          and(
+            eq(subscription.ownerId, ownerId),
+            sql`${feedFetchAttempt.outcome} not in ('success', 'not_modified')`,
+          ),
+        )
+        .orderBy(asc(feedFetchAttempt.feedId), desc(feedFetchAttempt.startedAt))
         .limit(100);
       return {
-        counts: counts.map((row) => ({
-          health: row.health,
-          count: Number(row.count),
-        })),
-        recentAttempts: attempts,
-        slowAttempts: attempts.filter(
+        counts: [...counts].map(([health, count]) => ({ health, count })),
+        recentAttempts,
+        slowAttempts: recentAttempts.filter(
           (attempt) => (attempt.durationMs ?? 0) >= 5_000,
         ),
-        rateLimitedAttempts: attempts.filter(
+        rateLimitedAttempts: recentAttempts.filter(
           (attempt) => attempt.errorCategory === "rate_limited",
         ),
-        failedAttempts: attempts.filter(
+        failedAttempts: recentAttempts.filter(
           (attempt) =>
             attempt.outcome !== "success" && attempt.outcome !== "not_modified",
         ),

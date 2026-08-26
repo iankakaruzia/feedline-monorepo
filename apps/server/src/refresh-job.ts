@@ -182,6 +182,7 @@ async function processFeedWithLease(
       lastSuccessfulFetchAt: finishedAt,
       health: "active",
       failureCount: 0,
+      likelyPermanentFailureAt: null,
     });
     return persisted !== false;
   }
@@ -222,6 +223,7 @@ async function processFeedWithLease(
       lastSuccessfulFetchAt: finishedAt,
       health: "active",
       failureCount: 0,
+      likelyPermanentFailureAt: null,
     });
     return persisted !== false;
   } catch (error) {

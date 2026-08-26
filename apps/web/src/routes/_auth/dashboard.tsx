@@ -1,5 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
+import {
+  AlertCircle,
+  CheckCircle2,
+  RefreshCw,
+  TriangleAlert,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   applyCategoryOrder,
@@ -58,6 +64,66 @@ function countLabel(count: number) {
   return count > 99 ? "99+" : String(count);
 }
 
+function FeedHealth({
+  health,
+  lastSuccessfulFetchAt,
+  errorCategory,
+  likelyPermanentFailureAt,
+}: {
+  health: "active" | "stale" | "error";
+  lastSuccessfulFetchAt: Date | string | null;
+  errorCategory: string | null;
+  likelyPermanentFailureAt: Date | string | null;
+}) {
+  const details =
+    health === "active"
+      ? { label: "Active", className: "text-emerald-600", Icon: CheckCircle2 }
+      : health === "stale"
+        ? { label: "Stale", className: "text-amber-600", Icon: TriangleAlert }
+        : { label: "Error", className: "text-destructive", Icon: AlertCircle };
+  const failure =
+    health === "error"
+      ? likelyPermanentFailureAt
+        ? errorCategory === "not_found"
+          ? "Permanent 404 failure. This feed may no longer be available."
+          : "Permanent policy failure. Check the feed URL or access policy."
+        : errorCategory === "timeout"
+          ? "Temporary timeout. Automatic retry is scheduled."
+          : errorCategory === "network"
+            ? "Temporary network failure. Automatic retry is scheduled."
+            : errorCategory === "server_error"
+              ? "Temporary server error (5xx). Automatic retry is scheduled."
+              : errorCategory === "rate_limited"
+                ? "The feed asked us to slow down. Automatic retry is scheduled."
+                : errorCategory === "malformed_feed"
+                  ? "The feed response was malformed. Automatic retry is scheduled."
+                  : "Temporary feed failure. Automatic retry is scheduled."
+      : null;
+  return (
+    <div className="mt-2 grid gap-1 text-xs">
+      <span
+        className={`flex items-center gap-1 font-medium ${details.className}`}
+      >
+        <details.Icon aria-hidden="true" size={14} />
+        <span>{details.label}</span>
+      </span>
+      <span className="text-muted-foreground">
+        {lastSuccessfulFetchAt
+          ? `Last successful fetch: ${formatDate(lastSuccessfulFetchAt)}`
+          : "No successful fetch yet"}
+      </span>
+      {failure ? <span className="text-destructive">{failure}</span> : null}
+    </div>
+  );
+}
+
+function formatDate(value: Date | string) {
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(value));
+}
+
 function RouteComponent() {
   const { session } = Route.useRouteContext();
   const queryClient = useQueryClient();
@@ -71,6 +137,9 @@ function RouteComponent() {
   );
   const [subscriptionMessage, setSubscriptionMessage] = useState<string | null>(
     null,
+  );
+  const [retryingFeeds, setRetryingFeeds] = useState<Record<string, boolean>>(
+    {},
   );
   const [assignmentError, setAssignmentError] = useState<string | null>(null);
   const [subscriptionEditError, setSubscriptionEditError] = useState<
@@ -128,6 +197,7 @@ function RouteComponent() {
   const privateData = useQuery(trpc.privateData.queryOptions());
   const subscriptions = useQuery(trpc.ingestion.subscriptions.queryOptions());
   const navigation = useQuery(trpc.ingestion.navigation.queryOptions());
+  const health = useQuery(trpc.ingestion.health.queryOptions());
   const subscriptionOptions = trpc.ingestion.subscribe.mutationOptions();
   const subscriptionMutation = useMutation({
     mutationKey: subscriptionOptions.mutationKey,
@@ -199,6 +269,37 @@ function RouteComponent() {
       void queryClient.invalidateQueries({
         queryKey: trpc.ingestion.subscriptions.queryKey(),
       });
+    },
+  });
+
+  const retryOptions = trpc.ingestion.retry.mutationOptions();
+  const retryMutation = useMutation({
+    mutationKey: retryOptions.mutationKey,
+    mutationFn: retryOptions.mutationFn,
+    onMutate: ({ subscriptionId }) => {
+      setRetryingFeeds((current) => ({ ...current, [subscriptionId]: true }));
+      setSubscriptionError(null);
+      setSubscriptionMessage(null);
+    },
+    onSuccess: () => {
+      setSubscriptionMessage(
+        "Feed retry queued. The feed will be checked in the background.",
+      );
+      void queryClient.invalidateQueries({
+        queryKey: trpc.ingestion.subscriptions.queryKey(),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: trpc.ingestion.health.queryKey(),
+      });
+    },
+    onError: (error) => {
+      setSubscriptionError(`Unable to queue feed retry. ${error.message}`);
+    },
+    onSettled: (_data, _error, { subscriptionId }) => {
+      setRetryingFeeds((current) => ({
+        ...current,
+        [subscriptionId]: false,
+      }));
     },
   });
 
@@ -863,6 +964,26 @@ function RouteComponent() {
             Add a feed URL and we will check it before saving.
           </p>
         </div>
+        {health.data ? (
+          <section
+            aria-labelledby="feed-health-summary"
+            className="rounded-md border p-3"
+          >
+            <h3 id="feed-health-summary" className="font-medium text-sm">
+              Feed health
+            </h3>
+            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+              {(["active", "stale", "error"] as const).map((healthName) => (
+                <span key={healthName}>
+                  {health.data.counts.find(
+                    (entry) => entry.health === healthName,
+                  )?.count ?? 0}{" "}
+                  {healthName}
+                </span>
+              ))}
+            </div>
+          </section>
+        ) : null}
         <label className="grid gap-2 text-sm" htmlFor="feed-url">
           Feed URL
         </label>
@@ -953,6 +1074,25 @@ function RouteComponent() {
                   >
                     {feed.canonicalUrl}
                   </a>
+                  <FeedHealth
+                    health={feed.health}
+                    lastSuccessfulFetchAt={feed.lastSuccessfulFetchAt}
+                    errorCategory={feed.errorCategory}
+                    likelyPermanentFailureAt={feed.likelyPermanentFailureAt}
+                  />
+                  <button
+                    className="mt-3 inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm"
+                    type="button"
+                    disabled={retryingFeeds[feed.id] === true}
+                    aria-busy={retryingFeeds[feed.id] === true}
+                    aria-label={`Retry ${feed.customTitle ?? feed.title}`}
+                    onClick={() =>
+                      retryMutation.mutate({ subscriptionId: feed.id })
+                    }
+                  >
+                    <RefreshCw aria-hidden="true" size={14} />
+                    {retryingFeeds[feed.id] ? "Queueing retry…" : "Retry feed"}
+                  </button>
                   {preferences.data ? (
                     <label className="mt-3 grid gap-1 text-sm">
                       Category for {feed.customTitle ?? feed.title}

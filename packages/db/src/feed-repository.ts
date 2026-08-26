@@ -4,11 +4,17 @@ import {
   createLegacyItemFingerprint,
   normalizeCanonicalUrl,
 } from "@feedline-monorepo/feed-ingestion";
-import { and, asc, eq, isNotNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-
+import { deriveFeedHealth } from "./feed-health";
 import type * as schema from "./schema";
-import { category, feed, feedItem, subscription } from "./schema";
+import {
+  category,
+  feed,
+  feedFetchAttempt,
+  feedItem,
+  subscription,
+} from "./schema";
 
 type ExistingItem = typeof feedItem.$inferSelect;
 type Database = NodePgDatabase<typeof schema>;
@@ -98,7 +104,7 @@ export function findMatchingItem(
 export function createFeedRepository(database: Database) {
   return {
     async listSubscriptions(ownerId: string) {
-      return database
+      const rows = await database
         .select({
           id: subscription.id,
           feedId: feed.id,
@@ -109,11 +115,46 @@ export function createFeedRepository(database: Database) {
           iconUrl: feed.iconUrl,
           categoryId: subscription.categoryId,
           customTitle: subscription.customTitle,
+          health: feed.health,
+          lastSuccessfulFetchAt: feed.lastSuccessfulFetchAt,
+          likelyPermanentFailureAt: feed.likelyPermanentFailureAt,
+          failureCount: feed.failureCount,
         })
         .from(subscription)
         .innerJoin(feed, eq(subscription.feedId, feed.id))
         .where(eq(subscription.ownerId, ownerId))
         .orderBy(asc(subscription.createdAt), asc(subscription.id));
+      const feedIds = rows.map((row) => row.feedId);
+      if (feedIds.length === 0) return [];
+      const failures = await database
+        .selectDistinctOn([feedFetchAttempt.feedId], {
+          feedId: feedFetchAttempt.feedId,
+          errorCategory: feedFetchAttempt.errorCategory,
+          outcome: feedFetchAttempt.outcome,
+        })
+        .from(feedFetchAttempt)
+        .where(
+          and(
+            inArray(feedFetchAttempt.feedId, feedIds),
+            sql`${feedFetchAttempt.outcome} not in ('success', 'not_modified')`,
+          ),
+        )
+        .orderBy(
+          asc(feedFetchAttempt.feedId),
+          desc(feedFetchAttempt.startedAt),
+        );
+      const latestFailure = new Map<string, (typeof failures)[number]>();
+      for (const failure of failures) {
+        latestFailure.set(failure.feedId, failure);
+      }
+      return rows.map(({ health, ...row }) => ({
+        ...row,
+        health: deriveFeedHealth({
+          storedHealth: health,
+          lastSuccessfulFetchAt: row.lastSuccessfulFetchAt,
+        }),
+        errorCategory: latestFailure.get(row.feedId)?.errorCategory ?? null,
+      }));
     },
     async upsertFeed(input: UpsertFeedInput): Promise<UpsertFeedResult> {
       const canonicalUrl = normalizeCanonicalUrl(input.sourceUrl);
