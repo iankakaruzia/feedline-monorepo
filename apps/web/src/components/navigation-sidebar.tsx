@@ -1,0 +1,278 @@
+import { Link } from "@tanstack/react-router";
+import {
+  ChevronDown,
+  ChevronRight,
+  LayoutDashboard,
+  PanelLeftClose,
+  PanelLeftOpen,
+} from "lucide-react";
+
+type NavigationFeed = {
+  subscriptionId: string;
+  title: string;
+  customTitle: string | null;
+  unreadCount: number;
+};
+
+type NavigationSnapshot = {
+  categories: Array<{
+    id: string;
+    name: string;
+    unreadCount: number;
+    feeds: NavigationFeed[];
+  }>;
+  uncategorized: {
+    unreadCount: number;
+    feeds: NavigationFeed[];
+  };
+  total: { unreadCount: number };
+};
+
+export function NavigationSidebar({
+  navigation,
+  navigationError,
+  collapsed,
+  mobileOpen,
+  onToggleCollapsed,
+  onNavigate,
+}: {
+  navigation: NavigationSnapshot | undefined;
+  navigationError: boolean;
+  collapsed: boolean;
+  mobileOpen: boolean;
+  onToggleCollapsed: () => void;
+  onNavigate: () => void;
+}) {
+  return (
+    <aside
+      id="application-sidebar"
+      className="absolute inset-x-0 top-14 z-20 hidden max-h-[calc(100svh-3.5rem)] overflow-y-auto border-b bg-sidebar text-sidebar-foreground shadow-lg data-[open=true]:flex data-[open=true]:flex-col lg:relative lg:inset-auto lg:top-auto lg:flex lg:h-full lg:max-h-none lg:min-h-0 lg:w-(--sidebar-width) lg:shrink-0 lg:flex-col lg:border-r lg:border-b-0 lg:shadow-none lg:transition-[width] lg:duration-200 lg:ease-out data-[collapsed=true]:lg:w-16"
+      data-collapsed={collapsed}
+      data-open={mobileOpen}
+      aria-label="Application sidebar"
+    >
+      <div className="flex min-h-14 items-center justify-between gap-3 border-b px-4 lg:min-h-16">
+        <span
+          className="truncate font-semibold text-lg tracking-tight data-[collapsed=true]:lg:sr-only"
+          data-collapsed={collapsed}
+        >
+          Feedline
+        </span>
+        <button
+          className="hidden size-11 shrink-0 items-center justify-center rounded-md text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground lg:inline-flex"
+          type="button"
+          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          onClick={onToggleCollapsed}
+        >
+          {collapsed ? (
+            <PanelLeftOpen aria-hidden="true" size={18} />
+          ) : (
+            <PanelLeftClose aria-hidden="true" size={18} />
+          )}
+        </button>
+      </div>
+
+      <nav
+        className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-3"
+        aria-label="Application"
+      >
+        <section aria-labelledby="library-nav-title">
+          <h2
+            id="library-nav-title"
+            className="px-3 pb-2 font-medium text-sidebar-foreground/60 text-xs uppercase tracking-wider data-[collapsed=true]:lg:sr-only"
+            data-collapsed={collapsed}
+          >
+            Library
+          </h2>
+          <ul className="grid gap-1">
+            <li>
+              <Link
+                className="flex min-h-11 items-center gap-3 rounded-md px-3 font-medium text-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[status=active]:bg-sidebar-accent data-[status=active]:text-sidebar-accent-foreground data-[status=active]:shadow-sm"
+                activeProps={{ "aria-current": "page" }}
+                to="/dashboard"
+                onClick={onNavigate}
+              >
+                <LayoutDashboard aria-hidden="true" size={18} />
+                <span
+                  className="min-w-0 truncate data-[collapsed=true]:lg:sr-only"
+                  data-collapsed={collapsed}
+                >
+                  Dashboard
+                </span>
+              </Link>
+            </li>
+          </ul>
+        </section>
+
+        <section aria-labelledby="feeds-nav-title">
+          <div className="flex items-center justify-between gap-2 px-3 pb-2">
+            <h2
+              id="feeds-nav-title"
+              className="font-medium text-sidebar-foreground/60 text-xs uppercase tracking-wider data-[collapsed=true]:lg:sr-only"
+              data-collapsed={collapsed}
+            >
+              Feeds
+            </h2>
+            <span
+              className="text-sidebar-foreground/60 text-xs tabular-nums data-[collapsed=true]:lg:sr-only"
+              data-collapsed={collapsed}
+            >
+              {navigation ? countLabel(navigation.total.unreadCount) : "—"}
+            </span>
+          </div>
+          <NavigationTree
+            navigation={navigation}
+            navigationError={navigationError}
+            collapsed={collapsed}
+          />
+        </section>
+      </nav>
+    </aside>
+  );
+}
+
+function NavigationTree({
+  navigation,
+  navigationError,
+  collapsed,
+}: {
+  navigation: NavigationSnapshot | undefined;
+  navigationError: boolean;
+  collapsed: boolean;
+}) {
+  if (!navigation) {
+    return navigationError ? (
+      <p className="px-3 text-destructive text-sm" role="alert">
+        Unable to load feeds. Try again.
+      </p>
+    ) : (
+      <p
+        className="px-3 text-sidebar-foreground/60 text-sm data-[collapsed=true]:lg:sr-only"
+        data-collapsed={collapsed}
+      >
+        Loading feeds…
+      </p>
+    );
+  }
+
+  return (
+    <ul className="grid gap-1">
+      {navigation.categories.map((category) => (
+        <li key={category.id}>
+          <details open>
+            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md px-3 text-sm hover:bg-sidebar-accent [&::-webkit-details-marker]:hidden">
+              <ChevronDown
+                aria-hidden="true"
+                className="shrink-0 -rotate-90 details-open:rotate-0"
+                size={15}
+              />
+              <span
+                className="min-w-0 flex-1 truncate data-[collapsed=true]:lg:sr-only"
+                data-collapsed={collapsed}
+              >
+                {category.name}
+              </span>
+              <CountLabel
+                count={category.unreadCount}
+                label={`${category.name} unread`}
+                collapsed={collapsed}
+              />
+            </summary>
+            <NavigationFeedList feeds={category.feeds} collapsed={collapsed} />
+          </details>
+        </li>
+      ))}
+      <li>
+        <details open>
+          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md px-3 text-sm hover:bg-sidebar-accent [&::-webkit-details-marker]:hidden">
+            <ChevronRight
+              aria-hidden="true"
+              className="shrink-0 details-open:rotate-90"
+              size={15}
+            />
+            <span
+              className="min-w-0 flex-1 truncate data-[collapsed=true]:lg:sr-only"
+              data-collapsed={collapsed}
+            >
+              Uncategorized
+            </span>
+            <CountLabel
+              count={navigation.uncategorized.unreadCount}
+              label="Uncategorized unread"
+              collapsed={collapsed}
+            />
+          </summary>
+          <NavigationFeedList
+            feeds={navigation.uncategorized.feeds}
+            collapsed={collapsed}
+          />
+        </details>
+      </li>
+    </ul>
+  );
+}
+
+function NavigationFeedList({
+  feeds,
+  collapsed,
+}: {
+  feeds: NavigationFeed[];
+  collapsed: boolean;
+}) {
+  return (
+    <ul className="ml-4 border-sidebar-border border-l pl-2">
+      {feeds.length > 0 ? (
+        feeds.map((feed) => (
+          <li key={feed.subscriptionId}>
+            <span className="flex min-h-10 items-center justify-between gap-2 rounded-md px-3 text-sidebar-foreground/80 text-sm">
+              <span
+                className="min-w-0 truncate data-[collapsed=true]:lg:sr-only"
+                data-collapsed={collapsed}
+              >
+                {feed.customTitle ?? feed.title}
+              </span>
+              <CountLabel
+                count={feed.unreadCount}
+                label={`${feed.customTitle ?? feed.title} unread`}
+                collapsed={collapsed}
+              />
+            </span>
+          </li>
+        ))
+      ) : (
+        <li
+          className="px-3 py-2 text-sidebar-foreground/60 text-xs data-[collapsed=true]:lg:sr-only"
+          data-collapsed={collapsed}
+        >
+          No feeds yet
+        </li>
+      )}
+    </ul>
+  );
+}
+
+function CountLabel({
+  count,
+  label,
+  collapsed,
+}: {
+  count: number;
+  label: string;
+  collapsed: boolean;
+}) {
+  return (
+    <span
+      className="shrink-0 text-sidebar-foreground/60 text-xs tabular-nums data-[collapsed=true]:lg:sr-only"
+      data-collapsed={collapsed}
+    >
+      <span className="sr-only">
+        {label}: {count}
+      </span>
+      <span aria-hidden="true">{countLabel(count)}</span>
+    </span>
+  );
+}
+
+function countLabel(count: number) {
+  return count > 99 ? "99+" : String(count);
+}
