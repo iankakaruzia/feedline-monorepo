@@ -4,15 +4,34 @@ import {
   createLegacyItemFingerprint,
   normalizeCanonicalUrl,
 } from "@feedline-monorepo/feed-ingestion";
-import { and, asc, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { deriveFeedHealth } from "./feed-health";
+import {
+  decodeItemCursor,
+  encodeItemCursor,
+  type ItemPageCursor,
+  itemPageInputSchema,
+} from "./item-pagination";
 import type * as schema from "./schema";
 import {
   category,
   feed,
   feedFetchAttempt,
   feedItem,
+  itemReadState,
   subscription,
 } from "./schema";
 
@@ -101,8 +120,85 @@ export function findMatchingItem(
   return null;
 }
 
+export function compareItemOrder(
+  left: Pick<ExistingItem, "publishedAt" | "receivedAt" | "id">,
+  right: Pick<ExistingItem, "publishedAt" | "receivedAt" | "id">,
+) {
+  if (left.publishedAt !== null && right.publishedAt === null) return -1;
+  if (left.publishedAt === null && right.publishedAt !== null) return 1;
+
+  const publishedComparison = compareDatesDesc(
+    left.publishedAt,
+    right.publishedAt,
+  );
+  if (publishedComparison !== 0) return publishedComparison;
+
+  const receivedComparison = compareDatesDesc(
+    left.receivedAt,
+    right.receivedAt,
+  );
+  if (receivedComparison !== 0) return receivedComparison;
+  return right.id.localeCompare(left.id);
+}
+
 export function createFeedRepository(database: Database) {
   return {
+    async listItems(ownerId: string, input: unknown = {}) {
+      const page = itemPageInputSchema.parse(input);
+      const cursor = page.cursor ? decodeItemCursor(page.cursor) : null;
+      const rows = await database
+        .select({
+          id: feedItem.id,
+          feedId: feed.id,
+          title: feedItem.title,
+          summary: feedItem.summary,
+          itemUrl: feedItem.itemUrl,
+          publishedAt: feedItem.publishedAt,
+          receivedAt: feedItem.receivedAt,
+          sourceTitle: sql<string>`coalesce(${subscription.customTitle}, ${feed.title})`,
+          iconUrl: feed.iconUrl,
+          isRead: sql<boolean>`coalesce(${itemReadState.isRead}, false)`,
+        })
+        .from(subscription)
+        .innerJoin(feed, eq(subscription.feedId, feed.id))
+        .innerJoin(feedItem, eq(feedItem.feedId, feed.id))
+        .leftJoin(
+          itemReadState,
+          and(
+            eq(itemReadState.itemId, feedItem.id),
+            eq(itemReadState.ownerId, ownerId),
+          ),
+        )
+        .where(
+          and(
+            eq(subscription.ownerId, ownerId),
+            buildItemCursorPredicate(cursor),
+          ),
+        )
+        .orderBy(
+          asc(sql`case when ${feedItem.publishedAt} is null then 1 else 0 end`),
+          desc(normalizedTimestamp(feedItem.publishedAt)),
+          desc(normalizedTimestamp(feedItem.receivedAt)),
+          desc(feedItem.id),
+        )
+        .limit(page.limit + 1);
+
+      const hasNextPage = rows.length > page.limit;
+      const items = hasNextPage ? rows.slice(0, page.limit) : rows;
+      const lastItem = items.at(-1);
+      return {
+        items,
+        nextCursor:
+          hasNextPage && lastItem
+            ? encodeItemCursor({
+                hasPublishedAt: lastItem.publishedAt !== null,
+                publishedAt: lastItem.publishedAt?.toISOString() ?? null,
+                receivedAt: lastItem.receivedAt.toISOString(),
+                id: lastItem.id,
+              })
+            : null,
+      };
+    },
     async listSubscriptions(ownerId: string) {
       const rows = await database
         .select({
@@ -393,6 +489,50 @@ export function createFeedRepository(database: Database) {
       });
     },
   };
+}
+
+function buildItemCursorPredicate(cursor: ItemPageCursor | null) {
+  if (!cursor) return undefined;
+  const publishedAt = cursor.publishedAt ? new Date(cursor.publishedAt) : null;
+  const receivedAt = new Date(cursor.receivedAt);
+
+  if (cursor.hasPublishedAt && publishedAt) {
+    return or(
+      isNull(feedItem.publishedAt),
+      lt(normalizedTimestamp(feedItem.publishedAt), publishedAt),
+      and(
+        eq(normalizedTimestamp(feedItem.publishedAt), publishedAt),
+        lt(normalizedTimestamp(feedItem.receivedAt), receivedAt),
+      ),
+      and(
+        eq(normalizedTimestamp(feedItem.publishedAt), publishedAt),
+        eq(normalizedTimestamp(feedItem.receivedAt), receivedAt),
+        lt(feedItem.id, cursor.id),
+      ),
+    );
+  }
+
+  return and(
+    isNull(feedItem.publishedAt),
+    or(
+      lt(normalizedTimestamp(feedItem.receivedAt), receivedAt),
+      and(
+        eq(normalizedTimestamp(feedItem.receivedAt), receivedAt),
+        lt(feedItem.id, cursor.id),
+      ),
+    ),
+  );
+}
+
+function normalizedTimestamp(
+  column: typeof feedItem.publishedAt | typeof feedItem.receivedAt,
+) {
+  return sql`date_trunc('milliseconds', ${column})`;
+}
+
+function compareDatesDesc(left: Date | null, right: Date | null) {
+  if (left === null || right === null) return 0;
+  return right.getTime() - left.getTime();
 }
 
 async function findAlias(

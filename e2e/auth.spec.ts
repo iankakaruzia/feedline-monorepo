@@ -47,8 +47,11 @@ test("sign-in preserves a safe return destination", async ({ page }) => {
   await page.getByRole("button", { name: "Sign Up" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
 
-  await page.getByRole("button", { name: "Sign In Return User" }).click();
-  await page.getByRole("menuitem", { name: "Sign Out" }).click();
+  const userMenu = page.getByRole("button", { name: "Sign In Return User" });
+  await userMenu.press("Enter");
+  const signOut = page.getByRole("menuitem", { name: "Sign Out" });
+  await expect(signOut).toBeVisible();
+  await Promise.all([page.waitForURL(/\/$/), signOut.press("Enter")]);
   await page.goto("/login?returnTo=%2Fdashboard");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
@@ -85,10 +88,10 @@ test("sign-up persists the session through refresh and sign-out returns home", a
   await page.getByRole("button", { name: "Sign Up" }).click();
 
   await expect(page).toHaveURL(/\/dashboard$/);
-  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "All Items" })).toBeVisible();
 
   await page.reload();
-  await expect(page.getByText("Welcome Browser User")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "All Items" })).toBeVisible();
 
   await page.getByRole("button", { name: "Browser User" }).click();
   await page.getByRole("menuitem", { name: "Sign Out" }).click();
@@ -119,11 +122,15 @@ test("authenticated pages expose the application shell and active location", asy
   ).toBeVisible();
   await expect(
     page.getByRole("navigation", { name: "Application" }).getByRole("link", {
-      name: "Dashboard",
+      name: "All Items",
       exact: true,
     }),
   ).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("main")).toContainText("Reading preferences");
+  await expect(page.getByRole("main")).toContainText("All Items");
+  await page.getByRole("link", { name: "Feeds", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Feeds", exact: true }),
+  ).toBeVisible();
   await page.getByRole("link", { name: "Skip to main content" }).focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("main")).toBeFocused();
@@ -149,7 +156,7 @@ test("desktop sidebar can collapse without removing navigation", async ({
   await expect(sidebar).toHaveAttribute("data-collapsed", "true");
   await expect(
     page.getByRole("navigation", { name: "Application" }).getByRole("link", {
-      name: "Dashboard",
+      name: "All Items",
       exact: true,
     }),
   ).toBeVisible();
@@ -210,6 +217,7 @@ test("dashboard preferences persist through reload and announce success", async 
     .fill("correct horse battery staple");
   await page.getByRole("button", { name: "Sign Up" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
+  await page.goto("/feeds");
 
   await page.getByLabel("Layout").selectOption("split");
   await expect(page.getByRole("status")).toContainText("Preferences saved");
@@ -235,9 +243,10 @@ test("dashboard preferences reconcile changes made in another tab", async ({
     .fill("correct horse battery staple");
   await page.getByRole("button", { name: "Sign Up" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
+  await page.goto("/feeds");
 
   const secondTab = await page.context().newPage();
-  await secondTab.goto("/dashboard");
+  await secondTab.goto("/feeds");
   await expect(secondTab.getByLabel("Layout")).toHaveValue("comfortable");
 
   await page.getByLabel("Layout").selectOption("compact");
@@ -262,6 +271,7 @@ test("dashboard preferences roll back offline failures and support retry", async
     .fill("correct horse battery staple");
   await page.getByRole("button", { name: "Sign Up" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
+  await page.goto("/feeds");
 
   await page.route("**/trpc/preferences.update*", (route) => route.abort());
   await page.getByLabel("Layout").selectOption("split");
@@ -340,7 +350,7 @@ test("signing out in one tab invalidates another tab", async ({ browser }) => {
 
   await secondTab.goto("/dashboard");
   await expect(
-    secondTab.getByRole("heading", { name: "Dashboard" }),
+    secondTab.getByRole("heading", { name: "All Items" }),
   ).toBeVisible();
   await firstTab.getByRole("button", { name: "Multi Tab User" }).click();
   await firstTab.getByRole("menuitem", { name: "Sign Out" }).click();

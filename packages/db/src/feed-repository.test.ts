@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { findMatchingItem } from "./feed-repository";
+import { compareItemOrder, findMatchingItem } from "./feed-repository";
 
 const item = (overrides: Record<string, unknown> = {}) => ({
   id: "existing-id",
@@ -108,5 +108,29 @@ describe("findMatchingItem", () => {
         },
       ),
     ).toBeNull();
+  });
+});
+
+describe("compareItemOrder", () => {
+  it("puts dated items first and resolves every tie deterministically", () => {
+    const later = item({
+      id: "00000000-0000-4000-8000-000000000003",
+      publishedAt: new Date("2026-08-26T12:00:00.000Z"),
+      receivedAt: new Date("2026-08-26T12:01:00.000Z"),
+    });
+    const earlierId = item({
+      id: "00000000-0000-4000-8000-000000000001",
+      publishedAt: new Date("2026-08-26T12:00:00.000Z"),
+      receivedAt: new Date("2026-08-26T12:01:00.000Z"),
+    });
+    const undated = item({
+      id: "00000000-0000-4000-8000-000000000099",
+      publishedAt: null,
+      receivedAt: new Date("2026-08-27T12:00:00.000Z"),
+    });
+
+    expect(compareItemOrder(later, earlierId)).toBeLessThan(0);
+    expect(compareItemOrder(earlierId, later)).toBeGreaterThan(0);
+    expect(compareItemOrder(later, undated)).toBeLessThan(0);
   });
 });

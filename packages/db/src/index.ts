@@ -11,9 +11,17 @@ export {
   reindexCategories,
 } from "./category-repository";
 export {
+  compareItemOrder,
   createFeedRepository,
   SubscriptionNotFoundError,
 } from "./feed-repository";
+export {
+  decodeItemCursor,
+  encodeItemCursor,
+  ITEM_PAGE_SIZE,
+  itemPageCursorSchema,
+  itemPageInputSchema,
+} from "./item-pagination";
 export {
   buildNavigationSnapshot,
   createNavigationRepository,
