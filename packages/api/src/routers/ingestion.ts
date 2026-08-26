@@ -1,7 +1,16 @@
-import { feedRepository, refreshRepository } from "@feedline-monorepo/db";
+import {
+  feedRepository,
+  NavigationResourceNotFoundError,
+  navigationRepository,
+  refreshRepository,
+} from "@feedline-monorepo/db";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { protectedProcedure, router } from "../index";
+import {
+  assignCategoryInputSchema,
+  navigationResourceError,
+} from "../navigation";
 import { createSubscriptionService, SubscriptionError } from "../subscriptions";
 
 export const ingestionRouter = router({
@@ -11,6 +20,25 @@ export const ingestionRouter = router({
   subscriptions: protectedProcedure.query(({ ctx }) =>
     feedRepository.listSubscriptions(ctx.ownerId),
   ),
+  navigation: protectedProcedure.query(({ ctx }) =>
+    navigationRepository.getSnapshot(ctx.ownerId),
+  ),
+  assignCategory: protectedProcedure
+    .input(assignCategoryInputSchema)
+    .mutation(async ({ ctx, input }) => {
+      try {
+        return await navigationRepository.assignSubscriptionCategory(
+          ctx.ownerId,
+          input.subscriptionId,
+          input.categoryId,
+        );
+      } catch (error) {
+        if (error instanceof NavigationResourceNotFoundError) {
+          throw navigationResourceError(error.message);
+        }
+        throw error;
+      }
+    }),
   subscribe: protectedProcedure
     .input(z.object({ url: z.string() }))
     .mutation(async ({ ctx, input }) => {
