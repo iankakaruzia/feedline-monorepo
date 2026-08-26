@@ -602,6 +602,110 @@ describe("feed repository", () => {
       await db.delete(user).where(eq(user.id, ownerId));
     }
   });
+
+  it("lists mixed subscriptions with stable cursors and owner-scoped read state", async () => {
+    const ownerId = `per41-${randomUUID()}`;
+    const otherOwnerId = `per41-other-${randomUUID()}`;
+    for (const id of [ownerId, otherOwnerId]) {
+      await db.insert(user).values({
+        id,
+        name: "PER-41 test",
+        email: `${id}@example.test`,
+        emailVerified: true,
+        isAnonymous: false,
+      });
+    }
+
+    const firstFeed = await repository.upsertFeed({
+      ownerId,
+      sourceUrl: `https://example.test/per41-a-${randomUUID()}.xml`,
+      customTitle: "Design Desk",
+      parsedFeed: parsedFeedWithEntries([
+        parsedEntry(
+          "per41-latest",
+          "https://example.test/per41-latest",
+          "guid",
+          "Latest article",
+          undefined,
+          "2026-08-26T12:00:00.000Z",
+        ),
+        parsedEntry(
+          "per41-undated",
+          "https://example.test/per41-undated",
+          "guid",
+          "Undated article",
+        ),
+      ]),
+    });
+    await repository.upsertFeed({
+      ownerId,
+      sourceUrl: `https://example.test/per41-b-${randomUUID()}.xml`,
+      parsedFeed: parsedFeedWithEntries([
+        parsedEntry(
+          "per41-middle",
+          "https://example.test/per41-middle",
+          "guid",
+          "Middle article",
+          undefined,
+          "2026-08-25T12:00:00.000Z",
+        ),
+      ]),
+    });
+    await repository.upsertFeed({
+      ownerId: otherOwnerId,
+      sourceUrl: `https://example.test/per41-other-${randomUUID()}.xml`,
+      parsedFeed: parsedFeedWithEntries([
+        parsedEntry(
+          "per41-private",
+          "https://example.test/per41-private",
+          "guid",
+          "Private article",
+          undefined,
+          "2026-08-27T12:00:00.000Z",
+        ),
+      ]),
+    });
+
+    const storedItems = await db
+      .select()
+      .from(feedItem)
+      .where(eq(feedItem.feedId, firstFeed.feedId));
+    const latest = storedItems.find((item) => item.publishedAt !== null);
+    if (!latest) throw new Error("Expected PER-41 item");
+    await db.insert(itemReadState).values({
+      ownerId,
+      itemId: latest.id,
+      isRead: true,
+      readAt: new Date(),
+    });
+
+    const firstPage = await repository.listItems(ownerId, { limit: 2 });
+    expect(firstPage.items).toHaveLength(2);
+    expect(firstPage.items.map((item) => item.title)).toEqual([
+      "Latest article",
+      "Middle article",
+    ]);
+    expect(firstPage.items[0]).toMatchObject({
+      sourceTitle: "Design Desk",
+      isRead: true,
+    });
+
+    const secondPage = await repository.listItems(ownerId, {
+      cursor: firstPage.nextCursor ?? undefined,
+      limit: 2,
+    });
+    expect(secondPage.items.map((item) => item.title)).toEqual([
+      "Undated article",
+    ]);
+    expect(secondPage.nextCursor).toBeNull();
+    expect(
+      new Set([...firstPage.items, ...secondPage.items].map((item) => item.id))
+        .size,
+    ).toBe(3);
+
+    await db.delete(user).where(eq(user.id, ownerId));
+    await db.delete(user).where(eq(user.id, otherOwnerId));
+  });
 });
 
 function parsedFeed(title: string, identity: string, url: string) {
@@ -626,6 +730,7 @@ function parsedEntry(
   identityKind: "guid" | "url" | "fingerprint" = "guid",
   title = identity,
   legacyFingerprint?: string,
+  publishedAt?: string,
 ) {
   return {
     identity,
@@ -633,7 +738,7 @@ function parsedEntry(
     url,
     title,
     author: null,
-    publishedAt: null,
+    publishedAt: publishedAt ? new Date(publishedAt) : null,
     summary: "Summary",
     contentHtml: "<p>Content</p>",
     ...(legacyFingerprint ? { legacyFingerprint } : {}),
