@@ -14,6 +14,7 @@ test("manages categories with keyboard-accessible controls", async ({
     .fill("correct horse battery staple");
   await page.getByRole("button", { name: "Sign Up" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
+  await page.goto("/feeds");
 
   await expect(page.getByLabel("New category name")).toHaveAttribute(
     "name",
