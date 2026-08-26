@@ -1,5 +1,6 @@
 import {
   feedRepository,
+  itemPageInputSchema,
   NavigationResourceNotFoundError,
   navigationRepository,
   refreshRepository,
@@ -26,6 +27,21 @@ export const ingestionRouter = router({
   subscriptions: protectedProcedure.query(({ ctx }) =>
     feedRepository.listSubscriptions(ctx.ownerId),
   ),
+  items: protectedProcedure
+    .input(itemPageInputSchema)
+    .query(async ({ ctx, input }) => {
+      try {
+        return await feedRepository.listItems(ctx.ownerId, input);
+      } catch (error) {
+        if (error instanceof Error && error.message === "Invalid item cursor") {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "The feed list cursor is invalid. Load the list again.",
+          });
+        }
+        throw error;
+      }
+    }),
   navigation: protectedProcedure.query(({ ctx }) =>
     navigationRepository.getSnapshot(ctx.ownerId),
   ),

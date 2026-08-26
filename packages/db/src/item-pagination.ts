@@ -3,15 +3,17 @@ import { z } from "zod";
 export const ITEM_PAGE_SIZE = 25;
 const MAX_ITEM_PAGE_SIZE = 100;
 
-export const itemPageInputSchema = z.object({
-  cursor: z.string().min(1).optional(),
-  limit: z
-    .number()
-    .int()
-    .min(1)
-    .max(MAX_ITEM_PAGE_SIZE)
-    .default(ITEM_PAGE_SIZE),
-});
+export const itemPageInputSchema = z
+  .object({
+    cursor: z.string().min(1).optional(),
+    limit: z
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_ITEM_PAGE_SIZE)
+      .default(ITEM_PAGE_SIZE),
+  })
+  .strict();
 
 const itemPageCursorSchema = z.object({
   hasPublishedAt: z.boolean(),
