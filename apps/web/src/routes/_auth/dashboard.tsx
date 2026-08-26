@@ -769,7 +769,6 @@ function RouteComponent() {
     updateSubscriptionMutation.mutate({
       subscriptionId: feed.id,
       customTitle: subscriptionNames[feed.id]?.trim() || null,
-      categoryId: feed.categoryId,
     });
   };
 
