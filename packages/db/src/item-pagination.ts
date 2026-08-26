@@ -1,0 +1,39 @@
+import { z } from "zod";
+
+export const ITEM_PAGE_SIZE = 25;
+const MAX_ITEM_PAGE_SIZE = 100;
+
+export const itemPageInputSchema = z.object({
+  cursor: z.string().min(1).optional(),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_ITEM_PAGE_SIZE)
+    .default(ITEM_PAGE_SIZE),
+});
+
+const itemPageCursorSchema = z.object({
+  hasPublishedAt: z.boolean(),
+  publishedAt: z.iso.datetime().nullable(),
+  receivedAt: z.iso.datetime(),
+  id: z.uuid(),
+});
+
+export type ItemPageInput = z.infer<typeof itemPageInputSchema>;
+export type ItemPageCursor = z.infer<typeof itemPageCursorSchema>;
+
+export function encodeItemCursor(value: ItemPageCursor) {
+  const payload = JSON.stringify(value);
+  return Buffer.from(payload, "utf8").toString("base64url").replace(/=+$/u, "");
+}
+
+export function decodeItemCursor(value: string): ItemPageCursor {
+  try {
+    const decoded = Buffer.from(value, "base64url").toString("utf8");
+    const parsed: unknown = JSON.parse(decoded);
+    return itemPageCursorSchema.parse(parsed);
+  } catch {
+    throw new Error("Invalid item cursor");
+  }
+}
