@@ -29,6 +29,25 @@ export const ingestionRouter = router({
   navigation: protectedProcedure.query(({ ctx }) =>
     navigationRepository.getSnapshot(ctx.ownerId),
   ),
+  retry: protectedProcedure
+    .input(z.object({ subscriptionId: z.string().uuid() }))
+    .mutation(async ({ ctx, input }) => {
+      const queued = await refreshRepository.retryFeed({
+        ownerId: ctx.ownerId,
+        subscriptionId: input.subscriptionId,
+        now: new Date(),
+      });
+      if (!queued) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Subscription was not found",
+        });
+      }
+      return {
+        queued: queued === "queued",
+        inProgress: queued === "in_progress",
+      };
+    }),
   assignCategory: protectedProcedure
     .input(assignCategoryInputSchema)
     .mutation(async ({ ctx, input }) => {

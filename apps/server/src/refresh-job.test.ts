@@ -62,6 +62,7 @@ describe("refresh job", () => {
       feedId: "feed-1",
       etag: "new",
       failureCount: 0,
+      likelyPermanentFailureAt: null,
     });
   });
 
@@ -189,7 +190,11 @@ describe("refresh job", () => {
       outcome: "retryable_error",
       errorCategory: "timeout",
     });
-    expect(completed[0]).toMatchObject({ health: "error", failureCount: 1 });
+    expect(completed[0]).toMatchObject({
+      health: "error",
+      failureCount: 1,
+      likelyPermanentFailureAt: null,
+    });
   });
 
   it("backs off permanent 404 failures for a full day", async () => {
