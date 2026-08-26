@@ -1039,11 +1039,6 @@ function RouteComponent() {
             Unable to update this feed. {subscriptionEditError}
           </p>
         ) : null}
-        {subscriptionRemovalError ? (
-          <p role="alert">
-            Unable to remove this feed. The subscription was kept. Try again.
-          </p>
-        ) : null}
       </section>
 
       <section
@@ -1364,6 +1359,16 @@ function RouteComponent() {
               Deletion is scheduled for 10 minutes. You can undo it before then.
             </p>
             <div className="flex justify-end gap-2">
+              {subscriptionRemovalError ? (
+                <p
+                  id="remove-subscription-error"
+                  className="mr-auto text-sm"
+                  role="alert"
+                >
+                  Unable to remove this feed. The subscription was kept.{" "}
+                  {subscriptionRemovalError}
+                </p>
+              ) : null}
               <button
                 className="rounded-md border px-3 py-2 text-sm"
                 type="button"
@@ -1460,6 +1465,11 @@ function RouteComponent() {
                 type="button"
                 disabled={isSaving}
                 aria-label={`Confirm remove ${removeSubscriptionCandidate.name}`}
+                aria-describedby={
+                  subscriptionRemovalError
+                    ? "remove-subscription-error"
+                    : undefined
+                }
                 onClick={() =>
                   removeSubscriptionMutation.mutate({
                     subscriptionId: removeSubscriptionCandidate.id,

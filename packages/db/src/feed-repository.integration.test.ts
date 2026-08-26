@@ -545,6 +545,63 @@ describe("feed repository", () => {
     await db.delete(user).where(eq(user.id, ownerId));
     await db.delete(user).where(eq(user.id, secondOwnerId));
   });
+
+  it("marks a feed orphaned when concurrent removals remove its final subscriptions", async () => {
+    const ownerIds = [
+      `per35-concurrent-a-${randomUUID()}`,
+      `per35-concurrent-b-${randomUUID()}`,
+    ];
+    for (const ownerId of ownerIds) {
+      await db.insert(user).values({
+        id: ownerId,
+        name: "PER-35 concurrent test",
+        email: `${ownerId}@example.test`,
+        emailVerified: true,
+        isAnonymous: false,
+      });
+    }
+
+    const sourceUrl = "https://example.test/per35-concurrent.xml";
+    const results = await Promise.all(
+      ownerIds.map((ownerId) =>
+        repository.upsertFeed({
+          ownerId,
+          sourceUrl,
+          parsedFeed: parsedFeed(
+            "Concurrent feed",
+            "per35-concurrent-item",
+            "https://example.test/per35-concurrent-item",
+          ),
+        }),
+      ),
+    );
+    const feedId = results[0]?.feedId;
+    if (!feedId) throw new Error("Expected concurrent feed");
+    const subscriptions = await Promise.all(
+      ownerIds.map((ownerId) => repository.listSubscriptions(ownerId)),
+    );
+
+    await Promise.all(
+      subscriptions.map(([subscriptionRow], index) => {
+        if (!subscriptionRow)
+          throw new Error("Expected concurrent subscription");
+        const ownerId = ownerIds[index];
+        if (!ownerId) throw new Error("Expected concurrent owner");
+        return repository.removeSubscription(ownerId, subscriptionRow.id);
+      }),
+    );
+
+    await expect(
+      db
+        .select({ orphanedAt: feed.orphanedAt })
+        .from(feed)
+        .where(eq(feed.id, feedId)),
+    ).resolves.toMatchObject([{ orphanedAt: expect.any(Date) }]);
+
+    for (const ownerId of ownerIds) {
+      await db.delete(user).where(eq(user.id, ownerId));
+    }
+  });
 });
 
 function parsedFeed(title: string, identity: string, url: string) {

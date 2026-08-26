@@ -331,6 +331,10 @@ export function createFeedRepository(database: Database) {
           .returning({ feedId: subscription.feedId });
         if (!removed) throw new SubscriptionNotFoundError();
 
+        await tx.execute(
+          sql`SELECT pg_advisory_xact_lock(hashtext(${removed.feedId}))`,
+        );
+
         const remaining = await tx
           .select({ id: subscription.id })
           .from(subscription)
