@@ -19,6 +19,7 @@ export {
   decodeItemCursor,
   encodeItemCursor,
   ITEM_PAGE_SIZE,
+  itemDestinationSchema,
   itemPageCursorSchema,
   itemPageInputSchema,
 } from "./item-pagination";

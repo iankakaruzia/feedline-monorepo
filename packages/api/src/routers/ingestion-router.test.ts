@@ -30,13 +30,46 @@ const caller = appRouter.createCaller({
 
 describe("ingestion items router", () => {
   it("queries items for the protected owner", async () => {
-    listItems.mockResolvedValueOnce({ items: [], nextCursor: null });
+    listItems.mockResolvedValueOnce({
+      items: [],
+      nextCursor: null,
+      itemCount: 0,
+      unreadCount: 0,
+    });
 
     await expect(caller.ingestion.items({ limit: 20 })).resolves.toEqual({
       items: [],
       nextCursor: null,
+      itemCount: 0,
+      unreadCount: 0,
     });
     expect(listItems).toHaveBeenCalledWith("owner-a", { limit: 20 });
+  });
+
+  it("passes a feed or category destination without accepting both", async () => {
+    listItems.mockClear();
+    listItems.mockResolvedValueOnce({
+      items: [],
+      nextCursor: null,
+      itemCount: 3,
+      unreadCount: 2,
+    });
+
+    await expect(
+      caller.ingestion.items({
+        categoryId: "00000000-0000-4000-8000-000000000001",
+      }),
+    ).resolves.toMatchObject({ itemCount: 3, unreadCount: 2 });
+    expect(listItems).toHaveBeenCalledWith("owner-a", {
+      categoryId: "00000000-0000-4000-8000-000000000001",
+      limit: 25,
+    });
+    await expect(
+      caller.ingestion.items({
+        feedId: "00000000-0000-4000-8000-000000000002",
+        categoryId: "00000000-0000-4000-8000-000000000003",
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 
   it("rejects malformed cursors and client owner IDs", async () => {

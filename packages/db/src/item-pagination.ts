@@ -3,9 +3,20 @@ import { z } from "zod";
 export const ITEM_PAGE_SIZE = 25;
 const MAX_ITEM_PAGE_SIZE = 100;
 
+export const itemDestinationSchema = z
+  .object({
+    feedId: z.uuid().optional(),
+    categoryId: z.uuid().optional(),
+  })
+  .refine(({ feedId, categoryId }) => !(feedId && categoryId), {
+    message: "Choose a feed or category, not both",
+  });
+
 export const itemPageInputSchema = z
   .object({
     cursor: z.string().min(1).nullish(),
+    feedId: z.uuid().optional(),
+    categoryId: z.uuid().optional(),
     limit: z
       .number()
       .int()
@@ -14,17 +25,23 @@ export const itemPageInputSchema = z
       .default(ITEM_PAGE_SIZE),
     direction: z.literal("forward").optional(),
   })
-  .strict();
+  .strict()
+  .refine(({ feedId, categoryId }) => !(feedId && categoryId), {
+    message: "Choose a feed or category, not both",
+  });
 
 export const itemPageCursorSchema = z.object({
   hasPublishedAt: z.boolean(),
   publishedAt: z.iso.datetime().nullable(),
   receivedAt: z.iso.datetime(),
   id: z.uuid(),
+  feedId: z.uuid().nullable(),
+  categoryId: z.uuid().nullable(),
 });
 
 export type ItemPageInput = z.infer<typeof itemPageInputSchema>;
 export type ItemPageCursor = z.infer<typeof itemPageCursorSchema>;
+export type ItemDestination = Pick<ItemPageInput, "feedId" | "categoryId">;
 
 export function encodeItemCursor(value: ItemPageCursor) {
   const payload = JSON.stringify(value);
