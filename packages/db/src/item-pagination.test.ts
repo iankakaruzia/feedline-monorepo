@@ -36,5 +36,8 @@ describe("item pagination", () => {
     );
     expect(itemPageInputSchema.safeParse({ limit: 0 }).success).toBe(false);
     expect(itemPageInputSchema.safeParse({ limit: 101 }).success).toBe(false);
+    expect(
+      itemPageInputSchema.safeParse({ direction: "backward" }).success,
+    ).toBe(false);
   });
 });

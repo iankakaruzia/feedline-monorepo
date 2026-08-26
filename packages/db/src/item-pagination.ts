@@ -12,7 +12,7 @@ export const itemPageInputSchema = z
       .min(1)
       .max(MAX_ITEM_PAGE_SIZE)
       .default(ITEM_PAGE_SIZE),
-    direction: z.enum(["forward", "backward"]).optional(),
+    direction: z.literal("forward").optional(),
   })
   .strict();
 
