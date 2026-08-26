@@ -47,8 +47,10 @@ test("sign-in preserves a safe return destination", async ({ page }) => {
   await page.getByRole("button", { name: "Sign Up" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
 
-  await page.getByRole("button", { name: "Sign In Return User" }).click();
-  await page.getByRole("menuitem", { name: "Sign Out" }).click();
+  const userMenu = page.getByRole("button", { name: "Sign In Return User" });
+  await userMenu.press("Enter");
+  await expect(page.getByRole("menuitem", { name: "Sign Out" })).toBeVisible();
+  await page.getByRole("menuitem", { name: "Sign Out" }).press("Enter");
   await page.goto("/login?returnTo=%2Fdashboard");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
