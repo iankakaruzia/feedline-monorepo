@@ -67,3 +67,41 @@ Reviewed:
 2. The integration assertion needs to be reconciled with the current sanitizer output, either by asserting the intended normalized markup or by changing sanitizer behavior if the attribute is not desired.
 3. The article-reader E2E fixture must provide the complete navigation snapshot expected by the authenticated shell, including `total.unreadCount`, before it can verify article rendering/loading behavior.
 4. Content-image dimensions remain an accessibility/performance guideline gap for source HTML that lacks intrinsic dimensions.
+
+## Verification Fixes
+
+### Status
+
+**Conditionally verified: requested Task 4 findings are fixed; the full integration suite remains blocked by an unrelated pre-existing concurrent-update failure.**
+
+### Changes
+
+- Reconciled the article-detail integration expectation with the intentional normalized output: `loading="lazy"`, fallback `width="640"`, `height="360"`, and sanitizer self-closing serialization are now expected. Security sanitization remains unchanged.
+- Completed the article-reader navigation mock with `uncategorized.unreadCount` and `total.unreadCount` so the authenticated shell can render.
+- Added sanitizer fallback dimensions for images missing either dimension while preserving supplied `width` and `height` values. Existing responsive CSS remains `max-width: 100%` with `height: auto`.
+- Added unit coverage for fallback image dimensions and preservation of supplied dimensions.
+- Updated root `lint` and `lint:fix` scripts to pass explicit repository paths accepted by Biome v2. The configured exclusions continue to omit generated `dist` output and `routeTree.gen.ts` files.
+
+### Tests
+
+- `pnpm lint`: **PASS**, Biome processed 192 files. Four existing warnings remain in `packages/ui/src/styles/globals.css:253-256` for `!important` in reduced-motion styles; no new errors.
+- `pnpm check-types`: **PASS**, all 10 participating workspace projects completed.
+- `pnpm test:unit`: **PASS**, 42 files and 264 tests passed.
+- `pnpm build`: **PASS**, server and web builds completed. Existing tsdown deprecation and bundling hints remain non-fatal.
+- `pnpm dist:guard`: **PASS**, web dist is free of challenge reference material.
+- `pnpm test:integration`: **FAIL**, 5 files passed and 1 failed; 53 tests passed and 1 failed. The sanitized article-detail test now passes. The unrelated `per36` concurrent single-item read test repeatedly fails with PostgreSQL serialization error `40001` (`could not serialize access due to concurrent update`).
+- `pnpm test:e2e -- e2e/article-reader.spec.ts e2e/feed-list.spec.ts`: **FAIL**, Playwright expanded this invocation to the configured suite; 26 passed and 1 unrelated auth test failed to find `Sign Out`.
+- `pnpm exec playwright test e2e/article-reader.spec.ts e2e/feed-list.spec.ts`: **PASS**, all 9 targeted article-reader and feed-list tests passed.
+
+### UI Findings
+
+Reviewed `apps/web/src/components/article-reader.tsx`, `apps/web/src/components/feed-item-list.tsx`, `apps/web/src/routes/_auth/dashboard/articles/$itemId.tsx`, and `apps/web/src/index.css` against the fetched Web Interface Guidelines.
+
+- **No unresolved UI findings.** Interactive controls use semantic links/buttons with visible focus styling, rendered images have alt text and explicit dimensions, async states are announced, unsafe HTML is normalized before rendering, and responsive article content avoids page-level horizontal overflow.
+- The prior article-image dimension finding is resolved at the sanitizer boundary, including source images that omit dimensions.
+
+### Concerns
+
+1. Full integration verification remains blocked by the unrelated deterministic `per36` PostgreSQL serialization failure in `packages/db/src/feed-repository.integration.test.ts`.
+2. The exact `pnpm test:e2e -- ...` form still runs the wider configured suite and exposed an unrelated flaky auth failure; the direct two-file Playwright command passes.
+3. Biome reports four pre-existing warnings for reduced-motion `!important` declarations in shared UI CSS.

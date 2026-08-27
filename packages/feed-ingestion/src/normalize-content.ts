@@ -131,6 +131,8 @@ export function normalizeHtmlContent(
           attribs: {
             ...attributes,
             alt: attributes.alt ?? "",
+            width: attributes.width ?? "640",
+            height: attributes.height ?? "360",
             loading: attributes.loading ?? "lazy",
           },
         }),

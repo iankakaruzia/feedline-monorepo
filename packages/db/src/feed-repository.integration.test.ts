@@ -782,7 +782,7 @@ describe("feed repository", () => {
       id: item.id,
       title: "Detail article",
       contentHtml:
-        '<p>Safe</p><p>Still safe</p><img src="https://example.test/hero.png" alt="">',
+        '<p>Safe</p><p>Still safe</p><img src="https://example.test/hero.png" alt="" width="640" height="360" loading="lazy" />',
       author: "Author",
       itemUrl: "https://example.test/per38-detail-item",
       publishedAt: null,

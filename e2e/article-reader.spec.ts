@@ -26,7 +26,15 @@ async function authenticate(page: Page) {
     await route.fulfill({
       contentType: "application/json",
       body: JSON.stringify([
-        { result: { data: { categories: [], uncategorized: { feeds: [] } } } },
+        {
+          result: {
+            data: {
+              categories: [],
+              uncategorized: { feeds: [], unreadCount: 0 },
+              total: { unreadCount: 0 },
+            },
+          },
+        },
       ]),
     });
   });

@@ -65,16 +65,24 @@ describe("normalizeHtmlContent", () => {
   });
 
   it("marks images without supplied alt text as decorative", () => {
+    const result = normalizeHtmlContent('<p><img src="cover.png"></p>', {
+      baseUrl: "https://example.com/article",
+    });
+
+    expect(result).toContain('alt=""');
+    expect(result).toContain('loading="lazy"');
+    expect(result).toContain('width="640"');
+    expect(result).toContain('height="360"');
+  });
+
+  it("preserves supplied image dimensions", () => {
     expect(
-      normalizeHtmlContent('<p><img src="cover.png"></p>', {
+      normalizeHtmlContent('<img src="cover.png" width="1200" height="800">', {
         baseUrl: "https://example.com/article",
       }),
-    ).toContain('alt=""');
-    expect(
-      normalizeHtmlContent('<p><img src="cover.png"></p>', {
-        baseUrl: "https://example.com/article",
-      }),
-    ).toContain('loading="lazy"');
+    ).toContain(
+      '<img src="https://example.com/cover.png" width="1200" height="800"',
+    );
   });
 
   it("rejects relative resources without a base URL", () => {
