@@ -11,6 +11,21 @@ export type FeedItemDestination = {
   feedId?: string;
 };
 
+export function getFeedItemLink(item: {
+  id: string;
+  hasContent: boolean;
+  itemUrl: string | null;
+}) {
+  if (item.hasContent) {
+    return {
+      type: "internal" as const,
+      to: "/dashboard/articles/$itemId" as const,
+      itemId: item.id,
+    };
+  }
+  return { type: "external" as const, href: item.itemUrl };
+}
+
 type NavigationSnapshot = {
   categories: Array<{
     id: string;
