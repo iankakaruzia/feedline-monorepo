@@ -948,6 +948,54 @@ describe("feed repository", () => {
     await db.delete(user).where(eq(user.id, otherOwnerId));
     void categorized;
   });
+
+  it("preserves a concurrent single-item read when undoing the bulk operation", async () => {
+    const ownerId = `per36-concurrent-${randomUUID()}`;
+    await db.insert(user).values({
+      id: ownerId,
+      name: "PER-36 concurrent owner",
+      email: `${ownerId}@example.test`,
+      emailVerified: true,
+      isAnonymous: false,
+    });
+    const feedResult = await repository.upsertFeed({
+      ownerId,
+      sourceUrl: `https://example.test/per36-concurrent-${randomUUID()}.xml`,
+      parsedFeed: parsedFeedWithEntries([
+        parsedEntry("per36-concurrent-a", null, "guid", "Concurrent A"),
+        parsedEntry("per36-concurrent-b", null, "guid", "Concurrent B"),
+      ]),
+    });
+    const initial = await repository.listItems(ownerId, {
+      feedId: feedResult.feedId,
+    });
+    const targetItem = initial.items[0];
+    if (!targetItem) throw new Error("Expected concurrent PER-36 item");
+
+    const [bulkResult] = await Promise.all([
+      repository.markAllAsRead({ ownerId }),
+      repository.setItemReadState({
+        ownerId,
+        itemId: targetItem.id,
+        isRead: true,
+      }),
+    ]);
+    expect(bulkResult.operationId).not.toBeNull();
+    await repository.undoReadState({
+      ownerId,
+      operationId: bulkResult.operationId ?? "",
+    });
+
+    const afterUndo = await repository.listItems(ownerId, {
+      feedId: feedResult.feedId,
+    });
+    expect(
+      afterUndo.items.find((item) => item.id === targetItem.id)?.isRead,
+    ).toBe(true);
+    expect(afterUndo.unreadCount).toBe(1);
+
+    await db.delete(user).where(eq(user.id, ownerId));
+  });
 });
 
 function parsedFeed(title: string, identity: string, url: string) {
