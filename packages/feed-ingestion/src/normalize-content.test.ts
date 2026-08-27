@@ -70,6 +70,11 @@ describe("normalizeHtmlContent", () => {
         baseUrl: "https://example.com/article",
       }),
     ).toContain('alt=""');
+    expect(
+      normalizeHtmlContent('<p><img src="cover.png"></p>', {
+        baseUrl: "https://example.com/article",
+      }),
+    ).toContain('loading="lazy"');
   });
 
   it("rejects relative resources without a base URL", () => {

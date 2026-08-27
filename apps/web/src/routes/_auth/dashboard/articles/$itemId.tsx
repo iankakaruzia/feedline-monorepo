@@ -9,7 +9,9 @@ export const Route = createFileRoute("/_auth/dashboard/articles/$itemId")({
 
 function ArticleRoute() {
   const { itemId } = Route.useParams();
-  const itemQuery = useQuery(trpc.ingestion.item.queryOptions({ itemId }));
+  const itemQuery = useQuery(
+    trpc.ingestion.item.queryOptions({ itemId }, { retry: false }),
+  );
 
   return (
     <main className="article-page mx-auto w-full max-w-(--content-max-width) px-4 py-6 sm:px-6 sm:py-8">

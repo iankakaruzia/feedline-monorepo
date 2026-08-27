@@ -68,6 +68,18 @@ export function ArticleReader({ item }: { item: Article }) {
         </dl>
       </header>
 
+      {item.itemUrl ? (
+        <a
+          className="mt-6 inline-flex min-h-11 items-center gap-2 rounded-md border px-4 font-medium text-sm hover:bg-muted"
+          href={item.itemUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Read original article
+          <ArrowUpRight aria-hidden="true" size={16} />
+        </a>
+      ) : null}
+
       {body.html ? (
         <div
           className="article-content"
@@ -79,18 +91,6 @@ export function ArticleReader({ item }: { item: Article }) {
           {body.fallback}
         </p>
       )}
-
-      {item.itemUrl ? (
-        <a
-          className="mt-8 inline-flex min-h-11 items-center gap-2 rounded-md border px-4 font-medium text-sm hover:bg-muted"
-          href={item.itemUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Read original article
-          <ArrowUpRight aria-hidden="true" size={16} />
-        </a>
-      ) : null}
     </article>
   );
 }

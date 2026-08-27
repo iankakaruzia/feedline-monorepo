@@ -1,40 +1,57 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
+import { normalizeHtmlContent } from "../packages/feed-ingestion/src/normalize-content";
 
 const itemId = "00000000-0000-4000-8000-000000000001";
 
-async function signUp(page: Parameters<typeof test>[1]["page"], name: string) {
-  await page.goto("/login");
-  await page.getByRole("button", { name: "Need an account? Sign Up" }).click();
-  await page.getByLabel("Name").fill(name);
-  await page
-    .getByLabel("Email")
-    .fill(
-      `${name.toLowerCase().replaceAll(" ", "-")}-${Date.now()}@example.com`,
-    );
-  await page
-    .getByLabel("Password", { exact: true })
-    .fill("correct horse battery staple");
-  await page.getByRole("button", { name: "Sign Up" }).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
+async function authenticate(page: Page) {
+  await page.route("**/api/auth/get-session", async (route) => {
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        session: {
+          id: "session-article-reader",
+          userId: "user-article-reader",
+          expiresAt: "2099-01-01T00:00:00.000Z",
+        },
+        user: {
+          id: "user-article-reader",
+          name: "Article Reader User",
+          email: "article-reader@example.com",
+          emailVerified: true,
+        },
+      }),
+    });
+  });
+  await page.route("**/trpc/ingestion.navigation*", async (route) => {
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify([
+        { result: { data: { categories: [], uncategorized: { feeds: [] } } } },
+      ]),
+    });
+  });
 }
 
-async function mockItem(
-  page: Parameters<typeof test>[1]["page"],
-  item: object,
-) {
+async function mockItem(page: Page, item: object) {
   await page.route("**/trpc/ingestion.item*", async (route) => {
     await route.fulfill({
       contentType: "application/json",
-      body: JSON.stringify([{ result: { data: { json: item } } }]),
+      body: JSON.stringify([{ result: { data: item } }]),
     });
   });
+}
+
+async function openArticle(page: Page, item: object) {
+  await authenticate(page);
+  await mockItem(page, item);
+  await page.goto(`/dashboard/articles/${itemId}`);
 }
 
 test("renders a full article safely with metadata, media, code, and source link", async ({
   page,
 }) => {
-  await signUp(page, "Article Reader Full");
-  await mockItem(page, {
+  await openArticle(page, {
     id: itemId,
     title: "A useful article",
     contentHtml:
@@ -48,8 +65,6 @@ test("renders a full article safely with metadata, media, code, and source link"
     iconUrl: null,
   });
 
-  await page.goto(`/dashboard/articles/${itemId}`);
-
   await expect(
     page.getByRole("heading", { level: 1, name: "A useful article" }),
   ).toBeVisible();
@@ -59,7 +74,7 @@ test("renders a full article safely with metadata, media, code, and source link"
   ).toBeVisible();
   await expect(page.getByRole("link", { name: "source" })).toHaveAttribute(
     "href",
-    "https://example.com/",
+    "https://example.com",
   );
   await expect(page.locator("article img")).toHaveAttribute("loading", "lazy");
   await expect(page.locator("pre code")).toContainText("const answer = 42;");
@@ -71,8 +86,7 @@ test("renders a full article safely with metadata, media, code, and source link"
 test("uses explicit fallbacks for excerpt-only articles and missing metadata", async ({
   page,
 }) => {
-  await signUp(page, "Article Reader Fallback");
-  await mockItem(page, {
+  await openArticle(page, {
     id: itemId,
     title: "",
     contentHtml: null,
@@ -84,8 +98,6 @@ test("uses explicit fallbacks for excerpt-only articles and missing metadata", a
     sourceUrl: "https://example.com/feed.xml",
     iconUrl: null,
   });
-
-  await page.goto(`/dashboard/articles/${itemId}`);
 
   await expect(
     page.getByRole("heading", { level: 1, name: "Untitled article" }),
@@ -101,11 +113,13 @@ test("uses explicit fallbacks for excerpt-only articles and missing metadata", a
 test("keeps unsafe and unsupported article markup out of the document", async ({
   page,
 }) => {
-  await signUp(page, "Article Reader Safety");
-  await mockItem(page, {
+  await openArticle(page, {
     id: itemId,
     title: "Sanitized article",
-    contentHtml: "<p>Safe text</p><table><tr><td>Data</td></tr></table>",
+    contentHtml: normalizeHtmlContent(
+      '<p>Safe text</p><script>window.__xss = true</script><p onclick="window.__xss = true">Handler</p><iframe src="https://evil.example"></iframe><table><tr><td>Data</td></tr></table>',
+      { baseUrl: "https://example.com/article" },
+    ),
     author: null,
     itemUrl: "https://example.com/article",
     publishedAt: "2026-08-20T12:00:00.000Z",
@@ -115,11 +129,10 @@ test("keeps unsafe and unsupported article markup out of the document", async ({
     iconUrl: null,
   });
 
-  await page.goto(`/dashboard/articles/${itemId}`);
-
   await expect(page.getByText("Safe text")).toBeVisible();
-  await expect(page.locator("script")).toHaveCount(0);
-  await expect(page.locator("iframe")).toHaveCount(0);
+  await expect(page.locator(".article-content script")).toHaveCount(0);
+  await expect(page.locator(".article-content iframe")).toHaveCount(0);
+  await expect(page.locator(".article-content [onclick]")).toHaveCount(0);
   await expect(page.getByText("Data")).toBeVisible();
   await expect(page.locator("body")).toHaveJSProperty("scrollWidth", 1280);
 });
@@ -127,8 +140,7 @@ test("keeps unsafe and unsupported article markup out of the document", async ({
 test("orders keyboard focus from back to source and article links", async ({
   page,
 }) => {
-  await signUp(page, "Article Reader Keyboard");
-  await mockItem(page, {
+  await openArticle(page, {
     id: itemId,
     title: "Keyboard article",
     contentHtml: '<p><a href="https://example.com/inside">Inside link</a></p>',
@@ -141,25 +153,23 @@ test("orders keyboard focus from back to source and article links", async ({
     iconUrl: null,
   });
 
-  await page.goto(`/dashboard/articles/${itemId}`);
   await page.getByRole("link", { name: "Back to items" }).focus();
-  await expect(page).toHaveFocused("a");
+  await expect(
+    page.locator("a").filter({ hasText: "Back to items" }),
+  ).toBeFocused();
   await page.keyboard.press("Tab");
-  await expect(page).toHaveFocused(
+  await expect(
     page.getByRole("link", { name: "Read original article" }),
-  );
+  ).toBeFocused();
   await page.keyboard.press("Tab");
-  await expect(page).toHaveFocused(
-    page.getByRole("link", { name: "Inside link" }),
-  );
+  await expect(page.getByRole("link", { name: "Inside link" })).toBeFocused();
 });
 
 test("fits narrow viewports without page-level horizontal overflow", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 375, height: 812 });
-  await signUp(page, "Article Reader Mobile");
-  await mockItem(page, {
+  await openArticle(page, {
     id: itemId,
     title: "A narrow article",
     contentHtml:
@@ -173,8 +183,38 @@ test("fits narrow viewports without page-level horizontal overflow", async ({
     iconUrl: null,
   });
 
-  await page.goto(`/dashboard/articles/${itemId}`);
-
   await expect(page.locator("body")).toHaveJSProperty("scrollWidth", 375);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+});
+
+test("announces the article loading state", async ({ page }) => {
+  await authenticate(page);
+  await page.route("**/trpc/ingestion.item*", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify([{ result: { data: null } }]),
+    });
+  });
+
+  await page.goto(`/dashboard/articles/${itemId}`);
+  await expect(page.locator(".article-page > div")).toContainText(
+    "Loading article…",
+  );
+});
+
+test("shows a recoverable error state when the article cannot be loaded", async ({
+  page,
+}) => {
+  await authenticate(page);
+  await page.route("**/trpc/ingestion.item*", (route) => route.abort());
+
+  await page.goto(`/dashboard/articles/${itemId}`);
+
+  await expect(
+    page.getByRole("heading", { name: "Article unavailable" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Return to items" }),
+  ).toHaveAttribute("href", "/dashboard");
 });

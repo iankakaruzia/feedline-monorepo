@@ -59,7 +59,7 @@ const allowedTags = [
 
 const allowedAttributes: Record<string, string[]> = {
   a: ["href", "name", "title"],
-  img: ["alt", "height", "src", "title", "width"],
+  img: ["alt", "height", "loading", "src", "title", "width"],
   details: ["open"],
   ol: ["start", "reversed", "type"],
   td: ["colspan", "rowspan", "headers"],
@@ -128,7 +128,11 @@ export function normalizeHtmlContent(
       transformTags: {
         img: (_tagName, attributes) => ({
           tagName: "img",
-          attribs: { ...attributes, alt: attributes.alt ?? "" },
+          attribs: {
+            ...attributes,
+            alt: attributes.alt ?? "",
+            loading: attributes.loading ?? "lazy",
+          },
         }),
       },
     },
