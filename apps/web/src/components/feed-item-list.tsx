@@ -1,14 +1,16 @@
 import type { AppRouter } from "@feedline-monorepo/api/routers/index";
 import { Skeleton } from "@feedline-monorepo/ui/components/skeleton";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { inferRouterOutputs } from "@trpc/server";
 import { Globe2, LoaderCircle } from "lucide-react";
 import { useState } from "react";
 import {
   appendUniqueItems,
+  type FeedItemDestination,
   formatFeedDate,
   getExcerpt,
+  getScopeDetails,
   getSourceTitle,
 } from "@/lib/feed-items";
 import { trpc } from "@/utils/trpc";
@@ -18,10 +20,15 @@ const PAGE_SIZE = 25;
 type FeedItem =
   inferRouterOutputs<AppRouter>["ingestion"]["items"]["items"][number];
 
-export function FeedItemList() {
+export function FeedItemList({
+  destination,
+}: {
+  destination: FeedItemDestination;
+}) {
+  const navigation = useQuery(trpc.ingestion.navigation.queryOptions());
   const itemsQuery = useInfiniteQuery(
     trpc.ingestion.items.infiniteQueryOptions(
-      { limit: PAGE_SIZE },
+      { limit: PAGE_SIZE, ...destination },
       { getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined },
     ),
   );
@@ -37,13 +44,15 @@ export function FeedItemList() {
     ? "Unable to load more items. Try again."
     : null;
   const nextCursor = itemsQuery.hasNextPage;
-
-  const unreadCount = items.filter((item) => !item.isRead).length;
+  const scope = getScopeDetails(destination, navigation.data);
+  const firstPage = itemsQuery.data?.pages[0];
+  const itemCount = firstPage?.itemCount ?? 0;
+  const unreadCount = firstPage?.unreadCount ?? 0;
 
   return (
     <section
       className="mx-auto w-full max-w-(--feed-max-width) px-4 py-8 sm:px-6 lg:px-8"
-      aria-labelledby="all-items-title"
+      aria-labelledby="items-title"
     >
       <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
         <div>
@@ -51,17 +60,17 @@ export function FeedItemList() {
             Reading desk
           </p>
           <h1
-            id="all-items-title"
+            id="items-title"
             className="font-semibold text-2xl tracking-tight sm:text-3xl"
           >
-            All Items
+            {scope.title}
           </h1>
           <p className="mt-2 text-muted-foreground text-sm">
-            Everything from your feeds, newest first.
+            {scope.description}
           </p>
         </div>
         <p className="text-muted-foreground text-sm tabular-nums">
-          {unreadCount} unread shown
+          {itemCount} items · {unreadCount} unread
         </p>
       </header>
 
@@ -96,16 +105,15 @@ export function FeedItemList() {
       {!itemsQuery.isPending && !itemsQuery.isError && items.length === 0 ? (
         <div className="grid min-h-56 place-items-center rounded-lg border border-dashed p-6 text-center">
           <div>
-            <h2 className="font-medium text-lg">Your reading desk is quiet</h2>
+            <h2 className="font-medium text-lg">{scope.emptyTitle}</h2>
             <p className="mt-2 max-w-sm text-muted-foreground text-sm">
-              Add a feed to start collecting articles in one calm, chronological
-              list.
+              {scope.emptyDescription}
             </p>
             <Link
               className="mt-4 inline-flex min-h-11 items-center rounded-md bg-primary px-4 font-medium text-primary-foreground text-sm hover:bg-primary/90"
-              to="/feeds"
+              to={scope.isFiltered ? "/dashboard" : "/feeds"}
             >
-              Manage feeds
+              {scope.isFiltered ? "View all items" : "Manage feeds"}
             </Link>
           </div>
         </div>
@@ -114,7 +122,7 @@ export function FeedItemList() {
       {items.length > 0 ? (
         <ul
           className="divide-y divide-border border-y"
-          aria-label="All feed items"
+          aria-label={`${scope.title} feed items`}
         >
           {items.map((item, index) => (
             <FeedItemRow

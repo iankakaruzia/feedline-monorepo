@@ -8,6 +8,7 @@ import { db } from ".";
 import { createFeedRepository } from "./feed-repository";
 import {
   bookmark,
+  category,
   feed,
   feedItem,
   itemReadState,
@@ -702,6 +703,107 @@ describe("feed repository", () => {
       new Set([...firstPage.items, ...secondPage.items].map((item) => item.id))
         .size,
     ).toBe(3);
+
+    await db.delete(user).where(eq(user.id, ownerId));
+    await db.delete(user).where(eq(user.id, otherOwnerId));
+  });
+
+  it("filters items by feed and category with counts before pagination", async () => {
+    const ownerId = `per39-${randomUUID()}`;
+    const otherOwnerId = `per39-other-${randomUUID()}`;
+    const categoryId = randomUUID();
+    await db.insert(user).values([
+      {
+        id: ownerId,
+        name: "PER-39 owner",
+        email: `${ownerId}@example.test`,
+        emailVerified: true,
+        isAnonymous: false,
+      },
+      {
+        id: otherOwnerId,
+        name: "PER-39 other owner",
+        email: `${otherOwnerId}@example.test`,
+        emailVerified: true,
+        isAnonymous: false,
+      },
+    ]);
+    await db.insert(category).values({
+      id: categoryId,
+      ownerId,
+      name: "Reading",
+      normalizedName: "reading",
+      position: 0,
+    });
+
+    await repository.upsertFeed({
+      ownerId,
+      sourceUrl: `https://example.test/per39-category-${randomUUID()}.xml`,
+      categoryId,
+      parsedFeed: parsedFeedWithEntries([
+        parsedEntry("per39-category-a", null, "guid", "Category A"),
+        parsedEntry("per39-category-b", null, "guid", "Category B"),
+      ]),
+    });
+    const uncategorized = await repository.upsertFeed({
+      ownerId,
+      sourceUrl: `https://example.test/per39-feed-${randomUUID()}.xml`,
+      parsedFeed: parsedFeedWithEntries([
+        parsedEntry("per39-feed-a", null, "guid", "Feed A"),
+      ]),
+    });
+    await repository.upsertFeed({
+      ownerId: otherOwnerId,
+      sourceUrl: `https://example.test/per39-private-${randomUUID()}.xml`,
+      parsedFeed: parsedFeedWithEntries([
+        parsedEntry("per39-private", null, "guid", "Private"),
+      ]),
+    });
+
+    const categoryItems = await repository.listItems(ownerId, {
+      categoryId,
+      limit: 1,
+    });
+    expect(categoryItems.itemCount).toBe(2);
+    expect(categoryItems.unreadCount).toBe(2);
+    expect(categoryItems.items).toHaveLength(1);
+    const categoryNextPage = await repository.listItems(ownerId, {
+      categoryId,
+      cursor: categoryItems.nextCursor,
+      limit: 1,
+    });
+    expect(categoryNextPage.items).toHaveLength(1);
+    expect(categoryNextPage.itemCount).toBe(2);
+
+    const [feedItemToRead] = await db
+      .select({ id: feedItem.id })
+      .from(feedItem)
+      .where(eq(feedItem.feedId, uncategorized.feedId));
+    if (!feedItemToRead) throw new Error("Expected PER-39 feed item");
+    await db.insert(itemReadState).values({
+      ownerId,
+      itemId: feedItemToRead.id,
+      isRead: true,
+      readAt: new Date(),
+    });
+
+    const feedItems = await repository.listItems(ownerId, {
+      feedId: uncategorized.feedId,
+    });
+    expect(feedItems.items.map((item) => item.title)).toEqual(["Feed A"]);
+    expect(feedItems.itemCount).toBe(1);
+    expect(feedItems.unreadCount).toBe(0);
+
+    const allItems = await repository.listItems(ownerId);
+    expect(allItems.itemCount).toBe(3);
+    expect(allItems.unreadCount).toBe(2);
+
+    await expect(
+      repository.listItems(ownerId, {
+        feedId: uncategorized.feedId,
+        cursor: categoryItems.nextCursor,
+      }),
+    ).rejects.toThrow("Invalid item cursor");
 
     await db.delete(user).where(eq(user.id, ownerId));
     await db.delete(user).where(eq(user.id, otherOwnerId));

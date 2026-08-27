@@ -6,6 +6,69 @@ export function appendUniqueItems<T extends { id: string }>(
   return current.concat(next.filter((item) => !ids.has(item.id)));
 }
 
+export type FeedItemDestination = {
+  categoryId?: string;
+  feedId?: string;
+};
+
+type NavigationSnapshot = {
+  categories: Array<{
+    id: string;
+    name: string;
+    feeds: Array<{ feedId: string; customTitle: string | null; title: string }>;
+  }>;
+  uncategorized: {
+    feeds: Array<{ feedId: string; customTitle: string | null; title: string }>;
+  };
+};
+
+export function getScopeDetails(
+  destination: FeedItemDestination,
+  navigation: NavigationSnapshot | undefined,
+) {
+  if (!destination.categoryId && !destination.feedId) {
+    return {
+      title: "All Items",
+      description: "Everything from your feeds, newest first.",
+      emptyTitle: "Your reading desk is quiet",
+      emptyDescription:
+        "Add a feed to start collecting articles in one calm, chronological list.",
+      isFiltered: false,
+    };
+  }
+
+  if (destination.categoryId) {
+    const category = navigation?.categories.find(
+      (current) => current.id === destination.categoryId,
+    );
+    const title = category?.name ?? "This category";
+    return {
+      title,
+      description: `Items from ${title}, newest first.`,
+      emptyTitle: `No items in ${title} yet`,
+      emptyDescription: category
+        ? "New articles from this category will appear here after its feeds refresh."
+        : "This category is no longer available. Choose another destination.",
+      isFiltered: true,
+    };
+  }
+
+  const feed = [
+    ...(navigation?.categories.flatMap((category) => category.feeds) ?? []),
+    ...(navigation?.uncategorized.feeds ?? []),
+  ].find((current) => current.feedId === destination.feedId);
+  const title = feed?.customTitle || feed?.title || "This feed";
+  return {
+    title,
+    description: `Items from ${title}, newest first.`,
+    emptyTitle: `No items in ${title} yet`,
+    emptyDescription: feed
+      ? "New articles from this feed will appear here after it refreshes."
+      : "This feed is no longer available. Choose another destination.",
+    isFiltered: true,
+  };
+}
+
 export function getSourceTitle(customTitle: string | null, title: string) {
   return customTitle?.trim() || title || "Untitled feed";
 }

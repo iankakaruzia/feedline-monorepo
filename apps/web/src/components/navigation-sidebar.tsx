@@ -10,6 +10,7 @@ import {
 
 type NavigationFeed = {
   subscriptionId: string;
+  feedId: string;
   title: string;
   customTitle: string | null;
   unreadCount: number;
@@ -91,6 +92,8 @@ export function NavigationSidebar({
                 className="flex min-h-11 items-center gap-3 rounded-md px-3 font-medium text-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[status=active]:bg-sidebar-accent data-[status=active]:text-sidebar-accent-foreground data-[status=active]:shadow-sm"
                 activeProps={{ "aria-current": "page" }}
                 to="/dashboard"
+                search={{}}
+                activeOptions={{ exact: true }}
                 onClick={onNavigate}
               >
                 <LayoutDashboard aria-hidden="true" size={18} />
@@ -141,6 +144,7 @@ export function NavigationSidebar({
             navigation={navigation}
             navigationError={navigationError}
             collapsed={collapsed}
+            onNavigate={onNavigate}
           />
         </section>
       </nav>
@@ -152,10 +156,12 @@ function NavigationTree({
   navigation,
   navigationError,
   collapsed,
+  onNavigate,
 }: {
   navigation: NavigationSnapshot | undefined;
   navigationError: boolean;
   collapsed: boolean;
+  onNavigate: () => void;
 }) {
   if (!navigation) {
     return navigationError ? (
@@ -176,27 +182,30 @@ function NavigationTree({
     <ul className="grid gap-1">
       {navigation.categories.map((category) => (
         <li key={category.id}>
-          <details open>
-            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md px-3 text-sm hover:bg-sidebar-accent [&::-webkit-details-marker]:hidden">
-              <ChevronDown
-                aria-hidden="true"
-                className="shrink-0 -rotate-90 details-open:rotate-0"
-                size={15}
-              />
-              <span
-                className="min-w-0 flex-1 truncate data-[collapsed=true]:lg:sr-only"
-                data-collapsed={collapsed}
-              >
-                {category.name}
-              </span>
-              <CountLabel
-                count={category.unreadCount}
-                label={`${category.name} unread`}
-                collapsed={collapsed}
-              />
-            </summary>
-            <NavigationFeedList feeds={category.feeds} collapsed={collapsed} />
-          </details>
+          <Link
+            className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[status=active]:bg-sidebar-accent data-[status=active]:text-sidebar-accent-foreground data-[status=active]:shadow-sm"
+            to="/dashboard"
+            search={{ category: category.id }}
+            onClick={onNavigate}
+          >
+            <ChevronDown aria-hidden="true" className="shrink-0" size={15} />
+            <span
+              className="min-w-0 flex-1 truncate data-[collapsed=true]:lg:sr-only"
+              data-collapsed={collapsed}
+            >
+              {category.name}
+            </span>
+            <CountLabel
+              count={category.unreadCount}
+              label={`${category.name} unread`}
+              collapsed={collapsed}
+            />
+          </Link>
+          <NavigationFeedList
+            feeds={category.feeds}
+            collapsed={collapsed}
+            onNavigate={onNavigate}
+          />
         </li>
       ))}
       <li>
@@ -222,6 +231,7 @@ function NavigationTree({
           <NavigationFeedList
             feeds={navigation.uncategorized.feeds}
             collapsed={collapsed}
+            onNavigate={onNavigate}
           />
         </details>
       </li>
@@ -232,16 +242,23 @@ function NavigationTree({
 function NavigationFeedList({
   feeds,
   collapsed,
+  onNavigate,
 }: {
   feeds: NavigationFeed[];
   collapsed: boolean;
+  onNavigate: () => void;
 }) {
   return (
     <ul className="ml-4 border-sidebar-border border-l pl-2">
       {feeds.length > 0 ? (
         feeds.map((feed) => (
           <li key={feed.subscriptionId}>
-            <span className="flex min-h-10 items-center justify-between gap-2 rounded-md px-3 text-sidebar-foreground/80 text-sm">
+            <Link
+              className="flex min-h-10 items-center justify-between gap-2 rounded-md px-3 text-sidebar-foreground/80 text-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[status=active]:bg-sidebar-accent data-[status=active]:text-sidebar-accent-foreground data-[status=active]:shadow-sm"
+              to="/dashboard"
+              search={{ feed: feed.feedId }}
+              onClick={onNavigate}
+            >
               <span
                 className="min-w-0 truncate data-[collapsed=true]:lg:sr-only"
                 data-collapsed={collapsed}
@@ -253,7 +270,7 @@ function NavigationFeedList({
                 label={`${feed.customTitle ?? feed.title} unread`}
                 collapsed={collapsed}
               />
-            </span>
+            </Link>
           </li>
         ))
       ) : (

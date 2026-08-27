@@ -22,6 +22,7 @@ import { deriveFeedHealth } from "./feed-health";
 import {
   decodeItemCursor,
   encodeItemCursor,
+  type ItemDestination,
   type ItemPageCursor,
   itemPageInputSchema,
 } from "./item-pagination";
@@ -146,42 +147,65 @@ export function createFeedRepository(database: Database) {
     async listItems(ownerId: string, input: unknown = {}) {
       const page = itemPageInputSchema.parse(input);
       const cursor = page.cursor ? decodeItemCursor(page.cursor) : null;
-      const rows = await database
-        .select({
-          id: feedItem.id,
-          feedId: feed.id,
-          title: feedItem.title,
-          summary: feedItem.summary,
-          itemUrl: feedItem.itemUrl,
-          publishedAt: feedItem.publishedAt,
-          receivedAt: feedItem.receivedAt,
-          sourceTitle: sql<string>`coalesce(${subscription.customTitle}, ${feed.title})`,
-          iconUrl: feed.iconUrl,
-          isRead: sql<boolean>`coalesce(${itemReadState.isRead}, false)`,
-        })
-        .from(subscription)
-        .innerJoin(feed, eq(subscription.feedId, feed.id))
-        .innerJoin(feedItem, eq(feedItem.feedId, feed.id))
-        .leftJoin(
-          itemReadState,
-          and(
-            eq(itemReadState.itemId, feedItem.id),
-            eq(itemReadState.ownerId, ownerId),
-          ),
-        )
-        .where(
-          and(
-            eq(subscription.ownerId, ownerId),
-            buildItemCursorPredicate(cursor),
-          ),
-        )
-        .orderBy(
-          asc(sql`case when ${feedItem.publishedAt} is null then 1 else 0 end`),
-          desc(normalizedTimestamp(feedItem.publishedAt)),
-          desc(normalizedTimestamp(feedItem.receivedAt)),
-          desc(feedItem.id),
-        )
-        .limit(page.limit + 1);
+      const destination: ItemDestination = {
+        feedId: page.feedId,
+        categoryId: page.categoryId,
+      };
+      if (cursor && !cursorMatchesDestination(cursor, destination)) {
+        throw new Error("Invalid item cursor");
+      }
+
+      const scope = buildItemScopePredicate(ownerId, destination);
+      const [rows, countRows] = await Promise.all([
+        database
+          .select({
+            id: feedItem.id,
+            feedId: feed.id,
+            title: feedItem.title,
+            summary: feedItem.summary,
+            itemUrl: feedItem.itemUrl,
+            publishedAt: feedItem.publishedAt,
+            receivedAt: feedItem.receivedAt,
+            sourceTitle: sql<string>`coalesce(${subscription.customTitle}, ${feed.title})`,
+            iconUrl: feed.iconUrl,
+            isRead: sql<boolean>`coalesce(${itemReadState.isRead}, false)`,
+          })
+          .from(subscription)
+          .innerJoin(feed, eq(subscription.feedId, feed.id))
+          .innerJoin(feedItem, eq(feedItem.feedId, feed.id))
+          .leftJoin(
+            itemReadState,
+            and(
+              eq(itemReadState.itemId, feedItem.id),
+              eq(itemReadState.ownerId, ownerId),
+            ),
+          )
+          .where(and(scope, buildItemCursorPredicate(cursor)))
+          .orderBy(
+            asc(
+              sql`case when ${feedItem.publishedAt} is null then 1 else 0 end`,
+            ),
+            desc(normalizedTimestamp(feedItem.publishedAt)),
+            desc(normalizedTimestamp(feedItem.receivedAt)),
+            desc(feedItem.id),
+          )
+          .limit(page.limit + 1),
+        database
+          .select({
+            itemCount: sql<number>`count(${feedItem.id})`,
+            unreadCount: sql<number>`count(${feedItem.id}) filter (where ${itemReadState.itemId} is null or ${itemReadState.isRead} = false)`,
+          })
+          .from(subscription)
+          .innerJoin(feedItem, eq(feedItem.feedId, subscription.feedId))
+          .leftJoin(
+            itemReadState,
+            and(
+              eq(itemReadState.itemId, feedItem.id),
+              eq(itemReadState.ownerId, ownerId),
+            ),
+          )
+          .where(scope),
+      ]);
 
       const hasNextPage = rows.length > page.limit;
       const items = hasNextPage ? rows.slice(0, page.limit) : rows;
@@ -195,8 +219,12 @@ export function createFeedRepository(database: Database) {
                 publishedAt: lastItem.publishedAt?.toISOString() ?? null,
                 receivedAt: lastItem.receivedAt.toISOString(),
                 id: lastItem.id,
+                feedId: destination.feedId ?? null,
+                categoryId: destination.categoryId ?? null,
               })
             : null,
+        itemCount: Number(countRows[0]?.itemCount ?? 0),
+        unreadCount: Number(countRows[0]?.unreadCount ?? 0),
       };
     },
     async listSubscriptions(ownerId: string) {
@@ -521,6 +549,30 @@ function buildItemCursorPredicate(cursor: ItemPageCursor | null) {
         lt(feedItem.id, cursor.id),
       ),
     ),
+  );
+}
+
+function buildItemScopePredicate(
+  ownerId: string,
+  destination: ItemDestination,
+) {
+  return and(
+    eq(subscription.ownerId, ownerId),
+    destination.feedId
+      ? eq(subscription.feedId, destination.feedId)
+      : destination.categoryId
+        ? eq(subscription.categoryId, destination.categoryId)
+        : undefined,
+  );
+}
+
+function cursorMatchesDestination(
+  cursor: ItemPageCursor,
+  destination: ItemDestination,
+) {
+  return (
+    cursor.feedId === (destination.feedId ?? null) &&
+    cursor.categoryId === (destination.categoryId ?? null)
   );
 }
 
