@@ -771,13 +771,18 @@ describe("feed repository", () => {
       .where(eq(feed.id, result.feedId));
     await db
       .update(feedItem)
-      .set({ author: "Author" })
+      .set({
+        author: "Author",
+        contentHtml:
+          '<p>Safe</p><script>alert("evil")</script><p onclick="alert(1)">Still safe</p><img src="/hero.png">',
+      })
       .where(eq(feedItem.id, item.id));
 
     await expect(repository.getItem(ownerId, item.id)).resolves.toMatchObject({
       id: item.id,
       title: "Detail article",
-      contentHtml: "<p>Content</p>",
+      contentHtml:
+        '<p>Safe</p><p>Still safe</p><img src="https://example.test/hero.png" alt="">',
       author: "Author",
       itemUrl: "https://example.test/per38-detail-item",
       publishedAt: null,

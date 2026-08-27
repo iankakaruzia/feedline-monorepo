@@ -4,6 +4,7 @@ import {
   createItemFingerprint,
   createLegacyItemFingerprint,
   normalizeCanonicalUrl,
+  normalizeHtmlContent,
 } from "@feedline-monorepo/feed-ingestion";
 import {
   and,
@@ -251,7 +252,13 @@ export function createFeedRepository(database: Database) {
         .innerJoin(feedItem, eq(feedItem.feedId, feed.id))
         .where(and(eq(subscription.ownerId, ownerId), eq(feedItem.id, itemId)))
         .limit(1);
-      return item ?? null;
+      if (!item) return null;
+      return {
+        ...item,
+        contentHtml: normalizeHtmlContent(item.contentHtml, {
+          baseUrl: item.itemUrl ?? item.sourceUrl,
+        }),
+      };
     },
     async setItemReadState(input: {
       ownerId: string;

@@ -4,6 +4,7 @@ import {
   getArticleDate,
   getArticleSource,
   getArticleTitle,
+  setArticleImagesLazy,
 } from "./article-reader";
 
 describe("article reader presentation helpers", () => {
@@ -51,5 +52,18 @@ describe("article reader presentation helpers", () => {
       html: contentHtml,
       fallback: null,
     });
+  });
+
+  it("marks rendered article images lazy without changing their markup", () => {
+    const attributes: Array<[string, string]> = [];
+    const image = {
+      setAttribute: (name: string, value: string) =>
+        attributes.push([name, value]),
+    };
+    const root = { querySelectorAll: () => [image] };
+
+    setArticleImagesLazy(root);
+
+    expect(attributes).toEqual([["loading", "lazy"]]);
   });
 });

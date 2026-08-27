@@ -26,3 +26,13 @@ export function getArticleBody(contentHtml: string | null) {
           "This feed supplied an excerpt only. Read the original article for the full content.",
       };
 }
+
+export function setArticleImagesLazy(root: {
+  querySelectorAll: (selector: string) => Iterable<{
+    setAttribute: (name: string, value: string) => void;
+  }>;
+}) {
+  for (const image of root.querySelectorAll("img")) {
+    image.setAttribute("loading", "lazy");
+  }
+}

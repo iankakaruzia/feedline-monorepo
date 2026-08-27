@@ -1,11 +1,13 @@
 import type { AppRouter } from "@feedline-monorepo/api/routers/index";
 import type { inferRouterOutputs } from "@trpc/server";
 import { ArrowUpRight, Globe2 } from "lucide-react";
+import { useEffect, useRef } from "react";
 import {
   getArticleBody,
   getArticleDate,
   getArticleSource,
   getArticleTitle,
+  setArticleImagesLazy,
 } from "@/lib/article-reader";
 
 type Article = inferRouterOutputs<AppRouter>["ingestion"]["item"];
@@ -15,6 +17,11 @@ export function ArticleReader({ item }: { item: Article }) {
   const source = getArticleSource(item.sourceTitle);
   const date = getArticleDate(item.publishedAt, item.receivedAt);
   const body = getArticleBody(item.contentHtml);
+  const contentRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (contentRef.current) setArticleImagesLazy(contentRef.current);
+  }, []);
 
   return (
     <article className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-6 lg:px-8">
@@ -61,7 +68,8 @@ export function ArticleReader({ item }: { item: Article }) {
 
       {body.html ? (
         <div
-          className="prose prose-neutral dark:prose-invert mt-8 max-w-none"
+          className="article-content"
+          ref={contentRef}
           dangerouslySetInnerHTML={{ __html: body.html }}
         />
       ) : (
