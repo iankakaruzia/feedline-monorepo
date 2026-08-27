@@ -119,36 +119,38 @@ describe("ingestion items router", () => {
   });
 
   it("marks a complete feed, category, or global scope", async () => {
-    markAllAsRead.mockResolvedValue({ changedItemIds: ["item-a"] });
+    markAllAsRead.mockResolvedValue({
+      changedCount: 1,
+      operationId: "operation-a",
+    });
 
     await expect(
       caller.ingestion.markAllAsRead({
         categoryId: "00000000-0000-4000-8000-000000000001",
       }),
-    ).resolves.toEqual({ changedItemIds: ["item-a"] });
+    ).resolves.toEqual({ changedCount: 1, operationId: "operation-a" });
     expect(markAllAsRead).toHaveBeenCalledWith({
       ownerId: "owner-a",
       categoryId: "00000000-0000-4000-8000-000000000001",
     });
 
     await expect(caller.ingestion.markAllAsRead({})).resolves.toEqual({
-      changedItemIds: ["item-a"],
+      changedCount: 1,
+      operationId: "operation-a",
     });
     expect(markAllAsRead).toHaveBeenLastCalledWith({ ownerId: "owner-a" });
   });
 
   it("passes bulk undo IDs without allowing a client owner", async () => {
-    undoReadState.mockResolvedValueOnce({ restoredItemIds: ["item-a"] });
+    undoReadState.mockResolvedValueOnce({ restoredCount: 1 });
 
     await expect(
       caller.ingestion.undoReadState({
-        itemIds: ["00000000-0000-4000-8000-000000000004"],
         operationId: "00000000-0000-4000-8000-000000000005",
       }),
-    ).resolves.toEqual({ restoredItemIds: ["item-a"] });
+    ).resolves.toEqual({ restoredCount: 1 });
     expect(undoReadState).toHaveBeenCalledWith({
       ownerId: "owner-a",
-      itemIds: ["00000000-0000-4000-8000-000000000004"],
       operationId: "00000000-0000-4000-8000-000000000005",
     });
   });

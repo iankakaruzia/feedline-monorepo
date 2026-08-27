@@ -122,9 +122,7 @@ export function FeedItemList({
     ...trpc.ingestion.undoReadState.mutationOptions(),
     scope: { id: "feedline-read-state" },
     onSuccess: (result) => {
-      setActionMessage(
-        `${result.restoredItemIds.length} items restored as unread.`,
-      );
+      setActionMessage(`${result.restoredCount} items restored as unread.`);
       broadcastReadStateChange();
     },
     onError: (error) =>
@@ -175,19 +173,19 @@ export function FeedItemList({
       setActionMessage(`Unable to mark items as read. ${error.message}`);
     },
     onSuccess: (result) => {
-      const count = result.changedItemIds.length;
+      const count = result.changedCount;
       const label = count === 1 ? "item" : "items";
+      const operationId = result.operationId;
       setActionMessage(`${count} ${label} marked as read.`);
       toast.success(
         `${count} ${label} marked as read`,
-        result.operationId
+        operationId
           ? {
               action: {
                 label: "Undo",
                 onClick: () =>
                   undoMutation.mutate({
-                    itemIds: result.changedItemIds,
-                    operationId: result.operationId,
+                    operationId,
                   }),
               },
             }

@@ -41,7 +41,6 @@ export const markAllAsReadInputSchema = itemDestinationSchema;
 
 export const undoReadStateInputSchema = z
   .object({
-    itemIds: z.array(z.uuid()).min(1),
     operationId: z.uuid(),
   })
   .strict();

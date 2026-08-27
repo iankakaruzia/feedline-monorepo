@@ -915,7 +915,7 @@ describe("feed repository", () => {
       ownerId,
       categoryId,
     });
-    expect(categoryResult.changedItemIds).toHaveLength(2);
+    expect(categoryResult.changedCount).toBe(2);
     expect(
       (await repository.listItems(ownerId, { categoryId })).unreadCount,
     ).toBe(0);
@@ -939,10 +939,9 @@ describe("feed repository", () => {
 
     const undoResult = await repository.undoReadState({
       ownerId,
-      itemIds: [...categoryResult.changedItemIds, singleItemId],
       operationId: categoryResult.operationId ?? "",
     });
-    expect(undoResult.restoredItemIds).toHaveLength(2);
+    expect(undoResult.restoredCount).toBe(2);
     expect((await repository.listItems(ownerId)).unreadCount).toBe(2);
 
     await db.delete(user).where(eq(user.id, ownerId));
