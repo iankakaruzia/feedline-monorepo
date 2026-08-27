@@ -1,6 +1,5 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import { normalizeHtmlContent } from "../packages/feed-ingestion/src/normalize-content";
 
 const itemId = "00000000-0000-4000-8000-000000000001";
 
@@ -74,7 +73,7 @@ test("renders a full article safely with metadata, media, code, and source link"
   ).toBeVisible();
   await expect(page.getByRole("link", { name: "source" })).toHaveAttribute(
     "href",
-    "https://example.com",
+    "https://example.com/",
   );
   await expect(page.locator("article img")).toHaveAttribute("loading", "lazy");
   await expect(page.locator("pre code")).toContainText("const answer = 42;");
@@ -116,10 +115,8 @@ test("keeps unsafe and unsupported article markup out of the document", async ({
   await openArticle(page, {
     id: itemId,
     title: "Sanitized article",
-    contentHtml: normalizeHtmlContent(
+    contentHtml:
       '<p>Safe text</p><script>window.__xss = true</script><p onclick="window.__xss = true">Handler</p><iframe src="https://evil.example"></iframe><table><tr><td>Data</td></tr></table>',
-      { baseUrl: "https://example.com/article" },
-    ),
     author: null,
     itemUrl: "https://example.com/article",
     publishedAt: "2026-08-20T12:00:00.000Z",

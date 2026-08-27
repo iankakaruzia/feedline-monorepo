@@ -54,6 +54,21 @@ describe("article reader presentation helpers", () => {
     });
   });
 
+  it("sanitizes an unsafe body at the render boundary and resolves resources", () => {
+    const result = getArticleBody(
+      '<p>Safe</p><script>alert(1)</script><p onclick="alert(2)">Text</p><img src="cover.png">',
+      "https://example.com/articles/story",
+    );
+
+    expect(result.html).toContain("<p>Safe</p>");
+    expect(result.html).toContain(
+      'src="https://example.com/articles/cover.png"',
+    );
+    expect(result.html).toContain('loading="lazy"');
+    expect(result.html).not.toContain("script");
+    expect(result.html).not.toContain("onclick");
+  });
+
   it("marks rendered article images lazy without changing their markup", () => {
     const attributes: Array<[string, string]> = [];
     const image = {

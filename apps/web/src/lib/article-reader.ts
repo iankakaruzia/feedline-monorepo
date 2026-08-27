@@ -1,3 +1,4 @@
+import { normalizeHtmlContent } from "@feedline-monorepo/feed-ingestion/normalize-content";
 import { formatFeedDate } from "./feed-items";
 
 export function getArticleTitle(title: string) {
@@ -17,9 +18,10 @@ export function getArticleDate(
   return formatFeedDate(value ?? receivedAt, now, locale);
 }
 
-export function getArticleBody(contentHtml: string | null) {
-  return contentHtml
-    ? { html: contentHtml, fallback: null }
+export function getArticleBody(contentHtml: string | null, baseUrl?: string) {
+  const html = normalizeHtmlContent(contentHtml, { baseUrl });
+  return html
+    ? { html, fallback: null }
     : {
         html: null,
         fallback:

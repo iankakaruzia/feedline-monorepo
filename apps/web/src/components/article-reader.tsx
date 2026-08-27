@@ -16,7 +16,7 @@ export function ArticleReader({ item }: { item: Article }) {
   const title = getArticleTitle(item.title);
   const source = getArticleSource(item.sourceTitle);
   const date = getArticleDate(item.publishedAt, item.receivedAt);
-  const body = getArticleBody(item.contentHtml);
+  const body = getArticleBody(item.contentHtml, item.itemUrl ?? item.sourceUrl);
   const contentRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {

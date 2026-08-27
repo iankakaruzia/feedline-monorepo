@@ -175,6 +175,9 @@ importers:
       '@feedline-monorepo/env':
         specifier: workspace:*
         version: link:../../packages/env
+      '@feedline-monorepo/feed-ingestion':
+        specifier: workspace:*
+        version: link:../../packages/feed-ingestion
       '@feedline-monorepo/ui':
         specifier: workspace:*
         version: link:../../packages/ui
