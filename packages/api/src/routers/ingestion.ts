@@ -1,10 +1,13 @@
 import {
   feedRepository,
   itemPageInputSchema,
+  markAllAsReadInputSchema,
   NavigationResourceNotFoundError,
   navigationRepository,
   refreshRepository,
   SubscriptionNotFoundError,
+  setItemReadStateInputSchema,
+  undoReadStateInputSchema,
 } from "@feedline-monorepo/db";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
@@ -42,6 +45,34 @@ export const ingestionRouter = router({
         throw error;
       }
     }),
+  setItemReadState: protectedProcedure
+    .input(setItemReadStateInputSchema)
+    .mutation(async ({ ctx, input }) => {
+      try {
+        return await feedRepository.setItemReadState({
+          ownerId: ctx.ownerId,
+          ...input,
+        });
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          error.message === "Feed item was not found"
+        ) {
+          throw new TRPCError({ code: "NOT_FOUND", message: error.message });
+        }
+        throw error;
+      }
+    }),
+  markAllAsRead: protectedProcedure
+    .input(markAllAsReadInputSchema)
+    .mutation(({ ctx, input }) =>
+      feedRepository.markAllAsRead({ ownerId: ctx.ownerId, ...input }),
+    ),
+  undoReadState: protectedProcedure
+    .input(undoReadStateInputSchema)
+    .mutation(({ ctx, input }) =>
+      feedRepository.undoReadState({ ownerId: ctx.ownerId, ...input }),
+    ),
   navigation: protectedProcedure.query(({ ctx }) =>
     navigationRepository.getSnapshot(ctx.ownerId),
   ),

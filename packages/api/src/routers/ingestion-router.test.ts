@@ -1,14 +1,34 @@
 import { describe, expect, it, vi } from "vitest";
 
-const { listItems } = vi.hoisted(() => ({ listItems: vi.fn() }));
+const { listItems, setItemReadState, markAllAsRead, undoReadState } =
+  vi.hoisted(() => ({
+    listItems: vi.fn(),
+    setItemReadState: vi.fn(),
+    markAllAsRead: vi.fn(),
+    undoReadState: vi.fn(),
+  }));
 
 vi.mock("@feedline-monorepo/db", async () => {
   const { itemPageInputSchema } = await import(
     "@feedline-monorepo/db/item-pagination"
   );
   return {
-    feedRepository: { listItems },
+    feedRepository: {
+      listItems,
+      setItemReadState,
+      markAllAsRead,
+      undoReadState,
+    },
     itemPageInputSchema,
+    markAllAsReadInputSchema: (
+      await import("@feedline-monorepo/db/item-pagination")
+    ).markAllAsReadInputSchema,
+    setItemReadStateInputSchema: (
+      await import("@feedline-monorepo/db/item-pagination")
+    ).setItemReadStateInputSchema,
+    undoReadStateInputSchema: (
+      await import("@feedline-monorepo/db/item-pagination")
+    ).undoReadStateInputSchema,
     navigationRepository: {
       getSnapshot: vi.fn(),
       assignSubscriptionCategory: vi.fn(),
@@ -80,5 +100,58 @@ describe("ingestion items router", () => {
     await expect(
       caller.ingestion.items({ ownerId: "other-owner" } as never),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
+  it("sets one item read state for the protected owner", async () => {
+    setItemReadState.mockResolvedValueOnce({ itemId: "item-a", isRead: true });
+
+    await expect(
+      caller.ingestion.setItemReadState({
+        itemId: "00000000-0000-4000-8000-000000000004",
+        isRead: true,
+      }),
+    ).resolves.toEqual({ itemId: "item-a", isRead: true });
+    expect(setItemReadState).toHaveBeenCalledWith({
+      ownerId: "owner-a",
+      itemId: "00000000-0000-4000-8000-000000000004",
+      isRead: true,
+    });
+  });
+
+  it("marks a complete feed, category, or global scope", async () => {
+    markAllAsRead.mockResolvedValue({
+      changedCount: 1,
+      operationId: "operation-a",
+    });
+
+    await expect(
+      caller.ingestion.markAllAsRead({
+        categoryId: "00000000-0000-4000-8000-000000000001",
+      }),
+    ).resolves.toEqual({ changedCount: 1, operationId: "operation-a" });
+    expect(markAllAsRead).toHaveBeenCalledWith({
+      ownerId: "owner-a",
+      categoryId: "00000000-0000-4000-8000-000000000001",
+    });
+
+    await expect(caller.ingestion.markAllAsRead({})).resolves.toEqual({
+      changedCount: 1,
+      operationId: "operation-a",
+    });
+    expect(markAllAsRead).toHaveBeenLastCalledWith({ ownerId: "owner-a" });
+  });
+
+  it("passes the bulk undo operation ID without allowing a client owner", async () => {
+    undoReadState.mockResolvedValueOnce({ restoredCount: 1 });
+
+    await expect(
+      caller.ingestion.undoReadState({
+        operationId: "00000000-0000-4000-8000-000000000005",
+      }),
+    ).resolves.toEqual({ restoredCount: 1 });
+    expect(undoReadState).toHaveBeenCalledWith({
+      ownerId: "owner-a",
+      operationId: "00000000-0000-4000-8000-000000000005",
+    });
   });
 });

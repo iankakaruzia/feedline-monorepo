@@ -30,6 +30,21 @@ export const itemPageInputSchema = z
     message: "Choose a feed or category, not both",
   });
 
+export const setItemReadStateInputSchema = z
+  .object({
+    itemId: z.uuid(),
+    isRead: z.boolean(),
+  })
+  .strict();
+
+export const markAllAsReadInputSchema = itemDestinationSchema;
+
+export const undoReadStateInputSchema = z
+  .object({
+    operationId: z.uuid(),
+  })
+  .strict();
+
 export const itemPageCursorSchema = z.object({
   hasPublishedAt: z.boolean(),
   publishedAt: z.iso.datetime().nullable(),

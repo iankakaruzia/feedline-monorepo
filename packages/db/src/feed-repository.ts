@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { ParsedFeed } from "@feedline-monorepo/feed-ingestion";
 import {
   createItemFingerprint,
@@ -9,6 +10,7 @@ import {
   asc,
   desc,
   eq,
+  gt,
   inArray,
   isNotNull,
   isNull,
@@ -43,6 +45,8 @@ type Transaction = Parameters<Database["transaction"]>[0] extends (
 ) => unknown
   ? InnerTransaction
   : never;
+const READ_STATE_CHUNK_SIZE = 500;
+const READ_STATE_MAX_RETRIES = 3;
 
 type MatchCandidate = {
   feedId: string;
@@ -226,6 +230,153 @@ export function createFeedRepository(database: Database) {
         itemCount: Number(countRows[0]?.itemCount ?? 0),
         unreadCount: Number(countRows[0]?.unreadCount ?? 0),
       };
+    },
+    async setItemReadState(input: {
+      ownerId: string;
+      itemId: string;
+      isRead: boolean;
+    }) {
+      const [ownedItem] = await database
+        .select({ id: feedItem.id })
+        .from(subscription)
+        .innerJoin(feedItem, eq(feedItem.feedId, subscription.feedId))
+        .where(
+          and(
+            eq(subscription.ownerId, input.ownerId),
+            eq(feedItem.id, input.itemId),
+          ),
+        )
+        .limit(1);
+      if (!ownedItem) throw new Error("Feed item was not found");
+
+      const now = new Date();
+      const [state] = await database
+        .insert(itemReadState)
+        .values({
+          ownerId: input.ownerId,
+          itemId: input.itemId,
+          isRead: input.isRead,
+          readAt: input.isRead ? now : null,
+          operationId: null,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: [itemReadState.ownerId, itemReadState.itemId],
+          set: {
+            isRead: input.isRead,
+            readAt: input.isRead ? now : null,
+            operationId: null,
+            updatedAt: now,
+          },
+        })
+        .returning({
+          itemId: itemReadState.itemId,
+          isRead: itemReadState.isRead,
+        });
+      if (!state) throw new Error("Feed item read state was not saved");
+      return state;
+    },
+    async markAllAsRead(input: {
+      ownerId: string;
+      feedId?: string;
+      categoryId?: string;
+    }) {
+      const destination: ItemDestination = {
+        feedId: input.feedId,
+        categoryId: input.categoryId,
+      };
+      const runTransaction = () =>
+        database.transaction(
+          async (tx) => {
+            const operationId = randomUUID();
+            const now = new Date();
+            let changedCount = 0;
+            let lastItemId: string | null = null;
+
+            while (true) {
+              const unreadItems = await tx
+                .select({ id: feedItem.id })
+                .from(subscription)
+                .innerJoin(feedItem, eq(feedItem.feedId, subscription.feedId))
+                .leftJoin(
+                  itemReadState,
+                  and(
+                    eq(itemReadState.itemId, feedItem.id),
+                    eq(itemReadState.ownerId, input.ownerId),
+                  ),
+                )
+                .where(
+                  and(
+                    buildItemScopePredicate(input.ownerId, destination),
+                    or(
+                      isNull(itemReadState.itemId),
+                      eq(itemReadState.isRead, false),
+                    ),
+                    lastItemId ? gt(feedItem.id, lastItemId) : undefined,
+                  ),
+                )
+                .orderBy(asc(feedItem.id))
+                .limit(READ_STATE_CHUNK_SIZE);
+              if (unreadItems.length === 0) break;
+
+              await tx
+                .insert(itemReadState)
+                .values(
+                  unreadItems.map(({ id }) => ({
+                    ownerId: input.ownerId,
+                    itemId: id,
+                    isRead: true,
+                    readAt: now,
+                    operationId,
+                    updatedAt: now,
+                  })),
+                )
+                .onConflictDoUpdate({
+                  target: [itemReadState.ownerId, itemReadState.itemId],
+                  set: {
+                    isRead: true,
+                    readAt: now,
+                    operationId,
+                    updatedAt: now,
+                  },
+                });
+              changedCount += unreadItems.length;
+              lastItemId = unreadItems.at(-1)?.id ?? lastItemId;
+            }
+
+            return {
+              changedCount,
+              operationId: changedCount > 0 ? operationId : null,
+            };
+          },
+          { isolationLevel: "serializable" },
+        );
+      for (let attempt = 0; attempt < READ_STATE_MAX_RETRIES; attempt += 1) {
+        try {
+          return await runTransaction();
+        } catch (error) {
+          if (
+            !isSerializationFailure(error) ||
+            attempt === READ_STATE_MAX_RETRIES - 1
+          ) {
+            throw error;
+          }
+        }
+      }
+      throw new Error("Bulk read-state update failed");
+    },
+    async undoReadState(input: { ownerId: string; operationId: string }) {
+      const restored = await database
+        .update(itemReadState)
+        .set({ isRead: false, readAt: null, updatedAt: new Date() })
+        .where(
+          and(
+            eq(itemReadState.ownerId, input.ownerId),
+            eq(itemReadState.isRead, true),
+            eq(itemReadState.operationId, input.operationId),
+          ),
+        );
+      return { restoredCount: restored.rowCount };
     },
     async listSubscriptions(ownerId: string) {
       const rows = await database
@@ -517,6 +668,15 @@ export function createFeedRepository(database: Database) {
       });
     },
   };
+}
+
+function isSerializationFailure(error: unknown) {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "40001"
+  );
 }
 
 function buildItemCursorPredicate(cursor: ItemPageCursor | null) {

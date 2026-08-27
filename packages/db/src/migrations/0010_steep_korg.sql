@@ -1,0 +1,1 @@
+ALTER TABLE "item_read_state" ADD COLUMN "operation_id" uuid;
