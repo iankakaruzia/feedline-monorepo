@@ -69,4 +69,21 @@ describe("item pagination", () => {
       scopedCursor,
     );
   });
+
+  it("accepts a legacy all-items cursor without destination fields", () => {
+    const legacyCursor = Buffer.from(
+      JSON.stringify({
+        hasPublishedAt: true,
+        publishedAt: "2026-08-26T12:00:00.000Z",
+        receivedAt: "2026-08-26T12:01:00.000Z",
+        id: "00000000-0000-4000-8000-000000000001",
+      }),
+      "utf8",
+    ).toString("base64url");
+
+    expect(decodeItemCursor(legacyCursor)).toMatchObject({
+      feedId: null,
+      categoryId: null,
+    });
+  });
 });

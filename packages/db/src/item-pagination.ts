@@ -35,8 +35,8 @@ export const itemPageCursorSchema = z.object({
   publishedAt: z.iso.datetime().nullable(),
   receivedAt: z.iso.datetime(),
   id: z.uuid(),
-  feedId: z.uuid().nullable(),
-  categoryId: z.uuid().nullable(),
+  feedId: z.uuid().nullable().default(null),
+  categoryId: z.uuid().nullable().default(null),
 });
 
 export type ItemPageInput = z.infer<typeof itemPageInputSchema>;

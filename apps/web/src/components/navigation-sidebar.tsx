@@ -183,7 +183,7 @@ function NavigationTree({
       {navigation.categories.map((category) => (
         <li key={category.id}>
           <Link
-            className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+            className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[status=active]:bg-sidebar-accent data-[status=active]:text-sidebar-accent-foreground data-[status=active]:shadow-sm"
             to="/dashboard"
             search={{ category: category.id }}
             onClick={onNavigate}
@@ -254,7 +254,7 @@ function NavigationFeedList({
         feeds.map((feed) => (
           <li key={feed.subscriptionId}>
             <Link
-              className="flex min-h-10 items-center justify-between gap-2 rounded-md px-3 text-sidebar-foreground/80 text-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+              className="flex min-h-10 items-center justify-between gap-2 rounded-md px-3 text-sidebar-foreground/80 text-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[status=active]:bg-sidebar-accent data-[status=active]:text-sidebar-accent-foreground data-[status=active]:shadow-sm"
               to="/dashboard"
               search={{ feed: feed.feedId }}
               onClick={onNavigate}
