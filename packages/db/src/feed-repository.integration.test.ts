@@ -856,6 +856,99 @@ describe("feed repository", () => {
 
     await db.delete(user).where(eq(user.id, ownerId));
   });
+
+  it("persists scoped read state and only undoes items changed by a bulk action", async () => {
+    const ownerId = `per36-${randomUUID()}`;
+    const otherOwnerId = `per36-other-${randomUUID()}`;
+    const categoryId = randomUUID();
+    await db.insert(user).values([
+      {
+        id: ownerId,
+        name: "PER-36 owner",
+        email: `${ownerId}@example.test`,
+        emailVerified: true,
+        isAnonymous: false,
+      },
+      {
+        id: otherOwnerId,
+        name: "PER-36 other owner",
+        email: `${otherOwnerId}@example.test`,
+        emailVerified: true,
+        isAnonymous: false,
+      },
+    ]);
+    await db.insert(category).values({
+      id: categoryId,
+      ownerId,
+      name: "Reading",
+      normalizedName: "reading",
+      position: 0,
+    });
+
+    const categorized = await repository.upsertFeed({
+      ownerId,
+      sourceUrl: `https://example.test/per36-category-${randomUUID()}.xml`,
+      categoryId,
+      parsedFeed: parsedFeedWithEntries([
+        parsedEntry("per36-category-a", null, "guid", "Category A"),
+        parsedEntry("per36-category-b", null, "guid", "Category B"),
+      ]),
+    });
+    const uncategorized = await repository.upsertFeed({
+      ownerId,
+      sourceUrl: `https://example.test/per36-feed-${randomUUID()}.xml`,
+      parsedFeed: parsedFeedWithEntries([
+        parsedEntry("per36-feed-a", null, "guid", "Feed A"),
+      ]),
+    });
+    await repository.upsertFeed({
+      ownerId: otherOwnerId,
+      sourceUrl: `https://example.test/per36-other-${randomUUID()}.xml`,
+      parsedFeed: parsedFeedWithEntries([
+        parsedEntry("per36-other-a", null, "guid", "Other A"),
+      ]),
+    });
+
+    const categoryBefore = await repository.listItems(ownerId, { categoryId });
+    expect(categoryBefore.unreadCount).toBe(2);
+    const categoryResult = await repository.markAllAsRead({
+      ownerId,
+      categoryId,
+    });
+    expect(categoryResult.changedItemIds).toHaveLength(2);
+    expect(
+      (await repository.listItems(ownerId, { categoryId })).unreadCount,
+    ).toBe(0);
+    expect((await repository.listItems(otherOwnerId)).unreadCount).toBe(1);
+
+    const singleItemId = (
+      await repository.listItems(ownerId, { feedId: uncategorized.feedId })
+    ).items[0]?.id;
+    if (!singleItemId) throw new Error("Expected PER-36 item");
+    await expect(
+      repository.setItemReadState({
+        ownerId,
+        itemId: singleItemId,
+        isRead: true,
+      }),
+    ).resolves.toMatchObject({ itemId: singleItemId, isRead: true });
+    expect(
+      (await repository.listItems(ownerId, { feedId: uncategorized.feedId }))
+        .unreadCount,
+    ).toBe(0);
+
+    const undoResult = await repository.undoReadState({
+      ownerId,
+      itemIds: [...categoryResult.changedItemIds, singleItemId],
+      operationId: categoryResult.operationId ?? "",
+    });
+    expect(undoResult.restoredItemIds).toHaveLength(2);
+    expect((await repository.listItems(ownerId)).unreadCount).toBe(2);
+
+    await db.delete(user).where(eq(user.id, ownerId));
+    await db.delete(user).where(eq(user.id, otherOwnerId));
+    void categorized;
+  });
 });
 
 function parsedFeed(title: string, identity: string, url: string) {

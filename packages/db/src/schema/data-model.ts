@@ -219,6 +219,7 @@ export const itemReadState = pgTable(
       .references(() => feedItem.id, { onDelete: "cascade" }),
     isRead: boolean("is_read").notNull(),
     readAt: instant("read_at"),
+    operationId: uuid("operation_id"),
     updatedAt: instant("updated_at").defaultNow().notNull(),
   },
   (table) => [

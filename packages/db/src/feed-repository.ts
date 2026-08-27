@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { ParsedFeed } from "@feedline-monorepo/feed-ingestion";
 import {
   createItemFingerprint,
@@ -226,6 +227,129 @@ export function createFeedRepository(database: Database) {
         itemCount: Number(countRows[0]?.itemCount ?? 0),
         unreadCount: Number(countRows[0]?.unreadCount ?? 0),
       };
+    },
+    async setItemReadState(input: {
+      ownerId: string;
+      itemId: string;
+      isRead: boolean;
+    }) {
+      const [ownedItem] = await database
+        .select({ id: feedItem.id })
+        .from(subscription)
+        .innerJoin(feedItem, eq(feedItem.feedId, subscription.feedId))
+        .where(
+          and(
+            eq(subscription.ownerId, input.ownerId),
+            eq(feedItem.id, input.itemId),
+          ),
+        )
+        .limit(1);
+      if (!ownedItem) throw new Error("Feed item was not found");
+
+      const now = new Date();
+      const [state] = await database
+        .insert(itemReadState)
+        .values({
+          ownerId: input.ownerId,
+          itemId: input.itemId,
+          isRead: input.isRead,
+          readAt: input.isRead ? now : null,
+          operationId: null,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: [itemReadState.ownerId, itemReadState.itemId],
+          set: {
+            isRead: input.isRead,
+            readAt: input.isRead ? now : null,
+            operationId: null,
+            updatedAt: now,
+          },
+        })
+        .returning({
+          itemId: itemReadState.itemId,
+          isRead: itemReadState.isRead,
+        });
+      if (!state) throw new Error("Feed item read state was not saved");
+      return state;
+    },
+    async markAllAsRead(input: {
+      ownerId: string;
+      feedId?: string;
+      categoryId?: string;
+    }) {
+      const destination: ItemDestination = {
+        feedId: input.feedId,
+        categoryId: input.categoryId,
+      };
+      return database.transaction(async (tx) => {
+        const unreadItems = await tx
+          .select({ id: feedItem.id })
+          .from(subscription)
+          .innerJoin(feedItem, eq(feedItem.feedId, subscription.feedId))
+          .leftJoin(
+            itemReadState,
+            and(
+              eq(itemReadState.itemId, feedItem.id),
+              eq(itemReadState.ownerId, input.ownerId),
+            ),
+          )
+          .where(
+            and(
+              buildItemScopePredicate(input.ownerId, destination),
+              or(isNull(itemReadState.itemId), eq(itemReadState.isRead, false)),
+            ),
+          );
+        const now = new Date();
+        if (unreadItems.length === 0) {
+          return { changedItemIds: [], operationId: null };
+        }
+        const operationId = randomUUID();
+        await tx
+          .insert(itemReadState)
+          .values(
+            unreadItems.map(({ id }) => ({
+              ownerId: input.ownerId,
+              itemId: id,
+              isRead: true,
+              readAt: now,
+              operationId,
+              updatedAt: now,
+            })),
+          )
+          .onConflictDoUpdate({
+            target: [itemReadState.ownerId, itemReadState.itemId],
+            set: {
+              isRead: true,
+              readAt: now,
+              operationId,
+              updatedAt: now,
+            },
+          });
+        return {
+          changedItemIds: unreadItems.map(({ id }) => id),
+          operationId,
+        };
+      });
+    },
+    async undoReadState(input: {
+      ownerId: string;
+      itemIds: string[];
+      operationId: string;
+    }) {
+      const restored = await database
+        .update(itemReadState)
+        .set({ isRead: false, readAt: null, updatedAt: new Date() })
+        .where(
+          and(
+            eq(itemReadState.ownerId, input.ownerId),
+            inArray(itemReadState.itemId, input.itemIds),
+            eq(itemReadState.isRead, true),
+            eq(itemReadState.operationId, input.operationId),
+          ),
+        )
+        .returning({ itemId: itemReadState.itemId });
+      return { restoredItemIds: restored.map(({ itemId }) => itemId) };
     },
     async listSubscriptions(ownerId: string) {
       const rows = await database

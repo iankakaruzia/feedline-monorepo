@@ -1,10 +1,11 @@
 import type { AppRouter } from "@feedline-monorepo/api/routers/index";
 import { Skeleton } from "@feedline-monorepo/ui/components/skeleton";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { inferRouterOutputs } from "@trpc/server";
 import { Globe2, LoaderCircle } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import {
   appendUniqueItems,
   type FeedItemDestination,
@@ -13,12 +14,18 @@ import {
   getScopeDetails,
   getSourceTitle,
 } from "@/lib/feed-items";
-import { trpc } from "@/utils/trpc";
+import { updateReadStateData } from "@/lib/read-state";
+import { queryClient, trpc } from "@/utils/trpc";
 
 const PAGE_SIZE = 25;
 
 type FeedItem =
   inferRouterOutputs<AppRouter>["ingestion"]["items"]["items"][number];
+type FeedItemPage = inferRouterOutputs<AppRouter>["ingestion"]["items"];
+type FeedItemQueryData = {
+  pages: FeedItemPage[];
+  pageParams: (string | null)[];
+};
 
 export function FeedItemList({
   destination,
@@ -26,13 +33,13 @@ export function FeedItemList({
   destination: FeedItemDestination;
 }) {
   const navigation = useQuery(trpc.ingestion.navigation.queryOptions());
-  const itemsQuery = useInfiniteQuery(
-    trpc.ingestion.items.infiniteQueryOptions(
-      { limit: PAGE_SIZE, ...destination },
-      { getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined },
-    ),
+  const itemsOptions = trpc.ingestion.items.infiniteQueryOptions(
+    { limit: PAGE_SIZE, ...destination },
+    { getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined },
   );
+  const itemsQuery = useInfiniteQuery(itemsOptions);
   const [failedIcons, setFailedIcons] = useState<Set<string>>(() => new Set());
+  const [actionMessage, setActionMessage] = useState("");
 
   const items =
     itemsQuery.data?.pages.reduce<FeedItem[]>(
@@ -48,6 +55,163 @@ export function FeedItemList({
   const firstPage = itemsQuery.data?.pages[0];
   const itemCount = firstPage?.itemCount ?? 0;
   const unreadCount = firstPage?.unreadCount ?? 0;
+
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel("feedline-read-state");
+    channel.onmessage = () => {
+      void queryClient.invalidateQueries({
+        queryKey: trpc.ingestion.items.queryKey(),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: trpc.ingestion.navigation.queryKey(),
+      });
+    };
+    return () => channel.close();
+  }, []);
+
+  const broadcastReadStateChange = () => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel("feedline-read-state");
+    channel.postMessage({ changedAt: Date.now() });
+    channel.close();
+  };
+
+  const setReadStateMutation = useMutation({
+    ...trpc.ingestion.setItemReadState.mutationOptions(),
+    scope: { id: "feedline-read-state" },
+    onMutate: async (input) => {
+      await queryClient.cancelQueries({
+        queryKey: trpc.ingestion.items.queryKey(),
+      });
+      const previous = queryClient.getQueriesData<FeedItemQueryData>({
+        queryKey: trpc.ingestion.items.queryKey(),
+      });
+      for (const [queryKey, data] of previous) {
+        if (!data) continue;
+        queryClient.setQueryData(
+          queryKey,
+          updateReadStateData(data, input.itemId, input.isRead),
+        );
+      }
+      return { previous };
+    },
+    onError: (error, _input, context) => {
+      for (const [queryKey, data] of context?.previous ?? []) {
+        queryClient.setQueryData(queryKey, data);
+      }
+      setActionMessage(`Unable to update the item. ${error.message}`);
+    },
+    onSuccess: (_result, input) => {
+      setActionMessage(
+        input.isRead ? "Item marked as read." : "Item marked as unread.",
+      );
+      broadcastReadStateChange();
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({
+        queryKey: trpc.ingestion.items.queryKey(),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: trpc.ingestion.navigation.queryKey(),
+      });
+    },
+  });
+
+  const undoMutation = useMutation({
+    ...trpc.ingestion.undoReadState.mutationOptions(),
+    scope: { id: "feedline-read-state" },
+    onSuccess: (result) => {
+      setActionMessage(
+        `${result.restoredItemIds.length} items restored as unread.`,
+      );
+      broadcastReadStateChange();
+    },
+    onError: (error) =>
+      setActionMessage(`Unable to undo the action. ${error.message}`),
+    onSettled: () => {
+      void queryClient.invalidateQueries({
+        queryKey: trpc.ingestion.items.queryKey(),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: trpc.ingestion.navigation.queryKey(),
+      });
+    },
+  });
+
+  const markAllMutation = useMutation({
+    ...trpc.ingestion.markAllAsRead.mutationOptions(),
+    scope: { id: "feedline-read-state" },
+    onMutate: async () => {
+      await queryClient.cancelQueries({
+        queryKey: trpc.ingestion.items.queryKey(),
+      });
+      const previous = queryClient.getQueryData<FeedItemQueryData>(
+        itemsOptions.queryKey,
+      );
+      if (previous) {
+        const changedIds = previous.pages.flatMap((page) =>
+          page.items.filter((item) => !item.isRead).map((item) => item.id),
+        );
+        let nextData = previous;
+        for (const itemId of changedIds) {
+          nextData = updateReadStateData(nextData, itemId, true);
+        }
+        const [firstPage, ...restPages] = nextData.pages;
+        if (firstPage) {
+          nextData = {
+            ...nextData,
+            pages: [{ ...firstPage, unreadCount: 0 }, ...restPages],
+          };
+        }
+        queryClient.setQueryData(itemsOptions.queryKey, nextData);
+      }
+      return { previous };
+    },
+    onError: (error, _input, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(itemsOptions.queryKey, context.previous);
+      }
+      setActionMessage(`Unable to mark items as read. ${error.message}`);
+    },
+    onSuccess: (result) => {
+      const count = result.changedItemIds.length;
+      const label = count === 1 ? "item" : "items";
+      setActionMessage(`${count} ${label} marked as read.`);
+      toast.success(
+        `${count} ${label} marked as read`,
+        result.operationId
+          ? {
+              action: {
+                label: "Undo",
+                onClick: () =>
+                  undoMutation.mutate({
+                    itemIds: result.changedItemIds,
+                    operationId: result.operationId,
+                  }),
+              },
+            }
+          : undefined,
+      );
+      broadcastReadStateChange();
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({
+        queryKey: trpc.ingestion.items.queryKey(),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: trpc.ingestion.navigation.queryKey(),
+      });
+    },
+  });
+
+  const markAllAsRead = () => {
+    if (unreadCount === 0 || markAllMutation.isPending) return;
+    const countLabel = `${unreadCount} ${unreadCount === 1 ? "unread item" : "unread items"}`;
+    if (!window.confirm(`Mark all ${countLabel} in ${scope.title} as read?`))
+      return;
+    markAllMutation.mutate(destination);
+  };
 
   return (
     <section
@@ -128,6 +292,9 @@ export function FeedItemList({
             <FeedItemRow
               item={item}
               index={index}
+              onReadStateChange={(isRead) =>
+                setReadStateMutation.mutate({ itemId: item.id, isRead })
+              }
               iconFailed={failedIcons.has(item.id)}
               onIconError={() =>
                 setFailedIcons((current) => {
@@ -141,6 +308,22 @@ export function FeedItemList({
           ))}
         </ul>
       ) : null}
+
+      <div className="mt-5 flex flex-wrap items-center gap-3">
+        <button
+          className="inline-flex min-h-11 items-center rounded-md border px-3 font-medium text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+          type="button"
+          disabled={unreadCount === 0 || markAllMutation.isPending}
+          aria-busy={markAllMutation.isPending}
+          onClick={markAllAsRead}
+        >
+          {markAllMutation.isPending ? "Marking…" : "Mark all as read"}
+        </button>
+      </div>
+
+      <div className="sr-only" aria-live="polite" role="status">
+        {actionMessage}
+      </div>
 
       {appendError ? (
         <div
@@ -196,11 +379,13 @@ function FeedItemRow({
   index,
   iconFailed,
   onIconError,
+  onReadStateChange,
 }: {
   item: FeedItem;
   index: number;
   iconFailed: boolean;
   onIconError: () => void;
+  onReadStateChange: (isRead: boolean) => void;
 }) {
   const date = formatFeedDate(item.publishedAt ?? item.receivedAt);
   const sourceTitle = getSourceTitle(null, item.sourceTitle);
@@ -241,6 +426,9 @@ function FeedItemRow({
               href={item.itemUrl}
               target="_blank"
               rel="noreferrer"
+              onClick={() => {
+                if (!item.isRead) onReadStateChange(true);
+              }}
             >
               {title}
             </a>
@@ -250,6 +438,16 @@ function FeedItemRow({
             </span>
           )}
         </h2>
+        <button
+          className="mt-3 inline-flex min-h-11 items-center rounded-md border px-3 font-medium text-xs hover:bg-muted"
+          type="button"
+          aria-label={
+            item.isRead ? `Mark ${title} as unread` : `Mark ${title} as read`
+          }
+          onClick={() => onReadStateChange(!item.isRead)}
+        >
+          {item.isRead ? "Mark unread" : "Mark read"}
+        </button>
         <p className="mt-2 line-clamp-2 text-sm leading-relaxed">
           {getExcerpt(item.summary)}
         </p>
