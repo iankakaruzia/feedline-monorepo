@@ -122,7 +122,8 @@ export function FeedItemList({
     ...trpc.ingestion.undoReadState.mutationOptions(),
     scope: { id: "feedline-read-state" },
     onSuccess: (result) => {
-      setActionMessage(`${result.restoredCount} items restored as unread.`);
+      const label = result.restoredCount === 1 ? "item" : "items";
+      setActionMessage(`${result.restoredCount} ${label} restored as unread.`);
       broadcastReadStateChange();
     },
     onError: (error) =>

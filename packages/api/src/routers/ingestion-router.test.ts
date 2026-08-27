@@ -141,7 +141,7 @@ describe("ingestion items router", () => {
     expect(markAllAsRead).toHaveBeenLastCalledWith({ ownerId: "owner-a" });
   });
 
-  it("passes bulk undo IDs without allowing a client owner", async () => {
+  it("passes the bulk undo operation ID without allowing a client owner", async () => {
     undoReadState.mockResolvedValueOnce({ restoredCount: 1 });
 
     await expect(

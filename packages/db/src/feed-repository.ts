@@ -46,6 +46,7 @@ type Transaction = Parameters<Database["transaction"]>[0] extends (
   ? InnerTransaction
   : never;
 const READ_STATE_CHUNK_SIZE = 500;
+const READ_STATE_MAX_RETRIES = 3;
 
 type MatchCandidate = {
   feedId: string;
@@ -284,71 +285,85 @@ export function createFeedRepository(database: Database) {
         feedId: input.feedId,
         categoryId: input.categoryId,
       };
-      return database.transaction(
-        async (tx) => {
-          const operationId = randomUUID();
-          const now = new Date();
-          let changedCount = 0;
-          let lastItemId: string | null = null;
+      const runTransaction = () =>
+        database.transaction(
+          async (tx) => {
+            const operationId = randomUUID();
+            const now = new Date();
+            let changedCount = 0;
+            let lastItemId: string | null = null;
 
-          while (true) {
-            const unreadItems = await tx
-              .select({ id: feedItem.id })
-              .from(subscription)
-              .innerJoin(feedItem, eq(feedItem.feedId, subscription.feedId))
-              .leftJoin(
-                itemReadState,
-                and(
-                  eq(itemReadState.itemId, feedItem.id),
-                  eq(itemReadState.ownerId, input.ownerId),
-                ),
-              )
-              .where(
-                and(
-                  buildItemScopePredicate(input.ownerId, destination),
-                  or(
-                    isNull(itemReadState.itemId),
-                    eq(itemReadState.isRead, false),
+            while (true) {
+              const unreadItems = await tx
+                .select({ id: feedItem.id })
+                .from(subscription)
+                .innerJoin(feedItem, eq(feedItem.feedId, subscription.feedId))
+                .leftJoin(
+                  itemReadState,
+                  and(
+                    eq(itemReadState.itemId, feedItem.id),
+                    eq(itemReadState.ownerId, input.ownerId),
                   ),
-                  lastItemId ? gt(feedItem.id, lastItemId) : undefined,
-                ),
-              )
-              .orderBy(asc(feedItem.id))
-              .limit(READ_STATE_CHUNK_SIZE);
-            if (unreadItems.length === 0) break;
+                )
+                .where(
+                  and(
+                    buildItemScopePredicate(input.ownerId, destination),
+                    or(
+                      isNull(itemReadState.itemId),
+                      eq(itemReadState.isRead, false),
+                    ),
+                    lastItemId ? gt(feedItem.id, lastItemId) : undefined,
+                  ),
+                )
+                .orderBy(asc(feedItem.id))
+                .limit(READ_STATE_CHUNK_SIZE);
+              if (unreadItems.length === 0) break;
 
-            await tx
-              .insert(itemReadState)
-              .values(
-                unreadItems.map(({ id }) => ({
-                  ownerId: input.ownerId,
-                  itemId: id,
-                  isRead: true,
-                  readAt: now,
-                  operationId,
-                  updatedAt: now,
-                })),
-              )
-              .onConflictDoUpdate({
-                target: [itemReadState.ownerId, itemReadState.itemId],
-                set: {
-                  isRead: true,
-                  readAt: now,
-                  operationId,
-                  updatedAt: now,
-                },
-              });
-            changedCount += unreadItems.length;
-            lastItemId = unreadItems.at(-1)?.id ?? lastItemId;
+              await tx
+                .insert(itemReadState)
+                .values(
+                  unreadItems.map(({ id }) => ({
+                    ownerId: input.ownerId,
+                    itemId: id,
+                    isRead: true,
+                    readAt: now,
+                    operationId,
+                    updatedAt: now,
+                  })),
+                )
+                .onConflictDoUpdate({
+                  target: [itemReadState.ownerId, itemReadState.itemId],
+                  set: {
+                    isRead: true,
+                    readAt: now,
+                    operationId,
+                    updatedAt: now,
+                  },
+                });
+              changedCount += unreadItems.length;
+              lastItemId = unreadItems.at(-1)?.id ?? lastItemId;
+            }
+
+            return {
+              changedCount,
+              operationId: changedCount > 0 ? operationId : null,
+            };
+          },
+          { isolationLevel: "serializable" },
+        );
+      for (let attempt = 0; attempt < READ_STATE_MAX_RETRIES; attempt += 1) {
+        try {
+          return await runTransaction();
+        } catch (error) {
+          if (
+            !isSerializationFailure(error) ||
+            attempt === READ_STATE_MAX_RETRIES - 1
+          ) {
+            throw error;
           }
-
-          return {
-            changedCount,
-            operationId: changedCount > 0 ? operationId : null,
-          };
-        },
-        { isolationLevel: "serializable" },
-      );
+        }
+      }
+      throw new Error("Bulk read-state update failed");
     },
     async undoReadState(input: { ownerId: string; operationId: string }) {
       const restored = await database
@@ -653,6 +668,15 @@ export function createFeedRepository(database: Database) {
       });
     },
   };
+}
+
+function isSerializationFailure(error: unknown) {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "40001"
+  );
 }
 
 function buildItemCursorPredicate(cursor: ItemPageCursor | null) {
