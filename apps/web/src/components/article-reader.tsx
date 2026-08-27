@@ -45,24 +45,26 @@ export function ArticleReader({ item }: { item: Article }) {
         </h1>
         <dl className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-muted-foreground text-sm">
           <div>
-            <dt className="sr-only">Published</dt>
+            <dt className="sr-only">Publication date</dt>
             <dd>
+              {!item.publishedAt ? "Publication date not available" : null}
               <time
                 dateTime={new Date(
                   item.publishedAt ?? item.receivedAt,
                 ).toISOString()}
                 title={date.full}
+                className={!item.publishedAt ? "sr-only" : undefined}
               >
                 {date.relative}
               </time>
             </dd>
           </div>
-          {item.author ? (
-            <div>
-              <dt className="sr-only">Author</dt>
-              <dd>By {item.author}</dd>
-            </div>
-          ) : null}
+          <div>
+            <dt className="sr-only">Author</dt>
+            <dd>
+              {item.author ? `By ${item.author}` : "Author not available"}
+            </dd>
+          </div>
         </dl>
       </header>
 

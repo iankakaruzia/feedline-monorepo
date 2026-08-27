@@ -424,10 +424,8 @@ function FeedItemRow({
           {itemLink.type === "internal" ? (
             <Link
               className={`font-medium underline decoration-transparent underline-offset-4 transition-[color,text-decoration-color] hover:text-primary hover:decoration-current ${item.isRead ? "" : "text-foreground"}`}
-              // The article route is added in the next task; keep this link typed
-              // against its planned destination until the route tree regenerates.
-              to={itemLink.to as never}
-              params={{ itemId: itemLink.itemId } as never}
+              to={itemLink.to}
+              params={{ itemId: itemLink.itemId }}
               onClick={() => {
                 if (!item.isRead) onReadStateChange(true);
               }}
