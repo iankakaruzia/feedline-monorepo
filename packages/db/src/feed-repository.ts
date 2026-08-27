@@ -172,6 +172,7 @@ export function createFeedRepository(database: Database) {
             receivedAt: feedItem.receivedAt,
             sourceTitle: sql<string>`coalesce(${subscription.customTitle}, ${feed.title})`,
             iconUrl: feed.iconUrl,
+            hasContent: sql<boolean>`${feedItem.contentHtml} is not null`,
             isRead: sql<boolean>`coalesce(${itemReadState.isRead}, false)`,
           })
           .from(subscription)
@@ -230,6 +231,27 @@ export function createFeedRepository(database: Database) {
         itemCount: Number(countRows[0]?.itemCount ?? 0),
         unreadCount: Number(countRows[0]?.unreadCount ?? 0),
       };
+    },
+    async getItem(ownerId: string, itemId: string) {
+      const [item] = await database
+        .select({
+          id: feedItem.id,
+          title: feedItem.title,
+          contentHtml: feedItem.contentHtml,
+          author: feedItem.author,
+          itemUrl: feedItem.itemUrl,
+          publishedAt: feedItem.publishedAt,
+          receivedAt: feedItem.receivedAt,
+          sourceTitle: sql<string>`coalesce(${subscription.customTitle}, ${feed.title})`,
+          sourceUrl: feed.canonicalUrl,
+          iconUrl: feed.iconUrl,
+        })
+        .from(subscription)
+        .innerJoin(feed, eq(subscription.feedId, feed.id))
+        .innerJoin(feedItem, eq(feedItem.feedId, feed.id))
+        .where(and(eq(subscription.ownerId, ownerId), eq(feedItem.id, itemId)))
+        .limit(1);
+      return item ?? null;
     },
     async setItemReadState(input: {
       ownerId: string;

@@ -20,6 +20,7 @@ export {
   encodeItemCursor,
   ITEM_PAGE_SIZE,
   itemDestinationSchema,
+  itemDetailInputSchema,
   itemPageCursorSchema,
   itemPageInputSchema,
   markAllAsReadInputSchema,

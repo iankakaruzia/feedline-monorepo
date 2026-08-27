@@ -1,5 +1,6 @@
 import {
   feedRepository,
+  itemDetailInputSchema,
   itemPageInputSchema,
   markAllAsReadInputSchema,
   NavigationResourceNotFoundError,
@@ -44,6 +45,18 @@ export const ingestionRouter = router({
         }
         throw error;
       }
+    }),
+  item: protectedProcedure
+    .input(itemDetailInputSchema)
+    .query(async ({ ctx, input }) => {
+      const item = await feedRepository.getItem(ctx.ownerId, input.itemId);
+      if (!item) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Feed item was not found",
+        });
+      }
+      return item;
     }),
   setItemReadState: protectedProcedure
     .input(setItemReadStateInputSchema)

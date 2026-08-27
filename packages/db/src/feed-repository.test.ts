@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { compareItemOrder, findMatchingItem } from "./feed-repository";
+import { itemDetailInputSchema } from "./item-pagination";
 
 const item = (overrides: Record<string, unknown> = {}) => ({
   id: "existing-id",
@@ -132,5 +133,18 @@ describe("compareItemOrder", () => {
     expect(compareItemOrder(later, earlierId)).toBeLessThan(0);
     expect(compareItemOrder(earlierId, later)).toBeGreaterThan(0);
     expect(compareItemOrder(later, undated)).toBeLessThan(0);
+  });
+});
+
+describe("itemDetailInputSchema", () => {
+  it("accepts only a strict UUID item ID", () => {
+    expect(
+      itemDetailInputSchema.parse({
+        itemId: "00000000-0000-4000-8000-000000000001",
+      }),
+    ).toEqual({ itemId: "00000000-0000-4000-8000-000000000001" });
+    expect(() =>
+      itemDetailInputSchema.parse({ itemId: "not-a-uuid", extra: true }),
+    ).toThrow();
   });
 });
