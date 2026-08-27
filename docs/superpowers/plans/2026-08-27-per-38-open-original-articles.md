@@ -114,7 +114,7 @@ git commit -m "feat: add article reader presentation"
 ### Task 3: Add the authenticated reader route and responsive styling
 
 **Files:**
-- Create: `apps/web/src/routes/_auth/articles/$itemId.tsx`
+- Create: `apps/web/src/routes/_auth/dashboard/articles/$itemId.tsx`
 - Modify: `apps/web/src/index.css`
 - Regenerate: `apps/web/src/routeTree.gen.ts`
 
@@ -138,7 +138,7 @@ Create the protected dynamic route under `_auth`, using the existing auth layout
 
 - [ ] **Step 4: Regenerate routes and run route verification**
 
-Run: `pnpm exec biome check --write 'apps/web/src/routes/_auth/articles/$itemId.tsx' apps/web/src/index.css apps/web/src/routeTree.gen.ts && pnpm exec playwright test e2e/article-reader.spec.ts`
+Run: `pnpm exec biome check --write 'apps/web/src/routes/_auth/dashboard/articles/$itemId.tsx' apps/web/src/index.css apps/web/src/routeTree.gen.ts && pnpm exec playwright test e2e/article-reader.spec.ts`
 
 Expected: PASS; generated route tree contains the new dynamic route and the reader is usable at mobile and desktop viewport sizes.
 
@@ -147,7 +147,7 @@ Expected: PASS; generated route tree contains the new dynamic route and the read
 Run:
 
 ```bash
-git add apps/web/src/routes/_auth/articles apps/web/src/index.css apps/web/src/routeTree.gen.ts e2e/article-reader.spec.ts
+git add apps/web/src/routes/_auth/dashboard/articles apps/web/src/index.css apps/web/src/routeTree.gen.ts e2e/article-reader.spec.ts
 git commit -m "feat: add authenticated article reader route"
 ```
 
@@ -176,7 +176,7 @@ Expected: PASS for full-content, excerpt-only, external-source, XSS, keyboard, m
 
 - [ ] **Step 4: Review changed UI files against the Web Interface Guidelines**
 
-Review `apps/web/src/components/article-reader.tsx`, `apps/web/src/components/feed-item-list.tsx`, `apps/web/src/routes/_auth/articles/$itemId.tsx`, and `apps/web/src/index.css`. Confirm every interactive control has a visible focus state, every image has dimensions and alt text, links are real anchors, async states are announced, and no raw HTML or horizontal overflow is exposed.
+Review `apps/web/src/components/article-reader.tsx`, `apps/web/src/components/feed-item-list.tsx`, `apps/web/src/routes/_auth/dashboard/articles/$itemId.tsx`, and `apps/web/src/index.css`. Confirm every interactive control has a visible focus state, every image has dimensions and alt text, links are real anchors, async states are announced, and no raw HTML or horizontal overflow is exposed.
 
 - [ ] **Step 5: Commit verification fixes**
 
