@@ -135,3 +135,29 @@ Reviewed `apps/web/src/components/article-reader.tsx`, `apps/web/src/components/
 
 1. The full integration suite retains the previously documented unrelated `per36` PostgreSQL serialization failure; the targeted sanitizer integration test passes.
 2. Biome retains four pre-existing warnings for reduced-motion `!important` declarations in shared UI CSS.
+
+## Whole-Branch Review Fix
+
+### Status
+
+**Verified: fallback image dimensions now provide initial layout stability without overriding the browser's natural aspect ratio.**
+
+### Changes
+
+- Added `aspect-ratio: auto` to the scoped `.article-content` media rule. Sanitized numeric fallback attributes remain available for initial layout stability, while loaded images use their natural ratio; supplied dimensions remain unchanged.
+- Added sanitizer coverage for the no-dimension fallback and supplied-width/partial-dimension cases.
+- Added a direct Playwright regression that serves a non-16:9 SVG and verifies both partial-dimension and no-dimension article images render at the natural 2:1 ratio.
+- XSS filtering, tracking-pixel filtering, and lazy loading were not weakened or changed.
+
+### Tests
+
+- Relevant sanitizer and reader unit tests: **PASS**, 2 files and 19 tests passed.
+- `pnpm lint`: **PASS**, 197 files checked; four pre-existing shared-CSS warnings remain.
+- `pnpm check-types`: **PASS**, all 10 participating workspace projects completed.
+- `pnpm build && pnpm dist:guard`: **PASS**, both commands completed successfully.
+- `pnpm exec playwright test e2e/article-reader.spec.ts e2e/feed-list.spec.ts`: **PASS**, all 10 targeted tests passed, including the natural-ratio regression.
+
+### Concerns
+
+1. Biome retains four pre-existing warnings for reduced-motion `!important` declarations in shared UI CSS.
+2. Full integration remains subject to the previously documented unrelated PostgreSQL concurrency failure; no full integration run was needed for this CSS-only aspect-ratio fix.

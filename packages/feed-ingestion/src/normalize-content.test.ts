@@ -88,6 +88,18 @@ describe("normalizeHtmlContent", () => {
     expect(result).toContain('height="360"');
   });
 
+  it("preserves a supplied dimension when adding the missing fallback", () => {
+    const result = normalizeHtmlContent(
+      '<img src="portrait.png" width="400">',
+      {
+        baseUrl: "https://example.com/article",
+      },
+    );
+
+    expect(result).toContain('width="400"');
+    expect(result).toContain('height="360"');
+  });
+
   it("preserves supplied image dimensions", () => {
     expect(
       normalizeHtmlContent('<img src="cover.png" width="1200" height="800">', {

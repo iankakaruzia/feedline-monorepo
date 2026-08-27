@@ -90,6 +90,58 @@ test("renders a full article safely with metadata, media, code, and source link"
   ).toHaveAttribute("rel", "noopener noreferrer");
 });
 
+test("preserves natural image ratios with partial and missing dimensions", async ({
+  page,
+}) => {
+  await page.route("https://example.com/ratio.svg", async (route) => {
+    await route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"></svg>',
+    });
+  });
+  await openArticle(page, {
+    id: itemId,
+    title: "Natural image ratios",
+    contentHtml:
+      '<img src="https://example.com/ratio.svg" width="400"><img src="https://example.com/ratio.svg">',
+    author: null,
+    itemUrl: "https://example.com/article",
+    publishedAt: null,
+    receivedAt: "2026-08-21T12:00:00.000Z",
+    sourceTitle: "Example Journal",
+    sourceUrl: "https://example.com/feed.xml",
+    iconUrl: null,
+  });
+
+  const images = page.locator("article img");
+  await expect(images).toHaveCount(2);
+  await expect
+    .poll(async () => images.nth(0).evaluate((image) => image.complete))
+    .toBe(true);
+  await expect
+    .poll(async () =>
+      images
+        .nth(0)
+        .evaluate(
+          (image) =>
+            image.getBoundingClientRect().width /
+            image.getBoundingClientRect().height,
+        ),
+    )
+    .toBeCloseTo(2, 1);
+  await expect
+    .poll(async () =>
+      images
+        .nth(1)
+        .evaluate(
+          (image) =>
+            image.getBoundingClientRect().width /
+            image.getBoundingClientRect().height,
+        ),
+    )
+    .toBeCloseTo(2, 1);
+});
+
 test("uses explicit fallbacks for excerpt-only articles and missing metadata", async ({
   page,
 }) => {
