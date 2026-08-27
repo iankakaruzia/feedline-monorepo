@@ -116,7 +116,8 @@ export function normalizeHtmlContent(
           const height = Number(frame.attribs.height);
           const source = frame.attribs.src ?? "";
           if (
-            (width > 0 && width <= 2 && height > 0 && height <= 2) ||
+            (width > 0 && width <= 2) ||
+            (height > 0 && height <= 2) ||
             /(?:pixel|beacon|tracker|tracking|spacer|clear\.gif)/i.test(source)
           ) {
             return true;

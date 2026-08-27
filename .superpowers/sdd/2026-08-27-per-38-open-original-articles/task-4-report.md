@@ -105,3 +105,33 @@ Reviewed `apps/web/src/components/article-reader.tsx`, `apps/web/src/components/
 1. Full integration verification remains blocked by the unrelated deterministic `per36` PostgreSQL serialization failure in `packages/db/src/feed-repository.integration.test.ts`.
 2. The exact `pnpm test:e2e -- ...` form still runs the wider configured suite and exposed an unrelated flaky auth failure; the direct two-file Playwright command passes.
 3. Biome reports four pre-existing warnings for reduced-motion `!important` declarations in shared UI CSS.
+
+## Follow-up Verification Fixes
+
+### Status
+
+**Verified: both follow-up Task 4 findings are fixed.**
+
+### Changes
+
+- Added `e2e` to the root `lint` and `lint:fix` Biome path lists so Playwright files are checked and safely fixable from the repository root.
+- Updated tracking-pixel filtering to reject an image when either supplied `width` or `height` is between 1 and 2 pixels. This filtering runs before fallback dimensions are added.
+- Added regression coverage for partial-dimension tracking pixels and a legitimate 640x360 image.
+
+### Tests
+
+- `pnpm lint`: **PASS**, Biome processed 197 files including `e2e`. Four existing `!important` warnings remain in `packages/ui/src/styles/globals.css:253-256`.
+- `pnpm check-types`: **PASS**, all 10 participating workspace projects completed.
+- `pnpm test:unit`: **PASS**, 42 files and 265 tests passed.
+- `pnpm build && pnpm dist:guard`: **PASS**, both commands completed successfully and generated web dist remained clean.
+- Targeted integration: **PASS**, the PostgreSQL-backed sanitized article-detail test passed; 1 test passed and 12 were skipped by the focused filter.
+- `pnpm exec playwright test e2e/article-reader.spec.ts e2e/feed-list.spec.ts`: **PASS**, all 9 targeted tests passed.
+
+### UI Findings
+
+- **No unresolved UI findings.** No UI files were changed in this follow-up. The sanitizer continues to provide explicit image dimensions, preserve responsive CSS behavior, and keep tracking pixels out of rendered article content.
+
+### Concerns
+
+1. The full integration suite retains the previously documented unrelated `per36` PostgreSQL serialization failure; the targeted sanitizer integration test passes.
+2. Biome retains four pre-existing warnings for reduced-motion `!important` declarations in shared UI CSS.

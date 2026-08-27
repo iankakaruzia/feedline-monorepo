@@ -64,6 +64,19 @@ describe("normalizeHtmlContent", () => {
     expect(result).not.toContain("pixel.gif");
   });
 
+  it("removes tracking pixels when either supplied dimension is tiny", () => {
+    const result = normalizeHtmlContent(
+      '<img src="/partial-width.png" width="1">' +
+        '<img src="/partial-height.png" height="2">' +
+        '<img src="/legitimate.png" width="640" height="360">',
+      { baseUrl: "https://example.com/feed.xml" },
+    );
+
+    expect(result).not.toContain("partial-width.png");
+    expect(result).not.toContain("partial-height.png");
+    expect(result).toContain('src="https://example.com/legitimate.png"');
+  });
+
   it("marks images without supplied alt text as decorative", () => {
     const result = normalizeHtmlContent('<p><img src="cover.png"></p>', {
       baseUrl: "https://example.com/article",
