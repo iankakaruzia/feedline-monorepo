@@ -137,14 +137,26 @@ describe("compareItemOrder", () => {
 });
 
 describe("itemDetailInputSchema", () => {
-  it("accepts only a strict UUID item ID", () => {
+  it("accepts a valid UUID item ID", () => {
     expect(
       itemDetailInputSchema.parse({
         itemId: "00000000-0000-4000-8000-000000000001",
       }),
     ).toEqual({ itemId: "00000000-0000-4000-8000-000000000001" });
+  });
+
+  it("rejects unknown keys independently of UUID validation", () => {
     expect(() =>
-      itemDetailInputSchema.parse({ itemId: "not-a-uuid", extra: true }),
+      itemDetailInputSchema.parse({
+        itemId: "00000000-0000-4000-8000-000000000001",
+        extra: true,
+      }),
+    ).toThrow();
+  });
+
+  it("rejects malformed item IDs", () => {
+    expect(() =>
+      itemDetailInputSchema.parse({ itemId: "not-a-uuid" }),
     ).toThrow();
   });
 });

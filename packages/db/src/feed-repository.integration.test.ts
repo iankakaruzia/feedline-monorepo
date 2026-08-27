@@ -755,7 +755,7 @@ describe("feed repository", () => {
     });
     await repository.upsertFeed({
       ownerId: otherOwnerId,
-      sourceUrl,
+      sourceUrl: `https://example.test/per38-other-${randomUUID()}.xml`,
       parsedFeed: parsedFeedWithEntries([
         parsedEntry("per38-other-item", null, "guid", "Other article"),
       ]),
