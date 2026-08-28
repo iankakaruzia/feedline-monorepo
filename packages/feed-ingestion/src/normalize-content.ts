@@ -59,7 +59,7 @@ const allowedTags = [
 
 const allowedAttributes: Record<string, string[]> = {
   a: ["href", "name", "title"],
-  img: ["alt", "height", "src", "title", "width"],
+  img: ["alt", "height", "loading", "src", "title", "width"],
   details: ["open"],
   ol: ["start", "reversed", "type"],
   td: ["colspan", "rowspan", "headers"],
@@ -116,7 +116,8 @@ export function normalizeHtmlContent(
           const height = Number(frame.attribs.height);
           const source = frame.attribs.src ?? "";
           if (
-            (width > 0 && width <= 2 && height > 0 && height <= 2) ||
+            (width > 0 && width <= 2) ||
+            (height > 0 && height <= 2) ||
             /(?:pixel|beacon|tracker|tracking|spacer|clear\.gif)/i.test(source)
           ) {
             return true;
@@ -128,7 +129,13 @@ export function normalizeHtmlContent(
       transformTags: {
         img: (_tagName, attributes) => ({
           tagName: "img",
-          attribs: { ...attributes, alt: attributes.alt ?? "" },
+          attribs: {
+            ...attributes,
+            alt: attributes.alt ?? "",
+            width: attributes.width ?? "640",
+            height: attributes.height ?? "360",
+            loading: attributes.loading ?? "lazy",
+          },
         }),
       },
     },

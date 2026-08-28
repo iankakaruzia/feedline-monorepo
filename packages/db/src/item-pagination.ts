@@ -30,6 +30,12 @@ export const itemPageInputSchema = z
     message: "Choose a feed or category, not both",
   });
 
+export const itemDetailInputSchema = z
+  .object({
+    itemId: z.uuid(),
+  })
+  .strict();
+
 export const setItemReadStateInputSchema = z
   .object({
     itemId: z.uuid(),

@@ -64,12 +64,50 @@ describe("normalizeHtmlContent", () => {
     expect(result).not.toContain("pixel.gif");
   });
 
+  it("removes tracking pixels when either supplied dimension is tiny", () => {
+    const result = normalizeHtmlContent(
+      '<img src="/partial-width.png" width="1">' +
+        '<img src="/partial-height.png" height="2">' +
+        '<img src="/legitimate.png" width="640" height="360">',
+      { baseUrl: "https://example.com/feed.xml" },
+    );
+
+    expect(result).not.toContain("partial-width.png");
+    expect(result).not.toContain("partial-height.png");
+    expect(result).toContain('src="https://example.com/legitimate.png"');
+  });
+
   it("marks images without supplied alt text as decorative", () => {
+    const result = normalizeHtmlContent('<p><img src="cover.png"></p>', {
+      baseUrl: "https://example.com/article",
+    });
+
+    expect(result).toContain('alt=""');
+    expect(result).toContain('loading="lazy"');
+    expect(result).toContain('width="640"');
+    expect(result).toContain('height="360"');
+  });
+
+  it("preserves a supplied dimension when adding the missing fallback", () => {
+    const result = normalizeHtmlContent(
+      '<img src="portrait.png" width="400">',
+      {
+        baseUrl: "https://example.com/article",
+      },
+    );
+
+    expect(result).toContain('width="400"');
+    expect(result).toContain('height="360"');
+  });
+
+  it("preserves supplied image dimensions", () => {
     expect(
-      normalizeHtmlContent('<p><img src="cover.png"></p>', {
+      normalizeHtmlContent('<img src="cover.png" width="1200" height="800">', {
         baseUrl: "https://example.com/article",
       }),
-    ).toContain('alt=""');
+    ).toContain(
+      '<img src="https://example.com/cover.png" width="1200" height="800"',
+    );
   });
 
   it("rejects relative resources without a base URL", () => {

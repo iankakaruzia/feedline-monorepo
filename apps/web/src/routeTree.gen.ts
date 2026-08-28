@@ -16,6 +16,8 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as AuthDashboardRouteImport } from './routes/_auth/dashboard'
 import { Route as AuthFeedsRouteImport } from './routes/_auth/feeds'
+import { Route as AuthDashboardIndexRouteImport } from './routes/_auth/dashboard/index'
+import { Route as AuthDashboardArticlesItemIdRouteImport } from './routes/_auth/dashboard/articles/$itemId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -51,22 +53,36 @@ const AuthFeedsRoute = AuthFeedsRouteImport.update({
   path: '/feeds',
   getParentRoute: () => AuthRouteRoute,
 } as any)
+const AuthDashboardIndexRoute = AuthDashboardIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AuthDashboardRoute,
+} as any)
+const AuthDashboardArticlesItemIdRoute =
+  AuthDashboardArticlesItemIdRouteImport.update({
+    id: '/articles/$itemId',
+    path: '/articles/$itemId',
+    getParentRoute: () => AuthDashboardRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
-  '/dashboard': typeof AuthDashboardRoute
+  '/dashboard': typeof AuthDashboardRouteWithChildren
   '/feeds': typeof AuthFeedsRoute
+  '/dashboard/': typeof AuthDashboardIndexRoute
+  '/dashboard/articles/$itemId': typeof AuthDashboardArticlesItemIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
-  '/dashboard': typeof AuthDashboardRoute
   '/feeds': typeof AuthFeedsRoute
+  '/dashboard': typeof AuthDashboardIndexRoute
+  '/dashboard/articles/$itemId': typeof AuthDashboardArticlesItemIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -75,8 +91,10 @@ export interface FileRoutesById {
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
-  '/_auth/dashboard': typeof AuthDashboardRoute
+  '/_auth/dashboard': typeof AuthDashboardRouteWithChildren
   '/_auth/feeds': typeof AuthFeedsRoute
+  '/_auth/dashboard/': typeof AuthDashboardIndexRoute
+  '/_auth/dashboard/articles/$itemId': typeof AuthDashboardArticlesItemIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -87,14 +105,17 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/dashboard'
     | '/feeds'
+    | '/dashboard/'
+    | '/dashboard/articles/$itemId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/forgot-password'
     | '/login'
     | '/reset-password'
-    | '/dashboard'
     | '/feeds'
+    | '/dashboard'
+    | '/dashboard/articles/$itemId'
   id:
     | '__root__'
     | '/'
@@ -104,6 +125,8 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/_auth/dashboard'
     | '/_auth/feeds'
+    | '/_auth/dashboard/'
+    | '/_auth/dashboard/articles/$itemId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -165,16 +188,44 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthFeedsRouteImport
       parentRoute: typeof AuthRouteRoute
     }
+    '/_auth/dashboard/': {
+      id: '/_auth/dashboard/'
+      path: '/'
+      fullPath: '/dashboard/'
+      preLoaderRoute: typeof AuthDashboardIndexRouteImport
+      parentRoute: typeof AuthDashboardRoute
+    }
+    '/_auth/dashboard/articles/$itemId': {
+      id: '/_auth/dashboard/articles/$itemId'
+      path: '/articles/$itemId'
+      fullPath: '/dashboard/articles/$itemId'
+      preLoaderRoute: typeof AuthDashboardArticlesItemIdRouteImport
+      parentRoute: typeof AuthDashboardRoute
+    }
   }
 }
 
+interface AuthDashboardRouteChildren {
+  AuthDashboardIndexRoute: typeof AuthDashboardIndexRoute
+  AuthDashboardArticlesItemIdRoute: typeof AuthDashboardArticlesItemIdRoute
+}
+
+const AuthDashboardRouteChildren: AuthDashboardRouteChildren = {
+  AuthDashboardIndexRoute: AuthDashboardIndexRoute,
+  AuthDashboardArticlesItemIdRoute: AuthDashboardArticlesItemIdRoute,
+}
+
+const AuthDashboardRouteWithChildren = AuthDashboardRoute._addFileChildren(
+  AuthDashboardRouteChildren,
+)
+
 interface AuthRouteRouteChildren {
-  AuthDashboardRoute: typeof AuthDashboardRoute
+  AuthDashboardRoute: typeof AuthDashboardRouteWithChildren
   AuthFeedsRoute: typeof AuthFeedsRoute
 }
 
 const AuthRouteRouteChildren: AuthRouteRouteChildren = {
-  AuthDashboardRoute: AuthDashboardRoute,
+  AuthDashboardRoute: AuthDashboardRouteWithChildren,
   AuthFeedsRoute: AuthFeedsRoute,
 }
 

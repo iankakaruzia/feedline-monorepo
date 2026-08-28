@@ -673,6 +673,14 @@ describe("feed repository", () => {
       .where(eq(feedItem.feedId, firstFeed.feedId));
     const latest = storedItems.find((item) => item.publishedAt !== null);
     if (!latest) throw new Error("Expected PER-41 item");
+    const undated = storedItems.find(
+      (item) => item.identityValue === "per41-undated",
+    );
+    if (!undated) throw new Error("Expected PER-41 undated item");
+    await db
+      .update(feedItem)
+      .set({ contentHtml: null })
+      .where(eq(feedItem.id, undated.id));
     await db.insert(itemReadState).values({
       ownerId,
       itemId: latest.id,
@@ -689,7 +697,9 @@ describe("feed repository", () => {
     expect(firstPage.items[0]).toMatchObject({
       sourceTitle: "Design Desk",
       isRead: true,
+      hasContent: true,
     });
+    expect(firstPage.items[0]).not.toHaveProperty("contentHtml");
 
     const secondPage = await repository.listItems(ownerId, {
       cursor: firstPage.nextCursor ?? undefined,
@@ -698,11 +708,93 @@ describe("feed repository", () => {
     expect(secondPage.items.map((item) => item.title)).toEqual([
       "Undated article",
     ]);
+    expect(secondPage.items[0]).toMatchObject({ hasContent: false });
     expect(secondPage.nextCursor).toBeNull();
     expect(
       new Set([...firstPage.items, ...secondPage.items].map((item) => item.id))
         .size,
     ).toBe(3);
+
+    await db.delete(user).where(eq(user.id, ownerId));
+    await db.delete(user).where(eq(user.id, otherOwnerId));
+  });
+
+  it("returns sanitized article details only to subscribed owners", async () => {
+    const ownerId = `per38-detail-${randomUUID()}`;
+    const otherOwnerId = `per38-detail-other-${randomUUID()}`;
+    await db.insert(user).values([
+      {
+        id: ownerId,
+        name: "PER-38 detail owner",
+        email: `${ownerId}@example.test`,
+        emailVerified: true,
+        isAnonymous: false,
+      },
+      {
+        id: otherOwnerId,
+        name: "PER-38 detail other owner",
+        email: `${otherOwnerId}@example.test`,
+        emailVerified: true,
+        isAnonymous: false,
+      },
+    ]);
+
+    const sourceUrl = `https://example.test/per38-detail-${randomUUID()}.xml`;
+    const result = await repository.upsertFeed({
+      ownerId,
+      sourceUrl,
+      customTitle: "My source",
+      parsedFeed: parsedFeedWithEntries([
+        parsedEntry(
+          "per38-detail-item",
+          "https://example.test/per38-detail-item",
+          "guid",
+          "Detail article",
+        ),
+      ]),
+    });
+    await repository.upsertFeed({
+      ownerId: otherOwnerId,
+      sourceUrl: `https://example.test/per38-other-${randomUUID()}.xml`,
+      parsedFeed: parsedFeedWithEntries([
+        parsedEntry("per38-other-item", null, "guid", "Other article"),
+      ]),
+    });
+    const [item] = await db
+      .select()
+      .from(feedItem)
+      .where(eq(feedItem.feedId, result.feedId));
+    if (!item) throw new Error("Expected PER-38 detail item");
+    await db
+      .update(feed)
+      .set({ iconUrl: "https://example.test/icon.png" })
+      .where(eq(feed.id, result.feedId));
+    await db
+      .update(feedItem)
+      .set({
+        author: "Author",
+        contentHtml:
+          '<p>Safe</p><script>alert("evil")</script><p onclick="alert(1)">Still safe</p><img src="/hero.png">',
+      })
+      .where(eq(feedItem.id, item.id));
+
+    await expect(repository.getItem(ownerId, item.id)).resolves.toMatchObject({
+      id: item.id,
+      title: "Detail article",
+      contentHtml:
+        '<p>Safe</p><p>Still safe</p><img src="https://example.test/hero.png" alt="" width="640" height="360" loading="lazy" />',
+      author: "Author",
+      itemUrl: "https://example.test/per38-detail-item",
+      publishedAt: null,
+      receivedAt: expect.any(Date),
+      sourceTitle: "My source",
+      sourceUrl: expect.stringContaining("per38-detail-"),
+      iconUrl: "https://example.test/icon.png",
+    });
+    await expect(repository.getItem(otherOwnerId, item.id)).resolves.toBeNull();
+    await expect(
+      repository.getItem(ownerId, "00000000-0000-4000-8000-000000000099"),
+    ).resolves.toBeNull();
 
     await db.delete(user).where(eq(user.id, ownerId));
     await db.delete(user).where(eq(user.id, otherOwnerId));

@@ -11,6 +11,7 @@ import {
   type FeedItemDestination,
   formatFeedDate,
   getExcerpt,
+  getFeedItemLink,
   getScopeDetails,
   getSourceTitle,
 } from "@/lib/feed-items";
@@ -389,6 +390,7 @@ function FeedItemRow({
   const date = formatFeedDate(item.publishedAt ?? item.receivedAt);
   const sourceTitle = getSourceTitle(null, item.sourceTitle);
   const title = item.title || "Untitled item";
+  const itemLink = getFeedItemLink(item);
 
   return (
     <li
@@ -419,12 +421,23 @@ function FeedItemRow({
           {sourceTitle}
         </p>
         <h2 className="mt-2 text-base leading-snug sm:text-lg">
-          {item.itemUrl ? (
+          {itemLink.type === "internal" ? (
+            <Link
+              className={`font-medium underline decoration-transparent underline-offset-4 transition-[color,text-decoration-color] hover:text-primary hover:decoration-current ${item.isRead ? "" : "text-foreground"}`}
+              to={itemLink.to}
+              params={{ itemId: itemLink.itemId }}
+              onClick={() => {
+                if (!item.isRead) onReadStateChange(true);
+              }}
+            >
+              {title}
+            </Link>
+          ) : itemLink.href ? (
             <a
               className={`font-medium underline decoration-transparent underline-offset-4 transition-[color,text-decoration-color] hover:text-primary hover:decoration-current ${item.isRead ? "" : "text-foreground"}`}
-              href={item.itemUrl}
+              href={itemLink.href}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               onClick={() => {
                 if (!item.isRead) onReadStateChange(true);
               }}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getScopeDetails } from "../lib/feed-items";
+import { getFeedItemLink, getScopeDetails } from "../lib/feed-items";
 
 const navigation = {
   categories: [
@@ -43,5 +43,31 @@ describe("feed item scope presentation", () => {
       emptyDescription:
         "This feed is no longer available. Choose another destination.",
     });
+  });
+});
+
+describe("feed item destinations", () => {
+  it("uses the internal reader for items with full content", () => {
+    expect(
+      getFeedItemLink({
+        id: "item-1",
+        hasContent: true,
+        itemUrl: "https://example.test/article",
+      }),
+    ).toEqual({
+      type: "internal",
+      to: "/dashboard/articles/$itemId",
+      itemId: "item-1",
+    });
+  });
+
+  it("keeps excerpt-only items on their external source URL", () => {
+    expect(
+      getFeedItemLink({
+        id: "item-2",
+        hasContent: false,
+        itemUrl: "https://example.test/article",
+      }),
+    ).toEqual({ type: "external", href: "https://example.test/article" });
   });
 });

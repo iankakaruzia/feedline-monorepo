@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
-const { listItems, setItemReadState, markAllAsRead, undoReadState } =
+const { getItem, listItems, setItemReadState, markAllAsRead, undoReadState } =
   vi.hoisted(() => ({
+    getItem: vi.fn(),
     listItems: vi.fn(),
     setItemReadState: vi.fn(),
     markAllAsRead: vi.fn(),
@@ -14,12 +15,16 @@ vi.mock("@feedline-monorepo/db", async () => {
   );
   return {
     feedRepository: {
+      getItem,
       listItems,
       setItemReadState,
       markAllAsRead,
       undoReadState,
     },
     itemPageInputSchema,
+    itemDetailInputSchema: (
+      await import("@feedline-monorepo/db/item-pagination")
+    ).itemDetailInputSchema,
     markAllAsReadInputSchema: (
       await import("@feedline-monorepo/db/item-pagination")
     ).markAllAsReadInputSchema,
@@ -49,6 +54,33 @@ const caller = appRouter.createCaller({
 });
 
 describe("ingestion items router", () => {
+  it("queries one item for the protected owner", async () => {
+    getItem.mockResolvedValueOnce({ id: "item-a", title: "Article" });
+
+    await expect(
+      caller.ingestion.item({
+        itemId: "00000000-0000-4000-8000-000000000001",
+      }),
+    ).resolves.toEqual({ id: "item-a", title: "Article" });
+    expect(getItem).toHaveBeenCalledWith(
+      "owner-a",
+      "00000000-0000-4000-8000-000000000001",
+    );
+  });
+
+  it("maps a missing item to NOT_FOUND", async () => {
+    getItem.mockResolvedValueOnce(null);
+
+    await expect(
+      caller.ingestion.item({
+        itemId: "00000000-0000-4000-8000-000000000002",
+      }),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      message: "Feed item was not found",
+    });
+  });
+
   it("queries items for the protected owner", async () => {
     listItems.mockResolvedValueOnce({
       items: [],
