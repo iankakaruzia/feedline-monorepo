@@ -2,6 +2,18 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 const itemId = "00000000-0000-4000-8000-000000000001";
+const delayedItem = {
+  id: itemId,
+  title: "Delayed article",
+  contentHtml: "<p>Article body</p>",
+  author: "Author",
+  itemUrl: "https://example.com/article",
+  publishedAt: "2026-08-20T12:00:00.000Z",
+  receivedAt: "2026-08-21T12:00:00.000Z",
+  sourceTitle: "Example Journal",
+  sourceUrl: "https://example.com/feed.xml",
+  iconUrl: null,
+};
 
 async function authenticate(page: Page) {
   await page.route("**/api/auth/get-session", async (route) => {
@@ -90,6 +102,36 @@ async function openArticle(page: Page, item: object) {
   await authenticate(page);
   await mockItem(page, item);
   await page.goto(`/dashboard/articles/${itemId}`);
+}
+
+async function mockDelayedItem(page: Page) {
+  await page.route(
+    /\/trpc\/ingestion\.item(?:,ingestion\.navigation)?(?:\?|$)/u,
+    async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      const procedures =
+        new URL(route.request().url()).pathname
+          .split("/trpc/")[1]
+          ?.split(",") ?? [];
+      const responses = procedures.map((procedure) =>
+        procedure === "ingestion.item"
+          ? { result: { data: delayedItem } }
+          : {
+              result: {
+                data: {
+                  categories: [],
+                  uncategorized: { feeds: [], unreadCount: 0 },
+                  total: { unreadCount: 0 },
+                },
+              },
+            },
+      );
+      await route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify(responses),
+      });
+    },
+  );
 }
 
 test("renders a full article safely with metadata, media, code, and source link", async ({
@@ -283,13 +325,7 @@ test("fits narrow viewports without page-level horizontal overflow", async ({
 
 test("announces the article loading state", async ({ page }) => {
   await authenticate(page);
-  await page.route("**/trpc/ingestion.item*", async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    await route.fulfill({
-      contentType: "application/json",
-      body: JSON.stringify([{ result: { data: null } }]),
-    });
-  });
+  await mockDelayedItem(page);
 
   await page.goto(`/dashboard/articles/${itemId}`);
   await expect(page.getByRole("status")).toContainText("Loading article…");
@@ -300,13 +336,7 @@ test("disables loading skeleton animation when reduced motion is preferred", asy
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await authenticate(page);
-  await page.route("**/trpc/ingestion.item*", async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    await route.fulfill({
-      contentType: "application/json",
-      body: JSON.stringify([{ result: { data: null } }]),
-    });
-  });
+  await mockDelayedItem(page);
 
   await page.goto(`/dashboard/articles/${itemId}`);
 

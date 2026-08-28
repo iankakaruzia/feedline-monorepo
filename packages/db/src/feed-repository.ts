@@ -440,7 +440,7 @@ export function createFeedRepository(database: Database) {
               operationId: changedCount > 0 ? operationId : null,
             };
           },
-          { isolationLevel: "serializable" },
+          { isolationLevel: "read committed" },
         );
       for (let attempt = 0; attempt < READ_STATE_MAX_RETRIES; attempt += 1) {
         try {
