@@ -92,16 +92,16 @@ function ArticleSkeleton() {
       aria-label="Loading article"
     >
       <div className="space-y-4 border-b pb-8">
-        <Skeleton className="h-4 w-32" />
-        <Skeleton className="h-10 w-full max-w-2xl" />
-        <Skeleton className="h-4 w-56" />
+        <Skeleton className="h-4 w-32 motion-reduce:animate-none" />
+        <Skeleton className="h-10 w-full max-w-2xl motion-reduce:animate-none" />
+        <Skeleton className="h-4 w-56 motion-reduce:animate-none" />
       </div>
-      <Skeleton className="h-11 w-44" />
+      <Skeleton className="h-11 w-44 motion-reduce:animate-none" />
       <div className="space-y-4">
-        <Skeleton className="h-5 w-full" />
-        <Skeleton className="h-5 w-11/12" />
-        <Skeleton className="h-5 w-4/5" />
-        <Skeleton className="h-48 w-full" />
+        <Skeleton className="h-5 w-full motion-reduce:animate-none" />
+        <Skeleton className="h-5 w-11/12 motion-reduce:animate-none" />
+        <Skeleton className="h-5 w-4/5 motion-reduce:animate-none" />
+        <Skeleton className="h-48 w-full motion-reduce:animate-none" />
       </div>
     </section>
   );

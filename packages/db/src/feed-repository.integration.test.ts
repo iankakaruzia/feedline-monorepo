@@ -933,6 +933,14 @@ describe("feed repository", () => {
           "2026-08-27T12:00:00.000Z",
         ),
         parsedEntry(
+          "per40-newest",
+          null,
+          "guid",
+          "Newest article",
+          undefined,
+          "2026-08-28T12:00:00.000Z",
+        ),
+        parsedEntry(
           "per40-current",
           null,
           "guid",
@@ -971,11 +979,13 @@ describe("feed repository", () => {
       storedItems.find((item) => item.title === "Older article")?.id,
     );
     const newer = storedItems.find((item) => item.title === "Newer article");
+    const newest = storedItems.find((item) => item.title === "Newest article");
     const older = storedItems.find((item) => item.title === "Older article");
-    if (!newer || !older) throw new Error("Expected PER-40 boundary items");
+    if (!newer || !newest || !older)
+      throw new Error("Expected PER-40 boundary items");
     await expect(
       repository.getItemNavigation(ownerId, {
-        itemId: newer.id,
+        itemId: newest.id,
         categoryId,
       }),
     ).resolves.toMatchObject({ previous: null });

@@ -287,12 +287,12 @@ export function createFeedRepository(database: Database) {
           .innerJoin(feedItem, eq(feedItem.feedId, subscription.feedId))
           .where(and(scope, buildAdjacentItemPredicate(current, "previous")))
           .orderBy(
-            asc(
+            desc(
               sql`case when ${feedItem.publishedAt} is null then 1 else 0 end`,
             ),
-            desc(normalizedTimestamp(feedItem.publishedAt)),
-            desc(normalizedTimestamp(feedItem.receivedAt)),
-            desc(feedItem.id),
+            asc(normalizedTimestamp(feedItem.publishedAt)),
+            asc(normalizedTimestamp(feedItem.receivedAt)),
+            asc(feedItem.id),
           )
           .limit(1),
         database

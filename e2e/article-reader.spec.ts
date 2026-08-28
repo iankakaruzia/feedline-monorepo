@@ -295,6 +295,36 @@ test("announces the article loading state", async ({ page }) => {
   await expect(page.getByRole("status")).toContainText("Loading article…");
 });
 
+test("disables loading skeleton animation when reduced motion is preferred", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await authenticate(page);
+  await page.route("**/trpc/ingestion.item*", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify([{ result: { data: null } }]),
+    });
+  });
+
+  await page.goto(`/dashboard/articles/${itemId}`);
+
+  await expect
+    .poll(async () =>
+      page
+        .locator('[aria-label="Loading article"] [data-slot="skeleton"]')
+        .count(),
+    )
+    .toBeGreaterThan(0);
+  const animations = await page
+    .locator('[aria-label="Loading article"] [data-slot="skeleton"]')
+    .evaluateAll((skeletons) =>
+      skeletons.map((skeleton) => getComputedStyle(skeleton).animationName),
+    );
+  expect(animations.every((animation) => animation === "none")).toBe(true);
+});
+
 test("shows a recoverable error state when the article cannot be loaded", async ({
   page,
 }) => {
