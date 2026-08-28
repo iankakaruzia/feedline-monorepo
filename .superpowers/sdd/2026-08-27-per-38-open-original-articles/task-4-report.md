@@ -136,6 +136,35 @@ Reviewed `apps/web/src/components/article-reader.tsx`, `apps/web/src/components/
 1. The full integration suite retains the previously documented unrelated `per36` PostgreSQL serialization failure; the targeted sanitizer integration test passes.
 2. Biome retains four pre-existing warnings for reduced-motion `!important` declarations in shared UI CSS.
 
+## PER-38 Read-State Concurrency Fix
+
+### Status
+
+**Verified: same-owner single-item and bulk read-state mutations are serialized by a transaction-scoped advisory lock.**
+
+### Changes
+
+- Wrapped `setItemReadState` in a transaction and acquired the owner-keyed advisory lock before its ownership check and upsert.
+- Acquired the same owner-keyed advisory lock at the start of each `markAllAsRead` serializable transaction attempt.
+- Preserved owner isolation, bulk operation IDs, undo behavior, and the existing serialization retry loop.
+
+### Tests
+
+- Expected RED regression: **FAIL**, PostgreSQL `40001` (`could not serialize access due to concurrent update`) in the bulk `item_read_state` upsert.
+- Focused regression: **PASS**, 1 test passed and 12 skipped.
+- `pnpm test:integration`: **PASS**, 6 files and 54 tests passed.
+- `pnpm test:unit`: **PASS**, 42 files and 266 tests passed.
+- `pnpm check-types`: **PASS**, all 10 participating workspace projects completed.
+- `pnpm lint`: **PASS**, 197 files checked; four pre-existing `!important` warnings remain in `packages/ui/src/styles/globals.css:253-256`.
+
+### Commit
+
+- Commit hash: pending
+
+### Concerns
+
+1. The existing four Biome warnings for reduced-motion `!important` declarations remain unchanged.
+
 ## Whole-Branch Review Fix
 
 ### Status

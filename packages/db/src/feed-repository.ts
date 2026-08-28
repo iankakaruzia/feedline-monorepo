@@ -265,45 +265,49 @@ export function createFeedRepository(database: Database) {
       itemId: string;
       isRead: boolean;
     }) {
-      const [ownedItem] = await database
-        .select({ id: feedItem.id })
-        .from(subscription)
-        .innerJoin(feedItem, eq(feedItem.feedId, subscription.feedId))
-        .where(
-          and(
-            eq(subscription.ownerId, input.ownerId),
-            eq(feedItem.id, input.itemId),
-          ),
-        )
-        .limit(1);
-      if (!ownedItem) throw new Error("Feed item was not found");
+      return database.transaction(async (tx) => {
+        await lockReadStateMutations(tx, input.ownerId);
 
-      const now = new Date();
-      const [state] = await database
-        .insert(itemReadState)
-        .values({
-          ownerId: input.ownerId,
-          itemId: input.itemId,
-          isRead: input.isRead,
-          readAt: input.isRead ? now : null,
-          operationId: null,
-          updatedAt: now,
-        })
-        .onConflictDoUpdate({
-          target: [itemReadState.ownerId, itemReadState.itemId],
-          set: {
+        const [ownedItem] = await tx
+          .select({ id: feedItem.id })
+          .from(subscription)
+          .innerJoin(feedItem, eq(feedItem.feedId, subscription.feedId))
+          .where(
+            and(
+              eq(subscription.ownerId, input.ownerId),
+              eq(feedItem.id, input.itemId),
+            ),
+          )
+          .limit(1);
+        if (!ownedItem) throw new Error("Feed item was not found");
+
+        const now = new Date();
+        const [state] = await tx
+          .insert(itemReadState)
+          .values({
+            ownerId: input.ownerId,
+            itemId: input.itemId,
             isRead: input.isRead,
-            readAt: input.isRead ? now : null,
             operationId: null,
+            readAt: input.isRead ? now : null,
             updatedAt: now,
-          },
-        })
-        .returning({
-          itemId: itemReadState.itemId,
-          isRead: itemReadState.isRead,
-        });
-      if (!state) throw new Error("Feed item read state was not saved");
-      return state;
+          })
+          .onConflictDoUpdate({
+            target: [itemReadState.ownerId, itemReadState.itemId],
+            set: {
+              isRead: input.isRead,
+              readAt: input.isRead ? now : null,
+              operationId: null,
+              updatedAt: now,
+            },
+          })
+          .returning({
+            itemId: itemReadState.itemId,
+            isRead: itemReadState.isRead,
+          });
+        if (!state) throw new Error("Feed item read state was not saved");
+        return state;
+      });
     },
     async markAllAsRead(input: {
       ownerId: string;
@@ -317,6 +321,8 @@ export function createFeedRepository(database: Database) {
       const runTransaction = () =>
         database.transaction(
           async (tx) => {
+            await lockReadStateMutations(tx, input.ownerId);
+
             const operationId = randomUUID();
             const now = new Date();
             let changedCount = 0;
@@ -706,6 +712,10 @@ function isSerializationFailure(error: unknown) {
     "code" in error &&
     error.code === "40001"
   );
+}
+
+async function lockReadStateMutations(tx: Transaction, ownerId: string) {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${ownerId}))`);
 }
 
 function buildItemCursorPredicate(cursor: ItemPageCursor | null) {
