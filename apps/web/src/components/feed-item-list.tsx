@@ -291,6 +291,7 @@ export function FeedItemList({
           {items.map((item, index) => (
             <FeedItemRow
               item={item}
+              destination={destination}
               index={index}
               onReadStateChange={(isRead) =>
                 setReadStateMutation.mutate({ itemId: item.id, isRead })
@@ -376,12 +377,14 @@ export function FeedItemList({
 
 function FeedItemRow({
   item,
+  destination,
   index,
   iconFailed,
   onIconError,
   onReadStateChange,
 }: {
   item: FeedItem;
+  destination: FeedItemDestination;
   index: number;
   iconFailed: boolean;
   onIconError: () => void;
@@ -426,6 +429,10 @@ function FeedItemRow({
               className={`font-medium underline decoration-transparent underline-offset-4 transition-[color,text-decoration-color] hover:text-primary hover:decoration-current ${item.isRead ? "" : "text-foreground"}`}
               to={itemLink.to}
               params={{ itemId: itemLink.itemId }}
+              search={{
+                category: destination.categoryId,
+                feed: destination.feedId,
+              }}
               onClick={() => {
                 if (!item.isRead) onReadStateChange(true);
               }}

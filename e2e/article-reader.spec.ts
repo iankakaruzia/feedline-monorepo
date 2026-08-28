@@ -2,6 +2,18 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 const itemId = "00000000-0000-4000-8000-000000000001";
+const delayedItem = {
+  id: itemId,
+  title: "Delayed article",
+  contentHtml: "<p>Article body</p>",
+  author: "Author",
+  itemUrl: "https://example.com/article",
+  publishedAt: "2026-08-20T12:00:00.000Z",
+  receivedAt: "2026-08-21T12:00:00.000Z",
+  sourceTitle: "Example Journal",
+  sourceUrl: "https://example.com/feed.xml",
+  iconUrl: null,
+};
 
 async function authenticate(page: Page) {
   await page.route("**/api/auth/get-session", async (route) => {
@@ -40,11 +52,48 @@ async function authenticate(page: Page) {
   });
 }
 
-async function mockItem(page: Page, item: object) {
-  await page.route("**/trpc/ingestion.item*", async (route) => {
+async function mockItem(
+  page: Page,
+  item: object,
+  navigation: {
+    previous: { id: string } | null;
+    next: { id: string } | null;
+  } | null = null,
+  navigationError = false,
+) {
+  await page.route("**/trpc/*", async (route) => {
+    const pathname = new URL(route.request().url()).pathname;
+    const procedures = pathname.split("/trpc/")[1]?.split(",") ?? [];
+    if (
+      !procedures.includes("ingestion.item") &&
+      !procedures.includes("ingestion.itemNavigation")
+    ) {
+      await route.continue();
+      return;
+    }
+    const responses = procedures.map((procedure) => {
+      if (procedure === "ingestion.item") return { result: { data: item } };
+      if (procedure === "ingestion.itemNavigation") {
+        return navigationError
+          ? { error: { json: { message: "Navigation unavailable" } } }
+          : { result: { data: navigation } };
+      }
+      if (procedure === "ingestion.navigation") {
+        return {
+          result: {
+            data: {
+              categories: [],
+              uncategorized: { feeds: [], unreadCount: 0 },
+              total: { unreadCount: 0 },
+            },
+          },
+        };
+      }
+      return { result: { data: null } };
+    });
     await route.fulfill({
       contentType: "application/json",
-      body: JSON.stringify([{ result: { data: item } }]),
+      body: JSON.stringify(responses),
     });
   });
 }
@@ -53,6 +102,36 @@ async function openArticle(page: Page, item: object) {
   await authenticate(page);
   await mockItem(page, item);
   await page.goto(`/dashboard/articles/${itemId}`);
+}
+
+async function mockDelayedItem(page: Page) {
+  await page.route(
+    /\/trpc\/ingestion\.item(?:,ingestion\.navigation)?(?:\?|$)/u,
+    async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      const procedures =
+        new URL(route.request().url()).pathname
+          .split("/trpc/")[1]
+          ?.split(",") ?? [];
+      const responses = procedures.map((procedure) =>
+        procedure === "ingestion.item"
+          ? { result: { data: delayedItem } }
+          : {
+              result: {
+                data: {
+                  categories: [],
+                  uncategorized: { feeds: [], unreadCount: 0 },
+                  total: { unreadCount: 0 },
+                },
+              },
+            },
+      );
+      await route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify(responses),
+      });
+    },
+  );
 }
 
 test("renders a full article safely with metadata, media, code, and source link", async ({
@@ -246,18 +325,34 @@ test("fits narrow viewports without page-level horizontal overflow", async ({
 
 test("announces the article loading state", async ({ page }) => {
   await authenticate(page);
-  await page.route("**/trpc/ingestion.item*", async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    await route.fulfill({
-      contentType: "application/json",
-      body: JSON.stringify([{ result: { data: null } }]),
-    });
-  });
+  await mockDelayedItem(page);
 
   await page.goto(`/dashboard/articles/${itemId}`);
-  await expect(page.locator(".article-page > div")).toContainText(
-    "Loading article…",
-  );
+  await expect(page.getByRole("status")).toContainText("Loading article…");
+});
+
+test("disables loading skeleton animation when reduced motion is preferred", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await authenticate(page);
+  await mockDelayedItem(page);
+
+  await page.goto(`/dashboard/articles/${itemId}`);
+
+  await expect
+    .poll(async () =>
+      page
+        .locator('[aria-label="Loading article"] [data-slot="skeleton"]')
+        .count(),
+    )
+    .toBeGreaterThan(0);
+  const animations = await page
+    .locator('[aria-label="Loading article"] [data-slot="skeleton"]')
+    .evaluateAll((skeletons) =>
+      skeletons.map((skeleton) => getComputedStyle(skeleton).animationName),
+    );
+  expect(animations.every((animation) => animation === "none")).toBe(true);
 });
 
 test("shows a recoverable error state when the article cannot be loaded", async ({
@@ -274,4 +369,68 @@ test("shows a recoverable error state when the article cannot be loaded", async 
   await expect(
     page.getByRole("link", { name: "Return to items" }),
   ).toHaveAttribute("href", "/dashboard");
+});
+
+test("navigates within the active scope and preserves focus context", async ({
+  page,
+}) => {
+  await authenticate(page);
+  await mockItem(
+    page,
+    {
+      id: itemId,
+      title: "Scoped article",
+      contentHtml: "<p>Article body</p>",
+      author: "Author",
+      itemUrl: "https://example.com/article",
+      publishedAt: "2026-08-20T12:00:00.000Z",
+      receivedAt: "2026-08-21T12:00:00.000Z",
+      sourceTitle: "Example Journal",
+      sourceUrl: "https://example.com/feed.xml",
+      iconUrl: null,
+    },
+    {
+      previous: { id: "00000000-0000-4000-8000-000000000002" },
+      next: { id: "00000000-0000-4000-8000-000000000003" },
+    },
+  );
+  await page.goto(
+    `/dashboard/articles/${itemId}?category=00000000-0000-4000-8000-000000000004`,
+  );
+
+  await expect(
+    page.getByRole("link", { name: "Newer article" }).first(),
+  ).toHaveAttribute("href", /category=00000000-0000-4000-8000-000000000004/);
+  await expect(
+    page.getByRole("link", { name: "Older article" }).first(),
+  ).toHaveAttribute("href", /category=00000000-0000-4000-8000-000000000004/);
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+});
+
+test("shows a recoverable error when article navigation cannot load", async ({
+  page,
+}) => {
+  await authenticate(page);
+  await mockItem(
+    page,
+    {
+      id: itemId,
+      title: "Navigation error article",
+      contentHtml: "<p>Article body</p>",
+      author: null,
+      itemUrl: "https://example.com/article",
+      publishedAt: "2026-08-20T12:00:00.000Z",
+      receivedAt: "2026-08-21T12:00:00.000Z",
+      sourceTitle: "Example Journal",
+      sourceUrl: "https://example.com/feed.xml",
+      iconUrl: null,
+    },
+    null,
+    true,
+  );
+  await page.goto(`/dashboard/articles/${itemId}`);
+
+  await expect(
+    page.getByRole("alert", { name: "Article navigation unavailable" }),
+  ).toContainText("Try again");
 });

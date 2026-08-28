@@ -1,13 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
 
-const { getItem, listItems, setItemReadState, markAllAsRead, undoReadState } =
-  vi.hoisted(() => ({
-    getItem: vi.fn(),
-    listItems: vi.fn(),
-    setItemReadState: vi.fn(),
-    markAllAsRead: vi.fn(),
-    undoReadState: vi.fn(),
-  }));
+const {
+  getItem,
+  getItemNavigation,
+  listItems,
+  setItemReadState,
+  markAllAsRead,
+  undoReadState,
+} = vi.hoisted(() => ({
+  getItem: vi.fn(),
+  getItemNavigation: vi.fn(),
+  listItems: vi.fn(),
+  setItemReadState: vi.fn(),
+  markAllAsRead: vi.fn(),
+  undoReadState: vi.fn(),
+}));
 
 vi.mock("@feedline-monorepo/db", async () => {
   const { itemPageInputSchema } = await import(
@@ -16,6 +23,7 @@ vi.mock("@feedline-monorepo/db", async () => {
   return {
     feedRepository: {
       getItem,
+      getItemNavigation,
       listItems,
       setItemReadState,
       markAllAsRead,
@@ -25,6 +33,9 @@ vi.mock("@feedline-monorepo/db", async () => {
     itemDetailInputSchema: (
       await import("@feedline-monorepo/db/item-pagination")
     ).itemDetailInputSchema,
+    itemNavigationInputSchema: (
+      await import("@feedline-monorepo/db/item-pagination")
+    ).itemNavigationInputSchema,
     markAllAsReadInputSchema: (
       await import("@feedline-monorepo/db/item-pagination")
     ).markAllAsReadInputSchema,
@@ -74,6 +85,40 @@ describe("ingestion items router", () => {
     await expect(
       caller.ingestion.item({
         itemId: "00000000-0000-4000-8000-000000000002",
+      }),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      message: "Feed item was not found",
+    });
+  });
+
+  it("queries adjacent items within the protected scope", async () => {
+    getItemNavigation.mockResolvedValueOnce({
+      previous: { id: "item-newer" },
+      next: { id: "item-older" },
+    });
+
+    await expect(
+      caller.ingestion.itemNavigation({
+        itemId: "00000000-0000-4000-8000-000000000003",
+        categoryId: "00000000-0000-4000-8000-000000000004",
+      }),
+    ).resolves.toEqual({
+      previous: { id: "item-newer" },
+      next: { id: "item-older" },
+    });
+    expect(getItemNavigation).toHaveBeenCalledWith("owner-a", {
+      itemId: "00000000-0000-4000-8000-000000000003",
+      categoryId: "00000000-0000-4000-8000-000000000004",
+    });
+  });
+
+  it("maps missing adjacent navigation to NOT_FOUND", async () => {
+    getItemNavigation.mockResolvedValueOnce(null);
+
+    await expect(
+      caller.ingestion.itemNavigation({
+        itemId: "00000000-0000-4000-8000-000000000005",
       }),
     ).rejects.toMatchObject({
       code: "NOT_FOUND",

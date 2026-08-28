@@ -26,6 +26,7 @@ import {
   decodeItemCursor,
   encodeItemCursor,
   type ItemDestination,
+  type ItemNavigationInput,
   type ItemPageCursor,
   itemPageInputSchema,
 } from "./item-pagination";
@@ -260,6 +261,61 @@ export function createFeedRepository(database: Database) {
         }),
       };
     },
+    async getItemNavigation(ownerId: string, input: ItemNavigationInput) {
+      const destination: ItemDestination = {
+        feedId: input.feedId,
+        categoryId: input.categoryId,
+      };
+      const scope = buildItemScopePredicate(ownerId, destination);
+      const [current] = await database
+        .select({
+          id: feedItem.id,
+          publishedAt: feedItem.publishedAt,
+          receivedAt: feedItem.receivedAt,
+        })
+        .from(subscription)
+        .innerJoin(feedItem, eq(feedItem.feedId, subscription.feedId))
+        .where(and(scope, eq(feedItem.id, input.itemId)))
+        .limit(1);
+
+      if (!current) return null;
+
+      const [previous, next] = await Promise.all([
+        database
+          .select({ id: feedItem.id })
+          .from(subscription)
+          .innerJoin(feedItem, eq(feedItem.feedId, subscription.feedId))
+          .where(and(scope, buildAdjacentItemPredicate(current, "previous")))
+          .orderBy(
+            desc(
+              sql`case when ${feedItem.publishedAt} is null then 1 else 0 end`,
+            ),
+            asc(normalizedTimestamp(feedItem.publishedAt)),
+            asc(normalizedTimestamp(feedItem.receivedAt)),
+            asc(feedItem.id),
+          )
+          .limit(1),
+        database
+          .select({ id: feedItem.id })
+          .from(subscription)
+          .innerJoin(feedItem, eq(feedItem.feedId, subscription.feedId))
+          .where(and(scope, buildAdjacentItemPredicate(current, "next")))
+          .orderBy(
+            asc(
+              sql`case when ${feedItem.publishedAt} is null then 1 else 0 end`,
+            ),
+            desc(normalizedTimestamp(feedItem.publishedAt)),
+            desc(normalizedTimestamp(feedItem.receivedAt)),
+            desc(feedItem.id),
+          )
+          .limit(1),
+      ]);
+
+      return {
+        previous: previous[0] ?? null,
+        next: next[0] ?? null,
+      };
+    },
     async setItemReadState(input: {
       ownerId: string;
       itemId: string;
@@ -384,7 +440,7 @@ export function createFeedRepository(database: Database) {
               operationId: changedCount > 0 ? operationId : null,
             };
           },
-          { isolationLevel: "serializable" },
+          { isolationLevel: "read committed" },
         );
       for (let attempt = 0; attempt < READ_STATE_MAX_RETRIES; attempt += 1) {
         try {
@@ -746,6 +802,77 @@ function buildItemCursorPredicate(cursor: ItemPageCursor | null) {
       and(
         eq(normalizedTimestamp(feedItem.receivedAt), receivedAt),
         lt(feedItem.id, cursor.id),
+      ),
+    ),
+  );
+}
+
+function buildAdjacentItemPredicate(
+  current: Pick<ExistingItem, "publishedAt" | "receivedAt" | "id">,
+  direction: "previous" | "next",
+) {
+  const publishedAt = current.publishedAt
+    ? new Date(current.publishedAt)
+    : null;
+  const receivedAt = new Date(current.receivedAt);
+
+  if (direction === "previous") {
+    if (publishedAt) {
+      return and(
+        isNotNull(feedItem.publishedAt),
+        or(
+          gt(normalizedTimestamp(feedItem.publishedAt), publishedAt),
+          and(
+            eq(normalizedTimestamp(feedItem.publishedAt), publishedAt),
+            gt(normalizedTimestamp(feedItem.receivedAt), receivedAt),
+          ),
+          and(
+            eq(normalizedTimestamp(feedItem.publishedAt), publishedAt),
+            eq(normalizedTimestamp(feedItem.receivedAt), receivedAt),
+            gt(feedItem.id, current.id),
+          ),
+        ),
+      );
+    }
+
+    return or(
+      isNotNull(feedItem.publishedAt),
+      and(
+        isNull(feedItem.publishedAt),
+        or(
+          gt(normalizedTimestamp(feedItem.receivedAt), receivedAt),
+          and(
+            eq(normalizedTimestamp(feedItem.receivedAt), receivedAt),
+            gt(feedItem.id, current.id),
+          ),
+        ),
+      ),
+    );
+  }
+
+  if (publishedAt) {
+    return or(
+      isNull(feedItem.publishedAt),
+      lt(normalizedTimestamp(feedItem.publishedAt), publishedAt),
+      and(
+        eq(normalizedTimestamp(feedItem.publishedAt), publishedAt),
+        lt(normalizedTimestamp(feedItem.receivedAt), receivedAt),
+      ),
+      and(
+        eq(normalizedTimestamp(feedItem.publishedAt), publishedAt),
+        eq(normalizedTimestamp(feedItem.receivedAt), receivedAt),
+        lt(feedItem.id, current.id),
+      ),
+    );
+  }
+
+  return and(
+    isNull(feedItem.publishedAt),
+    or(
+      lt(normalizedTimestamp(feedItem.receivedAt), receivedAt),
+      and(
+        eq(normalizedTimestamp(feedItem.receivedAt), receivedAt),
+        lt(feedItem.id, current.id),
       ),
     ),
   );

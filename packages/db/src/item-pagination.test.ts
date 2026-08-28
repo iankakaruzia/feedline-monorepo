@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   decodeItemCursor,
   encodeItemCursor,
+  itemNavigationInputSchema,
   itemPageInputSchema,
 } from "./item-pagination";
 
@@ -53,6 +54,25 @@ describe("item pagination", () => {
     });
     expect(
       itemPageInputSchema.safeParse({
+        feedId: "00000000-0000-4000-8000-000000000002",
+        categoryId: "00000000-0000-4000-8000-000000000003",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("validates the item navigation scope", () => {
+    expect(
+      itemNavigationInputSchema.parse({
+        itemId: "00000000-0000-4000-8000-000000000001",
+        feedId: "00000000-0000-4000-8000-000000000002",
+      }),
+    ).toMatchObject({
+      itemId: "00000000-0000-4000-8000-000000000001",
+      feedId: "00000000-0000-4000-8000-000000000002",
+    });
+    expect(
+      itemNavigationInputSchema.safeParse({
+        itemId: "00000000-0000-4000-8000-000000000001",
         feedId: "00000000-0000-4000-8000-000000000002",
         categoryId: "00000000-0000-4000-8000-000000000003",
       }).success,
