@@ -1,3 +1,4 @@
+import { Skeleton } from "@feedline-monorepo/ui/components/skeleton";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArticleReader } from "@/components/article-reader";
@@ -9,8 +10,19 @@ export const Route = createFileRoute("/_auth/dashboard/articles/$itemId")({
 
 function ArticleRoute() {
   const { itemId } = Route.useParams();
+  const search = Route.useSearch();
   const itemQuery = useQuery(
     trpc.ingestion.item.queryOptions({ itemId }, { retry: false }),
+  );
+  const navigationQuery = useQuery(
+    trpc.ingestion.itemNavigation.queryOptions(
+      {
+        itemId,
+        categoryId: search.category,
+        feedId: search.feed,
+      },
+      { enabled: itemQuery.isSuccess, retry: false },
+    ),
   );
 
   return (
@@ -18,6 +30,7 @@ function ArticleRoute() {
       <Link
         className="inline-flex min-h-11 items-center font-medium text-muted-foreground text-sm underline underline-offset-4 hover:text-foreground"
         to="/dashboard"
+        search={search}
       >
         Back to items
       </Link>
@@ -26,11 +39,7 @@ function ArticleRoute() {
         {itemQuery.isPending ? "Loading article…" : ""}
       </p>
 
-      {itemQuery.isPending ? (
-        <div className="mt-8 rounded-lg border border-dashed p-6 text-muted-foreground">
-          Loading article…
-        </div>
-      ) : null}
+      {itemQuery.isPending ? <ArticleSkeleton /> : null}
 
       {itemQuery.isError ? (
         <section
@@ -48,13 +57,52 @@ function ArticleRoute() {
           <Link
             className="mt-4 inline-flex min-h-11 items-center rounded-md border px-4 font-medium text-sm hover:bg-muted"
             to="/dashboard"
+            search={search}
           >
             Return to items
           </Link>
+          <button
+            className="mt-4 ml-3 inline-flex min-h-11 items-center rounded-md border px-4 font-medium text-sm hover:bg-muted"
+            type="button"
+            onClick={() => itemQuery.refetch()}
+          >
+            Try again
+          </button>
         </section>
       ) : null}
 
-      {itemQuery.data ? <ArticleReader item={itemQuery.data} /> : null}
+      {itemQuery.data ? (
+        <ArticleReader
+          item={itemQuery.data}
+          navigation={navigationQuery.data}
+          navigationError={navigationQuery.isError}
+          onRetryNavigation={() => void navigationQuery.refetch()}
+          search={search}
+        />
+      ) : null}
     </main>
+  );
+}
+
+function ArticleSkeleton() {
+  return (
+    <section
+      className="mt-8 animate-pulse space-y-6 motion-reduce:animate-none"
+      aria-busy="true"
+      aria-label="Loading article"
+    >
+      <div className="space-y-4 border-b pb-8">
+        <Skeleton className="h-4 w-32" />
+        <Skeleton className="h-10 w-full max-w-2xl" />
+        <Skeleton className="h-4 w-56" />
+      </div>
+      <Skeleton className="h-11 w-44" />
+      <div className="space-y-4">
+        <Skeleton className="h-5 w-full" />
+        <Skeleton className="h-5 w-11/12" />
+        <Skeleton className="h-5 w-4/5" />
+        <Skeleton className="h-48 w-full" />
+      </div>
+    </section>
   );
 }

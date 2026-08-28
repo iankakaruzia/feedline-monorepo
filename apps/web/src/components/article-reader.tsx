@@ -1,7 +1,8 @@
 import type { AppRouter } from "@feedline-monorepo/api/routers/index";
+import { Link } from "@tanstack/react-router";
 import type { inferRouterOutputs } from "@trpc/server";
 import { ArrowUpRight, Globe2 } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import {
   getArticleBody,
   getArticleDate,
@@ -11,17 +12,41 @@ import {
 } from "@/lib/article-reader";
 
 type Article = inferRouterOutputs<AppRouter>["ingestion"]["item"];
+type ArticleSearch = { category?: string; feed?: string };
 
-export function ArticleReader({ item }: { item: Article }) {
+export function ArticleReader({
+  item,
+  navigation,
+  navigationError,
+  onRetryNavigation,
+  search,
+}: {
+  item: Article;
+  navigation:
+    | {
+        previous: { id: string } | null;
+        next: { id: string } | null;
+      }
+    | undefined;
+  navigationError: boolean;
+  onRetryNavigation: () => void;
+  search: ArticleSearch;
+}) {
   const title = getArticleTitle(item.title);
   const source = getArticleSource(item.sourceTitle);
   const date = getArticleDate(item.publishedAt, item.receivedAt);
   const body = getArticleBody(item.contentHtml, item.itemUrl ?? item.sourceUrl);
   const contentRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     if (contentRef.current) setArticleImagesLazy(contentRef.current);
   }, []);
+
+  useLayoutEffect(() => {
+    if (!item.id) return;
+    headingRef.current?.focus();
+  }, [item.id]);
 
   return (
     <article className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-6 lg:px-8">
@@ -40,7 +65,11 @@ export function ArticleReader({ item }: { item: Article }) {
           )}
           <span>{source}</span>
         </div>
-        <h1 className="mt-5 font-semibold text-3xl tracking-tight sm:text-4xl">
+        <h1
+          ref={headingRef}
+          className="mt-5 scroll-mt-6 break-words font-semibold text-3xl tracking-tight focus-visible:outline-none sm:text-4xl"
+          tabIndex={-1}
+        >
           {title}
         </h1>
         <dl className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-muted-foreground text-sm">
@@ -80,6 +109,15 @@ export function ArticleReader({ item }: { item: Article }) {
         </a>
       ) : null}
 
+      {!navigationError ? (
+        <ArticleNavigation
+          navigation={navigation}
+          navigationError={false}
+          onRetryNavigation={onRetryNavigation}
+          search={search}
+        />
+      ) : null}
+
       {body.html ? (
         <div
           className="article-content"
@@ -91,6 +129,87 @@ export function ArticleReader({ item }: { item: Article }) {
           {body.fallback}
         </p>
       )}
+
+      <ArticleNavigation
+        navigation={navigation}
+        navigationError={navigationError}
+        onRetryNavigation={onRetryNavigation}
+        search={search}
+      />
     </article>
+  );
+}
+
+function ArticleNavigation({
+  navigation,
+  navigationError,
+  onRetryNavigation,
+  search,
+}: {
+  navigation:
+    | {
+        previous: { id: string } | null;
+        next: { id: string } | null;
+      }
+    | undefined;
+  navigationError: boolean;
+  onRetryNavigation: () => void;
+  search: ArticleSearch;
+}) {
+  if (navigationError) {
+    return (
+      <section
+        className="mt-8 flex flex-wrap items-center gap-3 border-y py-4 text-sm"
+        aria-label="Article navigation unavailable"
+        role="alert"
+      >
+        <span>Article navigation is unavailable right now.</span>
+        <button
+          className="inline-flex min-h-11 items-center rounded-md border px-3 font-medium hover:bg-muted"
+          type="button"
+          onClick={onRetryNavigation}
+        >
+          Try again
+        </button>
+      </section>
+    );
+  }
+
+  if (!navigation) return null;
+
+  return (
+    <nav
+      className="mt-8 flex flex-wrap items-center justify-between gap-3 border-y py-4"
+      aria-label="Article navigation"
+    >
+      {navigation.previous ? (
+        <Link
+          className="inline-flex min-h-11 items-center rounded-md border px-4 font-medium text-sm hover:bg-muted"
+          to="/dashboard/articles/$itemId"
+          params={{ itemId: navigation.previous.id }}
+          search={search}
+        >
+          Newer article
+        </Link>
+      ) : (
+        <span className="min-h-11 px-4 py-3 text-muted-foreground text-sm">
+          Newest article
+        </span>
+      )}
+      {navigation.next ? (
+        <Link
+          className="inline-flex min-h-11 items-center rounded-md border px-4 font-medium text-sm hover:bg-muted"
+          to="/dashboard/articles/$itemId"
+          params={{ itemId: navigation.next.id }}
+          search={search}
+        >
+          Older article
+        </Link>
+      ) : (
+        <span className="min-h-11 px-4 py-3 text-muted-foreground text-sm">
+          Oldest article
+        </span>
+      )}
+    </nav>
   );
 }

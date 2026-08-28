@@ -40,11 +40,48 @@ async function authenticate(page: Page) {
   });
 }
 
-async function mockItem(page: Page, item: object) {
-  await page.route("**/trpc/ingestion.item*", async (route) => {
+async function mockItem(
+  page: Page,
+  item: object,
+  navigation: {
+    previous: { id: string } | null;
+    next: { id: string } | null;
+  } | null = null,
+  navigationError = false,
+) {
+  await page.route("**/trpc/*", async (route) => {
+    const pathname = new URL(route.request().url()).pathname;
+    const procedures = pathname.split("/trpc/")[1]?.split(",") ?? [];
+    if (
+      !procedures.includes("ingestion.item") &&
+      !procedures.includes("ingestion.itemNavigation")
+    ) {
+      await route.continue();
+      return;
+    }
+    const responses = procedures.map((procedure) => {
+      if (procedure === "ingestion.item") return { result: { data: item } };
+      if (procedure === "ingestion.itemNavigation") {
+        return navigationError
+          ? { error: { json: { message: "Navigation unavailable" } } }
+          : { result: { data: navigation } };
+      }
+      if (procedure === "ingestion.navigation") {
+        return {
+          result: {
+            data: {
+              categories: [],
+              uncategorized: { feeds: [], unreadCount: 0 },
+              total: { unreadCount: 0 },
+            },
+          },
+        };
+      }
+      return { result: { data: null } };
+    });
     await route.fulfill({
       contentType: "application/json",
-      body: JSON.stringify([{ result: { data: item } }]),
+      body: JSON.stringify(responses),
     });
   });
 }
@@ -255,9 +292,7 @@ test("announces the article loading state", async ({ page }) => {
   });
 
   await page.goto(`/dashboard/articles/${itemId}`);
-  await expect(page.locator(".article-page > div")).toContainText(
-    "Loading article…",
-  );
+  await expect(page.getByRole("status")).toContainText("Loading article…");
 });
 
 test("shows a recoverable error state when the article cannot be loaded", async ({
@@ -274,4 +309,68 @@ test("shows a recoverable error state when the article cannot be loaded", async 
   await expect(
     page.getByRole("link", { name: "Return to items" }),
   ).toHaveAttribute("href", "/dashboard");
+});
+
+test("navigates within the active scope and preserves focus context", async ({
+  page,
+}) => {
+  await authenticate(page);
+  await mockItem(
+    page,
+    {
+      id: itemId,
+      title: "Scoped article",
+      contentHtml: "<p>Article body</p>",
+      author: "Author",
+      itemUrl: "https://example.com/article",
+      publishedAt: "2026-08-20T12:00:00.000Z",
+      receivedAt: "2026-08-21T12:00:00.000Z",
+      sourceTitle: "Example Journal",
+      sourceUrl: "https://example.com/feed.xml",
+      iconUrl: null,
+    },
+    {
+      previous: { id: "00000000-0000-4000-8000-000000000002" },
+      next: { id: "00000000-0000-4000-8000-000000000003" },
+    },
+  );
+  await page.goto(
+    `/dashboard/articles/${itemId}?category=00000000-0000-4000-8000-000000000004`,
+  );
+
+  await expect(
+    page.getByRole("link", { name: "Newer article" }).first(),
+  ).toHaveAttribute("href", /category=00000000-0000-4000-8000-000000000004/);
+  await expect(
+    page.getByRole("link", { name: "Older article" }).first(),
+  ).toHaveAttribute("href", /category=00000000-0000-4000-8000-000000000004/);
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+});
+
+test("shows a recoverable error when article navigation cannot load", async ({
+  page,
+}) => {
+  await authenticate(page);
+  await mockItem(
+    page,
+    {
+      id: itemId,
+      title: "Navigation error article",
+      contentHtml: "<p>Article body</p>",
+      author: null,
+      itemUrl: "https://example.com/article",
+      publishedAt: "2026-08-20T12:00:00.000Z",
+      receivedAt: "2026-08-21T12:00:00.000Z",
+      sourceTitle: "Example Journal",
+      sourceUrl: "https://example.com/feed.xml",
+      iconUrl: null,
+    },
+    null,
+    true,
+  );
+  await page.goto(`/dashboard/articles/${itemId}`);
+
+  await expect(
+    page.getByRole("alert", { name: "Article navigation unavailable" }),
+  ).toContainText("Try again");
 });

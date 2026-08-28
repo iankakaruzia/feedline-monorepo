@@ -901,6 +901,94 @@ describe("feed repository", () => {
     await db.delete(user).where(eq(user.id, otherOwnerId));
   });
 
+  it("returns newer and older items only within the active scope", async () => {
+    const ownerId = `per40-navigation-${randomUUID()}`;
+    const categoryId = randomUUID();
+    await db.insert(user).values({
+      id: ownerId,
+      name: "PER-40 navigation test",
+      email: `${ownerId}@example.test`,
+      emailVerified: true,
+      isAnonymous: false,
+    });
+    await db.insert(category).values({
+      id: categoryId,
+      ownerId,
+      name: "Reading",
+      normalizedName: "reading",
+      position: 0,
+    });
+
+    const result = await repository.upsertFeed({
+      ownerId,
+      categoryId,
+      sourceUrl: `https://example.test/per40-navigation-${randomUUID()}.xml`,
+      parsedFeed: parsedFeedWithEntries([
+        parsedEntry(
+          "per40-newer",
+          null,
+          "guid",
+          "Newer article",
+          undefined,
+          "2026-08-27T12:00:00.000Z",
+        ),
+        parsedEntry(
+          "per40-current",
+          null,
+          "guid",
+          "Current article",
+          undefined,
+          "2026-08-26T12:00:00.000Z",
+        ),
+        parsedEntry(
+          "per40-older",
+          null,
+          "guid",
+          "Older article",
+          undefined,
+          "2026-08-25T12:00:00.000Z",
+        ),
+      ]),
+    });
+    const storedItems = await db
+      .select({ id: feedItem.id, title: feedItem.title })
+      .from(feedItem)
+      .where(eq(feedItem.feedId, result.feedId));
+    const current = storedItems.find(
+      (item) => item.title === "Current article",
+    );
+    if (!current) throw new Error("Expected PER-40 current item");
+
+    const navigation = await repository.getItemNavigation(ownerId, {
+      itemId: current.id,
+      categoryId,
+    });
+    expect(navigation).not.toBeNull();
+    expect(navigation?.previous?.id).toBe(
+      storedItems.find((item) => item.title === "Newer article")?.id,
+    );
+    expect(navigation?.next?.id).toBe(
+      storedItems.find((item) => item.title === "Older article")?.id,
+    );
+    const newer = storedItems.find((item) => item.title === "Newer article");
+    const older = storedItems.find((item) => item.title === "Older article");
+    if (!newer || !older) throw new Error("Expected PER-40 boundary items");
+    await expect(
+      repository.getItemNavigation(ownerId, {
+        itemId: newer.id,
+        categoryId,
+      }),
+    ).resolves.toMatchObject({ previous: null });
+    await expect(
+      repository.getItemNavigation(ownerId, {
+        itemId: older.id,
+        categoryId,
+      }),
+    ).resolves.toMatchObject({ next: null });
+
+    await db.delete(user).where(eq(user.id, ownerId));
+  });
+
   it("does not skip rows when received timestamps differ below millisecond precision", async () => {
     const ownerId = `per41-precision-${randomUUID()}`;
     await db.insert(user).values({

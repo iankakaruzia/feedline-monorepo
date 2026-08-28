@@ -21,6 +21,7 @@ export {
   ITEM_PAGE_SIZE,
   itemDestinationSchema,
   itemDetailInputSchema,
+  itemNavigationInputSchema,
   itemPageCursorSchema,
   itemPageInputSchema,
   markAllAsReadInputSchema,

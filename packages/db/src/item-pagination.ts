@@ -36,6 +36,17 @@ export const itemDetailInputSchema = z
   })
   .strict();
 
+export const itemNavigationInputSchema = z
+  .object({
+    itemId: z.uuid(),
+    feedId: z.uuid().optional(),
+    categoryId: z.uuid().optional(),
+  })
+  .strict()
+  .refine(({ feedId, categoryId }) => !(feedId && categoryId), {
+    message: "Choose a feed or category, not both",
+  });
+
 export const setItemReadStateInputSchema = z
   .object({
     itemId: z.uuid(),
@@ -62,6 +73,7 @@ export const itemPageCursorSchema = z.object({
 
 export type ItemPageInput = z.infer<typeof itemPageInputSchema>;
 export type ItemPageCursor = z.infer<typeof itemPageCursorSchema>;
+export type ItemNavigationInput = z.infer<typeof itemNavigationInputSchema>;
 export type ItemDestination = Pick<ItemPageInput, "feedId" | "categoryId">;
 
 export function encodeItemCursor(value: ItemPageCursor) {
