@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { purgeExpiredGuests } from "@feedline-monorepo/api/guest-lifecycle";
 import { createAuth } from "@feedline-monorepo/auth";
-import { db } from "@feedline-monorepo/db";
+import { db, navigationRepository } from "@feedline-monorepo/db";
 import { user } from "@feedline-monorepo/db/schema/auth";
 import {
   category,
@@ -490,6 +490,46 @@ describe("email/password authentication", () => {
       user: { isAnonymous: boolean };
     };
     expect(body.user.isAnonymous).toBe(true);
+  });
+
+  it("seeds the ordered curated categories and 19 subscriptions", async () => {
+    const created = await authRequest("/api/guest", { method: "POST" });
+    const body = (await created.json()) as { user: { id: string } };
+
+    const snapshot = await navigationRepository.getSnapshot(body.user.id);
+    const categories = snapshot.categories;
+    const subscriptions = categories.flatMap((current) => current.feeds);
+
+    expect(categories.map((current) => current.name)).toEqual([
+      "Frontend",
+      "Design",
+      "Backend & DevOps",
+      "General Tech",
+      "AI & ML",
+    ]);
+    expect(subscriptions).toHaveLength(19);
+    expect(new Set(subscriptions.map((current) => current.feedId)).size).toBe(
+      19,
+    );
+
+    await authRequest("/api/guest", {
+      method: "POST",
+      headers: { cookie: sessionCookie(created) ?? "" },
+    });
+    await expect(
+      navigationRepository.getSnapshot(body.user.id),
+    ).resolves.toMatchObject({
+      total: { itemCount: expect.any(Number) },
+      categories: expect.arrayContaining([
+        expect.objectContaining({ feeds: expect.any(Array) }),
+      ]),
+    });
+    const resumedSnapshot = await navigationRepository.getSnapshot(
+      body.user.id,
+    );
+    expect(
+      resumedSnapshot.categories.flatMap((current) => current.feeds),
+    ).toHaveLength(19);
   });
 
   it("resumes the current guest instead of creating another owner", async () => {

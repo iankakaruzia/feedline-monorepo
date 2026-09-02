@@ -150,6 +150,167 @@ export function compareItemOrder(
 
 export function createFeedRepository(database: Database) {
   return {
+    async seedGuestFeeds(input: {
+      ownerId: string;
+      categories: Array<{ name: string }>;
+      feeds: Array<{
+        title: string;
+        feedUrl: string;
+        siteUrl: string | null;
+        description: string | null;
+        categoryName: string;
+      }>;
+    }) {
+      return database.transaction(async (tx) => {
+        const now = new Date();
+        await tx.execute(
+          sql`SELECT pg_advisory_xact_lock(hashtext(${input.ownerId}))`,
+        );
+        const existingCategories = await tx
+          .select({
+            id: category.id,
+            normalizedName: category.normalizedName,
+            pendingDeleteAt: category.pendingDeleteAt,
+          })
+          .from(category)
+          .where(eq(category.ownerId, input.ownerId));
+        const categoryIds = new Map(
+          existingCategories.map((current) => [
+            current.normalizedName,
+            current.id,
+          ]),
+        );
+        const canonicalFeedUrls = input.feeds.map((current) =>
+          normalizeCanonicalUrl(current.feedUrl),
+        );
+        if (canonicalFeedUrls.some((current) => !current)) {
+          throw new Error("Guest feed seed contains an invalid URL");
+        }
+        const existingSubscriptions = await tx
+          .select({
+            canonicalUrl: feed.canonicalUrl,
+            categoryId: subscription.categoryId,
+          })
+          .from(subscription)
+          .innerJoin(feed, eq(subscription.feedId, feed.id))
+          .where(
+            and(
+              eq(subscription.ownerId, input.ownerId),
+              inArray(feed.canonicalUrl, canonicalFeedUrls as string[]),
+            ),
+          );
+        const categoryByFeedUrl = new Map(
+          existingSubscriptions
+            .filter((current) => current.categoryId !== null)
+            .map((current) => [
+              current.canonicalUrl,
+              current.categoryId as string,
+            ]),
+        );
+        const activeCategoryIds = new Set(
+          existingCategories
+            .filter((current) => current.pendingDeleteAt === null)
+            .map((current) => current.id),
+        );
+
+        for (const [position, current] of input.categories.entries()) {
+          const normalizedName = current.name.toLowerCase();
+          if (!categoryIds.has(normalizedName)) {
+            const renamedCategoryId = input.feeds
+              .filter((feedInput) => feedInput.categoryName === current.name)
+              .map((feedInput) =>
+                categoryByFeedUrl.get(
+                  normalizeCanonicalUrl(feedInput.feedUrl) ?? "",
+                ),
+              )
+              .find(
+                (categoryId): categoryId is string =>
+                  categoryId !== undefined && activeCategoryIds.has(categoryId),
+              );
+            if (renamedCategoryId)
+              categoryIds.set(normalizedName, renamedCategoryId);
+          }
+          if (categoryIds.has(normalizedName)) continue;
+          const [saved] = await tx
+            .insert(category)
+            .values({
+              ownerId: input.ownerId,
+              name: current.name,
+              normalizedName,
+              position,
+            })
+            .onConflictDoNothing({
+              target: [category.ownerId, category.normalizedName],
+            })
+            .returning({ id: category.id });
+          if (saved) categoryIds.set(normalizedName, saved.id);
+        }
+
+        const feedRows = input.feeds.map((current) => ({
+          canonicalUrl: normalizeCanonicalUrl(current.feedUrl),
+          title: current.title,
+          description: current.description,
+          siteUrl: current.siteUrl
+            ? normalizeCanonicalUrl(current.siteUrl)
+            : null,
+          nextFetchAt: now,
+        }));
+        const validFeedRows = feedRows as Array<{
+          canonicalUrl: string;
+          title: string;
+          description: string | null;
+          siteUrl: string | null;
+          nextFetchAt: Date;
+        }>;
+        await tx
+          .insert(feed)
+          .values(validFeedRows)
+          .onConflictDoNothing({ target: feed.canonicalUrl });
+
+        const savedFeeds = await tx
+          .select({ id: feed.id, canonicalUrl: feed.canonicalUrl })
+          .from(feed)
+          .where(
+            inArray(
+              feed.canonicalUrl,
+              validFeedRows.map((current) => current.canonicalUrl),
+            ),
+          );
+        const feedIds = new Map(
+          savedFeeds.map((current) => [current.canonicalUrl, current.id]),
+        );
+        await tx
+          .update(feed)
+          .set({ orphanedAt: null, updatedAt: now })
+          .where(
+            inArray(
+              feed.id,
+              savedFeeds.map((current) => current.id),
+            ),
+          );
+
+        await tx
+          .insert(subscription)
+          .values(
+            input.feeds.map((current) => ({
+              ownerId: input.ownerId,
+              feedId: feedIds.get(
+                normalizeCanonicalUrl(current.feedUrl) ?? "",
+              ) as string,
+              categoryId:
+                categoryIds.get(current.categoryName.toLowerCase()) ?? null,
+            })),
+          )
+          .onConflictDoNothing({
+            target: [subscription.ownerId, subscription.feedId],
+          });
+
+        return input.feeds.map(
+          (current) =>
+            feedIds.get(normalizeCanonicalUrl(current.feedUrl) ?? "") as string,
+        );
+      });
+    },
     async listItems(ownerId: string, input: unknown = {}) {
       const page = itemPageInputSchema.parse(input);
       const cursor = page.cursor ? decodeItemCursor(page.cursor) : null;
