@@ -60,5 +60,5 @@
     "vercel": "^58.1.0",
     "vitest": "^4.1.10"
   },
-  "packageManager": "pnpm@11.24.0"
+  "packageManager": "pnpm@11.25.0"
 }
