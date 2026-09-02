@@ -479,6 +479,76 @@ describe("email/password authentication", () => {
     });
   });
 
+  it("creates a guest with a browser-session cookie", async () => {
+    const response = await authRequest("/api/guest", { method: "POST" });
+    expect(response.status).toBe(200);
+    const cookie = sessionCookie(response);
+    expect(cookie).toBeTruthy();
+    expect(response.headers.get("set-cookie")).not.toMatch(/expires|max-age/i);
+
+    const body = (await response.json()) as {
+      user: { isAnonymous: boolean };
+    };
+    expect(body.user.isAnonymous).toBe(true);
+  });
+
+  it("resumes the current guest instead of creating another owner", async () => {
+    const created = await authRequest("/api/guest", { method: "POST" });
+    const cookie = sessionCookie(created);
+    const first = (await created.clone().json()) as { user: { id: string } };
+
+    const resumed = await authRequest("/api/guest", {
+      method: "POST",
+      headers: { cookie: cookie ?? "" },
+    });
+
+    expect(resumed.status).toBe(200);
+    expect((await resumed.json()).user.id).toBe(first.user.id);
+  });
+
+  it("does not replace a registered session", async () => {
+    const registered = await authRequest("/api/auth/sign-up/email", {
+      method: "POST",
+      body: JSON.stringify({
+        name: "Registered User",
+        email: `guest-conflict-${randomUUID()}@example.com`,
+        password: "correct horse battery staple",
+      }),
+    });
+
+    const response = await authRequest("/api/guest", {
+      method: "POST",
+      headers: { cookie: sessionCookie(registered) ?? "" },
+    });
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      message: "Sign out before entering guest mode.",
+    });
+  });
+
+  it("isolates two guest owners", async () => {
+    const firstResponse = await authRequest("/api/guest", { method: "POST" });
+    const secondResponse = await authRequest("/api/guest", { method: "POST" });
+    const firstCookie = sessionCookie(firstResponse);
+    const secondCookie = sessionCookie(secondResponse);
+
+    const firstPrivate = await authRequest("/trpc/privateData", {
+      headers: { cookie: firstCookie ?? "" },
+    });
+    const secondPrivate = await authRequest("/trpc/privateData", {
+      headers: { cookie: secondCookie ?? "" },
+    });
+
+    const firstBody = await firstPrivate.json();
+    const secondBody = await secondPrivate.json();
+    expect(firstBody.result.data.isGuest).toBe(true);
+    expect(secondBody.result.data.isGuest).toBe(true);
+    expect(firstBody.result.data.ownerId).not.toBe(
+      secondBody.result.data.ownerId,
+    );
+  });
+
   it("retains guest-owned rows when linking an anonymous account", async () => {
     const anonymousResponse = await authRequest("/api/auth/sign-in/anonymous", {
       method: "POST",

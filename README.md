@@ -136,6 +136,12 @@ Vercel sync (`pnpm env:preview` / `pnpm env:production`) uploads web public env 
 - Update Render, Vercel, and local `.env` copies in the same change window.
 - Future provider keys (QStash, Resend, Sentry) follow the same rules when those features land.
 
+## Guest sessions
+
+The landing page's `Try as Guest` action calls the server-owned `POST /api/guest` endpoint. The server resumes the current anonymous session when one exists, otherwise it creates one through Better Auth. Guest cookies are browser-session cookies: they omit `Expires` and `Max-Age`, while the database session remains subject to the 24-hour server-maintained inactivity limit.
+
+Guest data is temporary and owned by the verified anonymous Better Auth user. It is never selected by a browser-supplied guest ID. Signing out, expiry, or clearing the session starts a fresh guest identity. Signing up uses Better Auth's anonymous account-linking flow; curated guest feed seeding is documented and implemented separately in PER-46.
+
 ## UI Customization
 
 React web apps in this stack share shadcn/ui primitives through `packages/ui`.

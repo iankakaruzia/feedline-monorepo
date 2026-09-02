@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 
+import { GuestEntryButton } from "@/components/guest-entry-button";
 import { trpc } from "@/utils/trpc";
 
 export const Route = createFileRoute("/")({
@@ -29,6 +30,14 @@ function HomeComponent() {
   return (
     <div className="container mx-auto max-w-3xl px-4 py-2">
       <pre className="overflow-x-auto font-mono text-sm">{TITLE_TEXT}</pre>
+      <section className="rounded-lg border p-4">
+        <h1 className="mb-2 font-semibold text-2xl">Read the web your way</h1>
+        <p className="mb-4 text-muted-foreground">
+          Explore Feedline with a temporary guest session. Sign up when you want
+          your reading state to follow you.
+        </p>
+        <GuestEntryButton />
+      </section>
       <div className="grid gap-6">
         <section className="rounded-lg border p-4">
           <h2 className="mb-2 font-medium">API Status</h2>

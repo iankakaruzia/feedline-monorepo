@@ -1,4 +1,45 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
+
+async function guestOwnerId(page: Page) {
+  return page.evaluate(async () => {
+    const response = await fetch("http://localhost:3000/trpc/privateData", {
+      credentials: "include",
+    });
+    const body = (await response.json()) as {
+      result: { data: { ownerId: string } };
+    };
+    return body.result.data.ownerId;
+  });
+}
+
+test("guest mode resumes, isolates, and rotates sessions", async ({
+  browser,
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Try as Guest" }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  const firstOwner = await guestOwnerId(page);
+
+  await page.reload();
+  expect(await guestOwnerId(page)).toBe(firstOwner);
+
+  const secondContext = await browser.newContext();
+  const secondPage = await secondContext.newPage();
+  await secondPage.goto("/");
+  await secondPage.getByRole("button", { name: "Try as Guest" }).click();
+  await expect(secondPage).toHaveURL(/\/dashboard$/);
+  expect(await guestOwnerId(secondPage)).not.toBe(firstOwner);
+
+  await page.getByRole("button", { name: "Anonymous" }).click();
+  await page.getByRole("menuitem", { name: "Sign Out" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.getByRole("button", { name: "Try as Guest" }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  expect(await guestOwnerId(page)).not.toBe(firstOwner);
+
+  await secondContext.close();
+});
 
 test("protected routes preserve a safe return destination after sign-up", async ({
   page,
