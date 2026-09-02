@@ -1,31 +1,25 @@
 import { Link } from "@tanstack/react-router";
+import { ArrowRight } from "lucide-react";
 
 import { ModeToggle } from "./mode-toggle";
 import UserMenu from "./user-menu";
 
 export default function Header() {
-  const links = [
-    { to: "/", label: "Home" },
-    { to: "/dashboard", label: "Dashboard" },
-  ] as const;
-
   return (
-    <header className="border-border border-b">
-      <div className="flex flex-row items-center justify-between px-2 py-1">
-        <nav className="flex gap-4 text-lg" aria-label="Primary">
-          {links.map(({ to, label }) => {
-            return (
-              <Link key={to} to={to}>
-                {label}
-              </Link>
-            );
-          })}
-        </nav>
-        <div className="flex items-center gap-2">
+    <header className="landing-header">
+      <Link className="landing-wordmark" to="/" aria-label="Feedline home">
+        <span className="landing-wordmark-mark" aria-hidden="true" />
+        Feedline
+      </Link>
+      <nav className="landing-header-nav" aria-label="Primary">
+        <Link to="/dashboard">
+          Open reader <ArrowRight aria-hidden="true" size={15} />
+        </Link>
+        <div className="landing-header-controls">
           <ModeToggle />
           <UserMenu />
         </div>
-      </div>
+      </nav>
     </header>
   );
 }

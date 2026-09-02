@@ -289,6 +289,9 @@ test("orders keyboard focus from back to source and article links", async ({
     iconUrl: null,
   });
 
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Keyboard article" }),
+  ).toBeVisible();
   await page.getByRole("link", { name: "Back to items" }).focus();
   await expect(
     page.locator("a").filter({ hasText: "Back to items" }),

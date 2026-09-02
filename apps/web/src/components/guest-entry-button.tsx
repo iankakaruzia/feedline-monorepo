@@ -1,10 +1,11 @@
 import { Button } from "@feedline-monorepo/ui/components/button";
+import { cn } from "@feedline-monorepo/ui/lib/utils";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { startGuestSession } from "@/lib/guest-session";
 
-export function GuestEntryButton() {
+export function GuestEntryButton({ className }: { className?: string }) {
   const navigate = useNavigate();
   const [isStarting, setIsStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -13,7 +14,7 @@ export function GuestEntryButton() {
     <div className="space-y-2">
       <Button
         type="button"
-        className="w-full"
+        className={cn("w-full", className)}
         disabled={isStarting}
         onClick={async () => {
           setError(null);
