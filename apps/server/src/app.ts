@@ -16,6 +16,10 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 
 import { feedFetchGateway } from "./feed-fetch";
+import {
+  guestEntryDecision,
+  stripPersistentCookieAttributes,
+} from "./guest-session";
 import { Sentry } from "./instrument";
 import { runRefreshJob, sanitizeRefreshError } from "./refresh-job";
 
@@ -52,6 +56,45 @@ app.use(
 );
 
 app.on(["POST", "GET"], "/api/auth/*", (c) => auth.handler(c.req.raw));
+
+app.post("/api/guest", async (c) => {
+  try {
+    const session = await auth.api.getSession({ headers: c.req.raw.headers });
+    const decision = guestEntryDecision(session);
+
+    if (decision === "resume") return c.json(session);
+    if (decision === "reject-authenticated") {
+      return c.json({ message: "Sign out before entering guest mode." }, 409);
+    }
+
+    const authHeaders = new Headers(c.req.raw.headers);
+    authHeaders.set("content-type", "application/json");
+    const response = await auth.handler(
+      new Request(new URL("/api/auth/sign-in/anonymous", c.req.url), {
+        method: "POST",
+        headers: authHeaders,
+        body: "{}",
+      }),
+    );
+    if (!response.ok) {
+      return c.json({ message: "Unable to start guest mode." }, 503);
+    }
+
+    const setCookie = response.headers.get("set-cookie");
+    if (!setCookie) {
+      return c.json({ message: "Unable to start guest mode." }, 503);
+    }
+
+    const headers = new Headers(response.headers);
+    headers.set("set-cookie", stripPersistentCookieAttributes(setCookie));
+    return new Response(response.body, {
+      status: response.status,
+      headers,
+    });
+  } catch {
+    return c.json({ message: "Unable to start guest mode." }, 503);
+  }
+});
 
 app.use(
   "/trpc/*",
