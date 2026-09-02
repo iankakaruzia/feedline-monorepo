@@ -170,6 +170,7 @@ export function createFeedRepository(database: Database) {
           .select({
             id: category.id,
             normalizedName: category.normalizedName,
+            pendingDeleteAt: category.pendingDeleteAt,
           })
           .from(category)
           .where(eq(category.ownerId, input.ownerId));
@@ -179,9 +180,56 @@ export function createFeedRepository(database: Database) {
             current.id,
           ]),
         );
+        const canonicalFeedUrls = input.feeds.map((current) =>
+          normalizeCanonicalUrl(current.feedUrl),
+        );
+        if (canonicalFeedUrls.some((current) => !current)) {
+          throw new Error("Guest feed seed contains an invalid URL");
+        }
+        const existingSubscriptions = await tx
+          .select({
+            canonicalUrl: feed.canonicalUrl,
+            categoryId: subscription.categoryId,
+          })
+          .from(subscription)
+          .innerJoin(feed, eq(subscription.feedId, feed.id))
+          .where(
+            and(
+              eq(subscription.ownerId, input.ownerId),
+              inArray(feed.canonicalUrl, canonicalFeedUrls as string[]),
+            ),
+          );
+        const categoryByFeedUrl = new Map(
+          existingSubscriptions
+            .filter((current) => current.categoryId !== null)
+            .map((current) => [
+              current.canonicalUrl,
+              current.categoryId as string,
+            ]),
+        );
+        const activeCategoryIds = new Set(
+          existingCategories
+            .filter((current) => current.pendingDeleteAt === null)
+            .map((current) => current.id),
+        );
 
         for (const [position, current] of input.categories.entries()) {
           const normalizedName = current.name.toLowerCase();
+          if (!categoryIds.has(normalizedName)) {
+            const renamedCategoryId = input.feeds
+              .filter((feedInput) => feedInput.categoryName === current.name)
+              .map((feedInput) =>
+                categoryByFeedUrl.get(
+                  normalizeCanonicalUrl(feedInput.feedUrl) ?? "",
+                ),
+              )
+              .find(
+                (categoryId): categoryId is string =>
+                  categoryId !== undefined && activeCategoryIds.has(categoryId),
+              );
+            if (renamedCategoryId)
+              categoryIds.set(normalizedName, renamedCategoryId);
+          }
           if (categoryIds.has(normalizedName)) continue;
           const [saved] = await tx
             .insert(category)
@@ -207,9 +255,6 @@ export function createFeedRepository(database: Database) {
             : null,
           nextFetchAt: now,
         }));
-        if (feedRows.some((current) => !current.canonicalUrl)) {
-          throw new Error("Guest feed seed contains an invalid URL");
-        }
         const validFeedRows = feedRows as Array<{
           canonicalUrl: string;
           title: string;

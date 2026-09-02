@@ -71,6 +71,50 @@ describe("feed repository", () => {
     expect(after[0]?.nextFetchAt).toEqual(before[0]?.nextFetchAt);
   });
 
+  it("recognizes a renamed seeded category when seeding again", async () => {
+    const ownerId = `per46-renamed-${randomUUID()}`;
+    await db.insert(user).values({
+      id: ownerId,
+      name: "PER-46 renamed guest",
+      email: `${ownerId}@example.test`,
+      emailVerified: false,
+      isAnonymous: true,
+    });
+    const seed = guestSeed();
+    await repository.seedGuestFeeds({ ownerId, ...seed });
+    const [original] = await db
+      .select({ id: category.id })
+      .from(category)
+      .where(and(eq(category.ownerId, ownerId), eq(category.name, "One")));
+    if (!original) throw new Error("Expected seeded category");
+
+    await db.$client.query(
+      "UPDATE category SET name = $1, normalized_name = $2 WHERE id = $3",
+      ["Reading", "reading", original.id],
+    );
+    await repository.seedGuestFeeds({ ownerId, ...seed });
+
+    const categories = await db
+      .select({ id: category.id, name: category.name })
+      .from(category)
+      .where(eq(category.ownerId, ownerId));
+    expect(categories).toHaveLength(5);
+    expect(categories.map((current) => current.name)).toContain("Reading");
+    expect(categories.map((current) => current.name)).not.toContain("One");
+
+    const [firstSubscription] = await db
+      .select({ categoryId: subscription.categoryId })
+      .from(subscription)
+      .innerJoin(feed, eq(subscription.feedId, feed.id))
+      .where(
+        and(
+          eq(subscription.ownerId, ownerId),
+          eq(feed.canonicalUrl, seed.feeds[0]?.feedUrl ?? ""),
+        ),
+      );
+    expect(firstSubscription?.categoryId).toBe(original.id);
+  });
+
   it("updates the exact identity when URL and fingerprint aliases target other rows", async () => {
     const ownerId = `per29-exact-${randomUUID()}`;
     const refreshedTitle = "Exact refreshed";
