@@ -288,6 +288,30 @@ describe("refresh job", () => {
     expect(results.map((result) => result.completed)).toEqual([1, 0]);
   });
 
+  it("passes an optional feed scope to the repository claim", async () => {
+    const claims: unknown[] = [];
+    await runRefreshJob({
+      feedIds: ["feed-1", "feed-2"],
+      repository: {
+        claimDueFeeds: async (input) => {
+          claims.push(input);
+          return [];
+        },
+        findOwner: async () => null,
+        getRefreshDemand: async () => null,
+        recordAttempt: async () => undefined,
+        complete: async () => true,
+      },
+      gateway: {
+        fetch: async () => {
+          throw new Error("not called");
+        },
+      },
+    });
+
+    expect(claims[0]).toMatchObject({ feedIds: ["feed-1", "feed-2"] });
+  });
+
   it("reports a lost completion lease as a failed feed", async () => {
     const result = await runRefreshJob({
       repository: {

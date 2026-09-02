@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { createLegacyItemFingerprint } from "@feedline-monorepo/feed-ingestion";
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { db } from ".";
@@ -19,6 +19,58 @@ import {
 const repository = createFeedRepository(db);
 
 describe("feed repository", () => {
+  it("keeps guest seeding idempotent under concurrent entry", async () => {
+    const ownerId = `per46-concurrent-${randomUUID()}`;
+    await db.insert(user).values({
+      id: ownerId,
+      name: "PER-46 concurrent guest",
+      email: `${ownerId}@example.test`,
+      emailVerified: false,
+      isAnonymous: true,
+    });
+    const seed = guestSeed();
+
+    const results = await Promise.all([
+      repository.seedGuestFeeds({ ownerId, ...seed }),
+      repository.seedGuestFeeds({ ownerId, ...seed }),
+    ]);
+
+    expect(results[0]).toHaveLength(19);
+    expect(results[1]).toHaveLength(19);
+    const categories = await db
+      .select({ name: category.name, position: category.position })
+      .from(category)
+      .where(eq(category.ownerId, ownerId))
+      .orderBy(asc(category.position));
+    expect(categories).toHaveLength(5);
+    expect(new Set(results.flat()).size).toBe(19);
+  });
+
+  it("does not reset existing feed cache schedules on guest re-entry", async () => {
+    const ownerId = `per46-cache-${randomUUID()}`;
+    await db.insert(user).values({
+      id: ownerId,
+      name: "PER-46 cached guest",
+      email: `${ownerId}@example.test`,
+      emailVerified: false,
+      isAnonymous: true,
+    });
+    const seed = guestSeed();
+    await repository.seedGuestFeeds({ ownerId, ...seed });
+    const before = await db
+      .select({ nextFetchAt: feed.nextFetchAt })
+      .from(feed)
+      .where(eq(feed.canonicalUrl, seed.feeds[0]?.feedUrl ?? ""));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await repository.seedGuestFeeds({ ownerId, ...seed });
+    const after = await db
+      .select({ nextFetchAt: feed.nextFetchAt })
+      .from(feed)
+      .where(eq(feed.canonicalUrl, seed.feeds[0]?.feedUrl ?? ""));
+
+    expect(after[0]?.nextFetchAt).toEqual(before[0]?.nextFetchAt);
+  });
+
   it("updates the exact identity when URL and fingerprint aliases target other rows", async () => {
     const ownerId = `per29-exact-${randomUUID()}`;
     const refreshedTitle = "Exact refreshed";
@@ -1187,6 +1239,20 @@ describe("feed repository", () => {
     await db.delete(user).where(eq(user.id, ownerId));
   });
 });
+
+function guestSeed() {
+  const categories = ["One", "Two", "Three", "Four", "Five"].map((name) => ({
+    name,
+  }));
+  const feeds = Array.from({ length: 19 }, (_, index) => ({
+    title: `Guest Feed ${index + 1}`,
+    feedUrl: `https://per46.example/feed-${index + 1}.xml`,
+    siteUrl: "https://per46.example",
+    description: "Guest feed",
+    categoryName: categories[index % categories.length]?.name ?? "One",
+  }));
+  return { categories, feeds };
+}
 
 function parsedFeed(title: string, identity: string, url: string) {
   return parsedFeedWithEntries([parsedEntry(identity, url, "guid", title)]);

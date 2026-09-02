@@ -21,6 +21,7 @@ type Repository = {
     now: Date;
     limit: number;
     leaseMs: number;
+    feedIds?: string[];
   }): Promise<ClaimedFeed[]>;
   findOwner(feedId: string): Promise<string | null>;
   getRefreshDemand(feedId: string): Promise<number | null>;
@@ -58,6 +59,7 @@ export type RefreshJobDependencies = {
   batchSize?: number;
   concurrency?: number;
   leaseMs?: number;
+  feedIds?: string[];
   onError?: (error: unknown, feedId: string, correlationId: string) => void;
 };
 
@@ -67,6 +69,7 @@ export async function runRefreshJob(deps: RefreshJobDependencies) {
     now: now(),
     limit: deps.batchSize ?? 25,
     leaseMs: deps.leaseMs ?? 60_000,
+    feedIds: deps.feedIds,
   });
   const results = await mapWithConcurrency(
     claimed,

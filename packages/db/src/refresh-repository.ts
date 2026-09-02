@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { deriveFeedHealth } from "./feed-health";
 import type * as schema from "./schema";
@@ -14,6 +14,7 @@ export function createRefreshRepository(database: Database) {
       now: Date;
       limit: number;
       leaseMs: number;
+      feedIds?: string[];
     }): Promise<ClaimedFeed[]> {
       return database.transaction(async (tx) => {
         const candidates = await tx
@@ -29,6 +30,9 @@ export function createRefreshRepository(database: Database) {
                 isNull(feed.leaseExpiresAt),
                 lte(feed.leaseExpiresAt, input.now),
               ),
+              input.feedIds?.length
+                ? inArray(feed.id, input.feedIds)
+                : undefined,
             ),
           )
           .orderBy(

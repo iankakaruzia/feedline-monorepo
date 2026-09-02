@@ -16,6 +16,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 
 import { feedFetchGateway } from "./feed-fetch";
+import { seedGuestFeeds } from "./guest-seed";
 import {
   guestEntryDecision,
   stripPersistentCookieAttributes,
@@ -62,7 +63,11 @@ app.post("/api/guest", async (c) => {
     const session = await auth.api.getSession({ headers: c.req.raw.headers });
     const decision = guestEntryDecision(session);
 
-    if (decision === "resume") return c.json(session);
+    if (decision === "resume") {
+      if (!session)
+        return c.json({ message: "Unable to start guest mode." }, 503);
+      return c.json(session);
+    }
     if (decision === "reject-authenticated") {
       return c.json({ message: "Sign out before entering guest mode." }, 409);
     }
@@ -80,6 +85,14 @@ app.post("/api/guest", async (c) => {
       return c.json({ message: "Unable to start guest mode." }, 503);
     }
 
+    const createdSession = (await response.clone().json()) as {
+      user?: { id?: unknown };
+    };
+    if (typeof createdSession.user?.id !== "string") {
+      return c.json({ message: "Unable to start guest mode." }, 503);
+    }
+    await initializeGuestFeeds(createdSession.user.id);
+
     const setCookie = response.headers.get("set-cookie");
     if (!setCookie) {
       return c.json({ message: "Unable to start guest mode." }, 503);
@@ -95,6 +108,43 @@ app.post("/api/guest", async (c) => {
     return c.json({ message: "Unable to start guest mode." }, 503);
   }
 });
+
+async function initializeGuestFeeds(ownerId: string) {
+  const feedIds = await seedGuestFeeds(ownerId);
+  void runRefreshJob({
+    repository: refreshRepository,
+    gateway: feedFetchGateway,
+    feedIds,
+    batchSize: feedIds.length,
+    onError: (error, feedId, correlationId) => {
+      Sentry.withScope((scope) => {
+        scope.setTag("job", "guest-refresh");
+        scope.setTag("feed_id", feedId);
+        scope.setTag("correlation_id", correlationId);
+        Sentry.captureException(error);
+      });
+    },
+    ingest: async (ownerId, _feedId, sourceUrl, parsed) => {
+      const feed = parsed as Parameters<
+        typeof feedRepository.upsertFeed
+      >[0]["parsedFeed"];
+      const result = await feedRepository.upsertFeed({
+        ownerId,
+        sourceUrl,
+        parsedFeed: feed,
+      });
+      return {
+        parsedCount: feed.entries.length,
+        insertedCount: result.insertedCount,
+        updatedCount: result.updatedCount,
+      };
+    },
+  }).catch((error: unknown) => {
+    Sentry.captureException(sanitizeRefreshError(error), {
+      tags: { job: "guest-refresh" },
+    });
+  });
+}
 
 app.use(
   "/trpc/*",
