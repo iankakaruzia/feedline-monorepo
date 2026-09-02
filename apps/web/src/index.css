@@ -696,7 +696,8 @@
     transition: none;
   }
 
-  .dashboard-preview {
+  .dashboard-preview,
+  .dashboard-preview:hover {
     transform: none;
   }
 }
