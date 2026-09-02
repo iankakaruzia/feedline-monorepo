@@ -16,6 +16,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 
 import { feedFetchGateway } from "./feed-fetch";
+import { createGuestRefreshScheduler } from "./guest-refresh";
 import { seedGuestFeeds } from "./guest-seed";
 import {
   guestEntryDecision,
@@ -35,6 +36,44 @@ const identifyUser = createAuthMiddleware(auth as BetterAuthInstance, {
 
 export const app = new Hono<EvlogVariables>();
 export { feedFetchGateway };
+
+const scheduleGuestRefresh = createGuestRefreshScheduler(async (feedIds) => {
+  try {
+    await runRefreshJob({
+      repository: refreshRepository,
+      gateway: feedFetchGateway,
+      feedIds,
+      batchSize: feedIds.length,
+      onError: (error, feedId, correlationId) => {
+        Sentry.withScope((scope) => {
+          scope.setTag("job", "guest-refresh");
+          scope.setTag("feed_id", feedId);
+          scope.setTag("correlation_id", correlationId);
+          Sentry.captureException(error);
+        });
+      },
+      ingest: async (ownerId, _feedId, sourceUrl, parsed) => {
+        const feed = parsed as Parameters<
+          typeof feedRepository.upsertFeed
+        >[0]["parsedFeed"];
+        const result = await feedRepository.upsertFeed({
+          ownerId,
+          sourceUrl,
+          parsedFeed: feed,
+        });
+        return {
+          parsedCount: feed.entries.length,
+          insertedCount: result.insertedCount,
+          updatedCount: result.updatedCount,
+        };
+      },
+    });
+  } catch (error: unknown) {
+    Sentry.captureException(sanitizeRefreshError(error), {
+      tags: { job: "guest-refresh" },
+    });
+  }
+});
 
 app.use(
   evlog({
@@ -111,39 +150,7 @@ app.post("/api/guest", async (c) => {
 
 async function initializeGuestFeeds(ownerId: string) {
   const feedIds = await seedGuestFeeds(ownerId);
-  void runRefreshJob({
-    repository: refreshRepository,
-    gateway: feedFetchGateway,
-    feedIds,
-    batchSize: feedIds.length,
-    onError: (error, feedId, correlationId) => {
-      Sentry.withScope((scope) => {
-        scope.setTag("job", "guest-refresh");
-        scope.setTag("feed_id", feedId);
-        scope.setTag("correlation_id", correlationId);
-        Sentry.captureException(error);
-      });
-    },
-    ingest: async (ownerId, _feedId, sourceUrl, parsed) => {
-      const feed = parsed as Parameters<
-        typeof feedRepository.upsertFeed
-      >[0]["parsedFeed"];
-      const result = await feedRepository.upsertFeed({
-        ownerId,
-        sourceUrl,
-        parsedFeed: feed,
-      });
-      return {
-        parsedCount: feed.entries.length,
-        insertedCount: result.insertedCount,
-        updatedCount: result.updatedCount,
-      };
-    },
-  }).catch((error: unknown) => {
-    Sentry.captureException(sanitizeRefreshError(error), {
-      tags: { job: "guest-refresh" },
-    });
-  });
+  scheduleGuestRefresh(feedIds);
 }
 
 app.use(
