@@ -21,10 +21,10 @@ export default defineConfig({
     VitePWA({
       registerType: "autoUpdate",
       manifest: {
-        name: "feedline-monorepo",
-        short_name: "feedline-monorepo",
-        description: "feedline-monorepo - PWA Application",
-        theme_color: "#0c0c0c",
+        name: "Feedline",
+        short_name: "Feedline",
+        description: "A calm, customizable reading space for tech content.",
+        theme_color: "#ffffff",
       },
       pwaAssets: { disabled: false, config: true },
       devOptions: { enabled: true },

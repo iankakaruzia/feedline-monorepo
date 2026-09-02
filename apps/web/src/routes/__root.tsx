@@ -25,17 +25,18 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
   head: () => ({
     meta: [
       {
-        title: "feedline-monorepo",
+        title: "Feedline",
       },
       {
         name: "description",
-        content: "feedline-monorepo is a web application",
+        content: "A calm, customizable reading space for tech content.",
       },
     ],
     links: [
       {
         rel: "icon",
-        href: "/favicon.ico",
+        href: "/favicon.svg",
+        type: "image/svg+xml",
       },
     ],
   }),
