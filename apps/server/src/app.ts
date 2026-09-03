@@ -38,6 +38,10 @@ export const app = new Hono<EvlogVariables>();
 export { feedFetchGateway };
 
 const scheduleGuestRefresh = createGuestRefreshScheduler(async (feedIds) => {
+  // Seeding a guest would otherwise fetch all 19 curated feeds from the real
+  // internet in the background, outliving the request and the test that made
+  // it. Same reason auth disables rate limiting under test.
+  if (env.NODE_ENV === "test") return;
   try {
     await runRefreshJob({
       repository: refreshRepository,
