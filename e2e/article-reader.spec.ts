@@ -114,19 +114,23 @@ async function mockDelayedItem(page: Page) {
       return;
     }
     await new Promise((resolve) => setTimeout(resolve, 250));
-    const responses = procedures.map((procedure) =>
-      procedure === "ingestion.item"
-        ? { result: { data: delayedItem } }
-        : {
-            result: {
-              data: {
-                categories: [],
-                uncategorized: { feeds: [], unreadCount: 0 },
-                total: { unreadCount: 0 },
-              },
-            },
+    const responses = procedures.map((procedure) => {
+      if (procedure === "ingestion.item") {
+        return { result: { data: delayedItem } };
+      }
+      if (procedure === "ingestion.itemNavigation") {
+        return { result: { data: { previous: null, next: null } } };
+      }
+      return {
+        result: {
+          data: {
+            categories: [],
+            uncategorized: { feeds: [], unreadCount: 0 },
+            total: { unreadCount: 0 },
           },
-    );
+        },
+      };
+    });
     await route.fulfill({
       contentType: "application/json",
       body: JSON.stringify(responses),

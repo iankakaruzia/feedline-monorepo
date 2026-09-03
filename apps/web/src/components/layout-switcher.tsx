@@ -1,9 +1,10 @@
+import type { LucideProps } from "lucide-react";
 import { AlignJustify, Columns2, Rows3 } from "lucide-react";
 import type { ComponentType } from "react";
 import type { FeedLayout } from "@/lib/layout-preference";
 import { LAYOUT_OPTIONS } from "@/lib/layout-preference";
 
-const LAYOUT_ICONS: Record<FeedLayout, ComponentType<{ size?: number }>> = {
+const LAYOUT_ICONS: Record<FeedLayout, ComponentType<LucideProps>> = {
   standard: Rows3,
   compact: AlignJustify,
   split: Columns2,
