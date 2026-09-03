@@ -2,6 +2,7 @@ import { Skeleton } from "@feedline-monorepo/ui/components/skeleton";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArticleReader } from "@/components/article-reader";
+import { useResolvedLayout } from "@/lib/use-layout-preference";
 import { trpc } from "@/utils/trpc";
 
 export const Route = createFileRoute("/_auth/dashboard/articles/$itemId")({
@@ -11,6 +12,7 @@ export const Route = createFileRoute("/_auth/dashboard/articles/$itemId")({
 function ArticleRoute() {
   const { itemId } = Route.useParams();
   const search = Route.useSearch();
+  const layout = useResolvedLayout();
   const itemQuery = useQuery(
     trpc.ingestion.item.queryOptions({ itemId }, { retry: false }),
   );
@@ -26,14 +28,16 @@ function ArticleRoute() {
   );
 
   return (
-    <main className="article-page mx-auto w-full max-w-(--content-max-width) px-4 py-6 sm:px-6 sm:py-8">
-      <Link
-        className="inline-flex min-h-11 items-center font-medium text-muted-foreground text-sm underline underline-offset-4 hover:text-foreground"
-        to="/dashboard"
-        search={search}
-      >
-        Back to items
-      </Link>
+    <div className="mx-auto w-full max-w-(--content-max-width) px-4 py-6 sm:px-6 sm:py-8">
+      {layout.isSplit ? null : (
+        <Link
+          className="inline-flex min-h-11 items-center font-medium text-muted-foreground text-sm underline underline-offset-4 hover:text-foreground"
+          to="/dashboard"
+          search={search}
+        >
+          Back to items
+        </Link>
+      )}
 
       <p className="sr-only" aria-live="polite" role="status">
         {itemQuery.isPending ? "Loading article…" : ""}
@@ -80,7 +84,7 @@ function ArticleRoute() {
           search={search}
         />
       ) : null}
-    </main>
+    </div>
   );
 }
 

@@ -25,6 +25,24 @@ export function isExternalPreferenceUpdate(message: unknown, sourceId: string) {
   );
 }
 
+export function announcePreferenceChange(
+  ownerId: string | undefined,
+  sourceId: string,
+) {
+  if (!ownerId || typeof BroadcastChannel === "undefined") return;
+  const channel = new BroadcastChannel(`feedline-preferences:${ownerId}`);
+  channel.postMessage({ sourceId, type: "preferences-updated" });
+  channel.close();
+}
+
+export function isPreferenceConflict(error: unknown) {
+  if (!error || typeof error !== "object" || !("data" in error)) {
+    return false;
+  }
+  const data = (error as { data?: { code?: unknown } }).data;
+  return data?.code === "CONFLICT";
+}
+
 function withDenseCategoryPositions(
   categories: PreferenceSnapshot["categories"],
 ): PreferenceSnapshot["categories"] {

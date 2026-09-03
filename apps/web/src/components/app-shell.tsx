@@ -23,7 +23,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="relative flex min-h-full flex-col bg-background">
-      <header className="flex min-h-14 items-center justify-between border-b bg-background px-3">
+      <header className="flex h-14 items-center justify-between border-b bg-background px-3">
         <span className="font-semibold text-lg tracking-tight">Feedline</span>
         <div className="flex items-center gap-2">
           <ModeToggle />
@@ -55,7 +55,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           }
           onNavigate={() => setMobileOpen(false)}
         />
-        <div className="min-w-0 flex-1">{children}</div>
+        <div className="min-h-0 min-w-0 flex-1">{children}</div>
       </div>
     </div>
   );

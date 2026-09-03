@@ -257,7 +257,7 @@ export const userPreference = pgTable("user_preference", {
   ownerId: text("owner_id")
     .primaryKey()
     .references(() => user.id, { onDelete: "cascade" }),
-  layout: text("layout").default("comfortable").notNull(),
+  layout: text("layout").default("standard").notNull(),
   refreshInterval: integer("refresh_interval").default(1800).notNull(),
   timezone: text("timezone").default("UTC").notNull(),
   revision: integer("revision").default(0).notNull(),

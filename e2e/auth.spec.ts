@@ -288,7 +288,7 @@ test("dashboard preferences reconcile changes made in another tab", async ({
 
   const secondTab = await page.context().newPage();
   await secondTab.goto("/feeds");
-  await expect(secondTab.getByLabel("Layout")).toHaveValue("comfortable");
+  await expect(secondTab.getByLabel("Layout")).toHaveValue("standard");
 
   await page.getByLabel("Layout").selectOption("compact");
   await expect(secondTab.getByRole("status")).toContainText(
@@ -319,7 +319,7 @@ test("dashboard preferences roll back offline failures and support retry", async
   await expect(page.getByRole("status")).toContainText(
     "Previous values were restored",
   );
-  await expect(page.getByLabel("Layout")).toHaveValue("comfortable");
+  await expect(page.getByLabel("Layout")).toHaveValue("standard");
 
   await page.unroute("**/trpc/preferences.update*");
   await page.getByRole("button", { name: "Retry save" }).click();

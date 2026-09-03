@@ -3,22 +3,24 @@ import { Skeleton } from "@feedline-monorepo/ui/components/skeleton";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { inferRouterOutputs } from "@trpc/server";
-import { Globe2, LoaderCircle } from "lucide-react";
-import { useEffect, useState } from "react";
+import { LoaderCircle } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { FeedItemRow, ROW_INTRINSIC_SIZE } from "@/components/feed-item-row";
+import { LayoutSwitcher } from "@/components/layout-switcher";
 import {
   appendUniqueItems,
   type FeedItemDestination,
-  formatFeedDate,
-  getExcerpt,
-  getFeedItemLink,
   getScopeDetails,
-  getSourceTitle,
 } from "@/lib/feed-items";
+import type { FeedRowVariant } from "@/lib/layout-preference";
 import { updateReadStateData } from "@/lib/read-state";
+import { useLayoutPreference } from "@/lib/use-layout-preference";
+import { usePreservedScroll } from "@/lib/use-preserved-scroll";
 import { queryClient, trpc } from "@/utils/trpc";
 
 const PAGE_SIZE = 25;
+const MAIN_SCROLL_CONTAINER = "main-content";
 
 type FeedItem =
   inferRouterOutputs<AppRouter>["ingestion"]["items"]["items"][number];
@@ -30,9 +32,15 @@ type FeedItemQueryData = {
 
 export function FeedItemList({
   destination,
+  isSplitPane = false,
+  selectedItemId,
 }: {
   destination: FeedItemDestination;
+  /** True when this list is the left pane of the split view. */
+  isSplitPane?: boolean;
+  selectedItemId?: string;
 }) {
+  const layout = useLayoutPreference();
   const navigation = useQuery(trpc.ingestion.navigation.queryOptions());
   const itemsOptions = trpc.ingestion.items.infiniteQueryOptions(
     { limit: PAGE_SIZE, ...destination },
@@ -41,6 +49,7 @@ export function FeedItemList({
   const itemsQuery = useInfiniteQuery(itemsOptions);
   const [failedIcons, setFailedIcons] = useState<Set<string>>(() => new Set());
   const [actionMessage, setActionMessage] = useState("");
+  const paneRef = useRef<HTMLDivElement>(null);
 
   const items =
     itemsQuery.data?.pages.reduce<FeedItem[]>(
@@ -57,12 +66,30 @@ export function FeedItemList({
   const itemCount = firstPage?.itemCount ?? 0;
   const unreadCount = firstPage?.unreadCount ?? 0;
 
+  const rowVariant = layout.rowVariant;
+  const isLoadingList = itemsQuery.isPending || layout.isPending;
+
+  const getScrollContainer = useCallback(
+    () =>
+      isSplitPane
+        ? paneRef.current
+        : document.getElementById(MAIN_SCROLL_CONTAINER),
+    [isSplitPane],
+  );
+  usePreservedScroll({
+    key: `${layout.resolved}:${isSplitPane ? "pane" : "page"}`,
+    getContainer: getScrollContainer,
+    focusSelector: selectedItemId
+      ? `[data-item-id="${CSS.escape(selectedItemId)}"]`
+      : undefined,
+  });
+
   useEffect(() => {
     if (typeof BroadcastChannel === "undefined") return;
     const channel = new BroadcastChannel("feedline-read-state");
     channel.onmessage = () => {
       void queryClient.invalidateQueries({
-        queryKey: trpc.ingestion.items.queryKey(),
+        queryKey: trpc.ingestion.items.pathKey(),
       });
       void queryClient.invalidateQueries({
         queryKey: trpc.ingestion.navigation.queryKey(),
@@ -83,10 +110,10 @@ export function FeedItemList({
     scope: { id: "feedline-read-state" },
     onMutate: async (input) => {
       await queryClient.cancelQueries({
-        queryKey: trpc.ingestion.items.queryKey(),
+        queryKey: trpc.ingestion.items.pathKey(),
       });
       const previous = queryClient.getQueriesData<FeedItemQueryData>({
-        queryKey: trpc.ingestion.items.queryKey(),
+        queryKey: trpc.ingestion.items.pathKey(),
       });
       for (const [queryKey, data] of previous) {
         if (!data) continue;
@@ -111,7 +138,7 @@ export function FeedItemList({
     },
     onSettled: () => {
       void queryClient.invalidateQueries({
-        queryKey: trpc.ingestion.items.queryKey(),
+        queryKey: trpc.ingestion.items.pathKey(),
       });
       void queryClient.invalidateQueries({
         queryKey: trpc.ingestion.navigation.queryKey(),
@@ -131,7 +158,7 @@ export function FeedItemList({
       setActionMessage(`Unable to undo the action. ${error.message}`),
     onSettled: () => {
       void queryClient.invalidateQueries({
-        queryKey: trpc.ingestion.items.queryKey(),
+        queryKey: trpc.ingestion.items.pathKey(),
       });
       void queryClient.invalidateQueries({
         queryKey: trpc.ingestion.navigation.queryKey(),
@@ -144,7 +171,7 @@ export function FeedItemList({
     scope: { id: "feedline-read-state" },
     onMutate: async () => {
       await queryClient.cancelQueries({
-        queryKey: trpc.ingestion.items.queryKey(),
+        queryKey: trpc.ingestion.items.pathKey(),
       });
       const previous = queryClient.getQueryData<FeedItemQueryData>(
         itemsOptions.queryKey,
@@ -197,7 +224,7 @@ export function FeedItemList({
     },
     onSettled: () => {
       void queryClient.invalidateQueries({
-        queryKey: trpc.ingestion.items.queryKey(),
+        queryKey: trpc.ingestion.items.pathKey(),
       });
       void queryClient.invalidateQueries({
         queryKey: trpc.ingestion.navigation.queryKey(),
@@ -213,42 +240,73 @@ export function FeedItemList({
     markAllMutation.mutate(destination);
   };
 
-  return (
-    <section
-      className="mx-auto w-full max-w-(--feed-max-width) px-4 py-8 sm:px-6 lg:px-8"
-      aria-labelledby="items-title"
+  const header = (
+    <header
+      className={
+        isSplitPane
+          ? "flex flex-col gap-3 border-b px-4 py-4"
+          : "mb-8 flex flex-wrap items-end justify-between gap-4"
+      }
     >
-      <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
-        <div>
+      <div className="min-w-0">
+        {isSplitPane ? null : (
           <p className="mb-2 font-medium text-primary text-xs uppercase tracking-[0.16em]">
             Reading desk
           </p>
-          <h1
-            id="items-title"
-            className="font-semibold text-2xl tracking-tight sm:text-3xl"
-          >
-            {scope.title}
-          </h1>
+        )}
+        <h1
+          className={
+            isSplitPane
+              ? "truncate font-semibold text-lg tracking-tight"
+              : "font-semibold text-2xl tracking-tight sm:text-3xl"
+          }
+          id="items-title"
+        >
+          {scope.title}
+        </h1>
+        {isSplitPane ? null : (
           <p className="mt-2 text-muted-foreground text-sm">
             {scope.description}
           </p>
-        </div>
+        )}
+      </div>
+      <div
+        className={
+          isSplitPane
+            ? "flex flex-wrap items-center justify-between gap-3"
+            : "flex flex-wrap items-end justify-end gap-4"
+        }
+      >
         <p className="text-muted-foreground text-sm tabular-nums">
           {itemCount} items · {unreadCount} unread
         </p>
-      </header>
+        <LayoutSwitcher
+          disabled={layout.isPending}
+          onChange={layout.setLayout}
+          splitUnavailable={layout.isSplitUnavailable}
+          value={layout.preferred}
+        />
+      </div>
+    </header>
+  );
 
-      <div className="sr-only" aria-live="polite" role="status">
-        {itemsQuery.isPending
+  const body = (
+    <>
+      <div aria-live="polite" className="sr-only" role="status">
+        {isLoadingList
           ? "Loading items…"
           : isAppending
             ? "Loading more items…"
             : (appendError ?? "")}
       </div>
 
-      {itemsQuery.isPending ? <FeedListSkeleton /> : null}
+      <div aria-live="polite" className="sr-only" role="status">
+        {layout.isPending ? "" : layout.announcement}
+      </div>
 
-      {itemsQuery.isError && items.length === 0 ? (
+      {isLoadingList ? <FeedListSkeleton variant={rowVariant} /> : null}
+
+      {!isLoadingList && itemsQuery.isError && items.length === 0 ? (
         <div className="grid min-h-48 place-items-center rounded-lg border border-dashed p-6 text-center">
           <div>
             <h2 className="font-medium text-lg">The feed is unavailable</h2>
@@ -257,8 +315,8 @@ export function FeedItemList({
             </p>
             <button
               className="mt-4 inline-flex min-h-11 items-center rounded-md border px-4 font-medium text-sm hover:bg-muted"
-              type="button"
               onClick={() => itemsQuery.refetch()}
+              type="button"
             >
               Try again
             </button>
@@ -266,7 +324,7 @@ export function FeedItemList({
         </div>
       ) : null}
 
-      {!itemsQuery.isPending && !itemsQuery.isError && items.length === 0 ? (
+      {!isLoadingList && !itemsQuery.isError && items.length === 0 ? (
         <div className="grid min-h-56 place-items-center rounded-lg border border-dashed p-6 text-center">
           <div>
             <h2 className="font-medium text-lg">{scope.emptyTitle}</h2>
@@ -285,18 +343,17 @@ export function FeedItemList({
 
       {items.length > 0 ? (
         <ul
-          className="divide-y divide-border border-y"
           aria-label={`${scope.title} feed items`}
+          className="@container divide-y divide-border border-y"
         >
           {items.map((item, index) => (
             <FeedItemRow
-              item={item}
               destination={destination}
-              index={index}
-              onReadStateChange={(isRead) =>
-                setReadStateMutation.mutate({ itemId: item.id, isRead })
-              }
               iconFailed={failedIcons.has(item.id)}
+              index={index}
+              isSelected={item.id === selectedItemId}
+              item={item}
+              key={item.id}
               onIconError={() =>
                 setFailedIcons((current) => {
                   const next = new Set(current);
@@ -304,7 +361,10 @@ export function FeedItemList({
                   return next;
                 })
               }
-              key={item.id}
+              onReadStateChange={(isRead) =>
+                setReadStateMutation.mutate({ itemId: item.id, isRead })
+              }
+              variant={rowVariant}
             />
           ))}
         </ul>
@@ -312,17 +372,17 @@ export function FeedItemList({
 
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <button
-          className="inline-flex min-h-11 items-center rounded-md border px-3 font-medium text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-          type="button"
-          disabled={unreadCount === 0 || markAllMutation.isPending}
           aria-busy={markAllMutation.isPending}
+          className="inline-flex min-h-11 items-center rounded-md border px-3 font-medium text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+          disabled={unreadCount === 0 || markAllMutation.isPending}
           onClick={markAllAsRead}
+          type="button"
         >
           {markAllMutation.isPending ? "Marking…" : "Mark all as read"}
         </button>
       </div>
 
-      <div className="sr-only" aria-live="polite" role="status">
+      <div aria-live="polite" className="sr-only" role="status">
         {actionMessage}
       </div>
 
@@ -334,8 +394,8 @@ export function FeedItemList({
           <span>{appendError}</span>
           <button
             className="min-h-11 rounded-md border px-3 font-medium hover:bg-muted"
-            type="button"
             onClick={() => itemsQuery.fetchNextPage()}
+            type="button"
           >
             Try again
           </button>
@@ -345,16 +405,16 @@ export function FeedItemList({
       {items.length > 0 && nextCursor ? (
         <div className="mt-8 flex justify-center">
           <button
-            className="inline-flex min-h-11 min-w-36 items-center justify-center gap-2 rounded-md border px-4 font-medium text-sm hover:bg-muted disabled:cursor-wait disabled:opacity-60"
-            type="button"
-            disabled={isAppending}
             aria-busy={isAppending}
+            className="inline-flex min-h-11 min-w-36 items-center justify-center gap-2 rounded-md border px-4 font-medium text-sm hover:bg-muted disabled:cursor-wait disabled:opacity-60"
+            disabled={isAppending}
             onClick={() => itemsQuery.fetchNextPage()}
+            type="button"
           >
             {isAppending ? (
               <LoaderCircle
-                className="animate-spin"
                 aria-hidden="true"
+                className="animate-spin"
                 size={16}
               />
             ) : null}
@@ -371,137 +431,71 @@ export function FeedItemList({
           You’re caught up.
         </p>
       ) : null}
+    </>
+  );
+
+  if (isSplitPane) {
+    return (
+      <section
+        aria-labelledby="items-title"
+        className="flex h-full min-h-0 w-full flex-col border-r"
+      >
+        {header}
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8" ref={paneRef}>
+          {body}
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section
+      aria-labelledby="items-title"
+      className="mx-auto w-full max-w-(--feed-max-width) px-4 py-8 sm:px-6 lg:px-8"
+    >
+      {header}
+      {body}
     </section>
   );
 }
 
-function FeedItemRow({
-  item,
-  destination,
-  index,
-  iconFailed,
-  onIconError,
-  onReadStateChange,
-}: {
-  item: FeedItem;
-  destination: FeedItemDestination;
-  index: number;
-  iconFailed: boolean;
-  onIconError: () => void;
-  onReadStateChange: (isRead: boolean) => void;
-}) {
-  const date = formatFeedDate(item.publishedAt ?? item.receivedAt);
-  const sourceTitle = getSourceTitle(null, item.sourceTitle);
-  const title = item.title || "Untitled item";
-  const itemLink = getFeedItemLink(item);
+function FeedListSkeleton({ variant }: { variant: FeedRowVariant }) {
+  const rows = variant === "compact" ? 12 : 6;
 
-  return (
-    <li
-      className={`grid grid-cols-[2rem_minmax(0,1fr)] gap-3 py-5 sm:grid-cols-[7.5rem_minmax(0,1fr)_auto] sm:gap-5 ${item.isRead ? "text-muted-foreground" : ""}`}
-      style={{ contentVisibility: "auto", containIntrinsicSize: "0 148px" }}
-    >
-      <div className="flex items-start justify-center pt-1 sm:justify-start">
-        {item.iconUrl && !iconFailed ? (
-          <img
-            className="size-5 rounded object-contain"
-            src={item.iconUrl}
-            alt=""
-            width="20"
-            height="20"
-            loading={index < 10 ? "eager" : "lazy"}
-            onError={onIconError}
-          />
-        ) : (
-          <Globe2
-            className="text-muted-foreground"
-            aria-hidden="true"
-            size={20}
-          />
-        )}
-      </div>
-      <div className="min-w-0">
-        <p className="truncate font-medium text-primary text-xs uppercase tracking-[0.12em]">
-          {sourceTitle}
-        </p>
-        <h2 className="mt-2 text-base leading-snug sm:text-lg">
-          {itemLink.type === "internal" ? (
-            <Link
-              className={`font-medium underline decoration-transparent underline-offset-4 transition-[color,text-decoration-color] hover:text-primary hover:decoration-current ${item.isRead ? "" : "text-foreground"}`}
-              to={itemLink.to}
-              params={{ itemId: itemLink.itemId }}
-              search={{
-                category: destination.categoryId,
-                feed: destination.feedId,
-              }}
-              onClick={() => {
-                if (!item.isRead) onReadStateChange(true);
-              }}
-            >
-              {title}
-            </Link>
-          ) : itemLink.href ? (
-            <a
-              className={`font-medium underline decoration-transparent underline-offset-4 transition-[color,text-decoration-color] hover:text-primary hover:decoration-current ${item.isRead ? "" : "text-foreground"}`}
-              href={itemLink.href}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => {
-                if (!item.isRead) onReadStateChange(true);
-              }}
-            >
-              {title}
-            </a>
-          ) : (
-            <span className={item.isRead ? "" : "text-foreground"}>
-              {title}
-            </span>
-          )}
-        </h2>
-        <button
-          className="mt-3 inline-flex min-h-11 items-center rounded-md border px-3 font-medium text-xs hover:bg-muted"
-          type="button"
-          aria-label={
-            item.isRead ? `Mark ${title} as unread` : `Mark ${title} as read`
-          }
-          onClick={() => onReadStateChange(!item.isRead)}
-        >
-          {item.isRead ? "Mark unread" : "Mark read"}
-        </button>
-        <p className="mt-2 line-clamp-2 text-sm leading-relaxed">
-          {getExcerpt(item.summary)}
-        </p>
-        <span className="sr-only">{item.isRead ? "Read" : "Unread"}</span>
-      </div>
-      <time
-        className="col-start-2 text-muted-foreground text-xs sm:col-start-auto sm:pt-1 sm:text-right"
-        dateTime={new Date(item.publishedAt ?? item.receivedAt).toISOString()}
-        title={date.full}
-      >
-        <span className="sr-only">{date.full}</span>
-        {date.relative}
-      </time>
-    </li>
-  );
-}
-
-function FeedListSkeleton() {
   return (
     <ul
-      className="divide-y divide-border border-y"
       aria-label="Loading feed items"
+      className="@container divide-y divide-border border-y"
     >
-      {Array.from({ length: 6 }, (_, index) => (
+      {Array.from({ length: rows }, (_, index) => (
         <li
-          className="grid grid-cols-[2rem_minmax(0,1fr)] gap-3 py-5 sm:grid-cols-[7.5rem_minmax(0,1fr)_auto] sm:gap-5"
+          className={
+            variant === "compact"
+              ? "flex min-h-11 items-center gap-2.5 py-2 pl-3"
+              : "grid grid-cols-[0.5rem_1.75rem_minmax(0,1fr)] gap-3 py-5 sm:grid-cols-[0.5rem_7rem_minmax(0,1fr)_auto] sm:gap-5"
+          }
           key={index}
+          style={{ containIntrinsicSize: ROW_INTRINSIC_SIZE[variant] }}
         >
-          <Skeleton className="size-5 rounded" />
-          <div className="space-y-3">
-            <Skeleton className="h-3 w-28" />
-            <Skeleton className="h-5 w-4/5" />
-            <Skeleton className="h-4 w-full" />
-            <Skeleton className="h-4 w-2/3" />
-          </div>
+          {variant === "compact" ? (
+            <>
+              <Skeleton className="size-2 shrink-0 rounded-full" />
+              <Skeleton className="size-4 shrink-0 rounded" />
+              <Skeleton className="h-3 w-24 shrink-0" />
+              <Skeleton className="h-3 w-full" />
+            </>
+          ) : (
+            <>
+              <Skeleton className="size-2 rounded-full" />
+              <Skeleton className="size-5 rounded" />
+              <div className="space-y-3">
+                <Skeleton className="h-3 w-28" />
+                <Skeleton className="h-5 w-4/5" />
+                <Skeleton className="h-4 w-full" />
+                <Skeleton className="h-4 w-2/3" />
+              </div>
+            </>
+          )}
         </li>
       ))}
     </ul>
