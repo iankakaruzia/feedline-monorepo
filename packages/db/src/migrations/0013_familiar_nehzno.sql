@@ -1,0 +1,12 @@
+-- 0013 adds the weighted search vector over the feedline_search configuration
+-- installed by 0012. Title carries weight A and summary weight B, so ts_rank_cd's
+-- default weights rank a headline match above a passing mention in a description.
+-- setweight, tsvector concatenation, and to_tsvector(regconfig, text) are all
+-- IMMUTABLE, which is what keeps this a stored generated column.
+--
+-- The GIN index on this column is deliberately NOT created here. Drizzle Kit runs
+-- migrations transactionally and PostgreSQL forbids CREATE INDEX CONCURRENTLY in a
+-- transaction, so the index ships through the same non-transactional rollout as
+-- feed_item_feed_url_idx and category_pending_delete_idx.
+-- After db:migrate, operators must run: pnpm db:concurrent-indexes
+ALTER TABLE "feed_item" ADD COLUMN "search_vector" "tsvector" GENERATED ALWAYS AS (setweight(to_tsvector('public.feedline_search', coalesce(title, '')), 'A') || setweight(to_tsvector('public.feedline_search', coalesce(summary, '')), 'B')) STORED;

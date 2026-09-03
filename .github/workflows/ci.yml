@@ -119,6 +119,9 @@ jobs:
       - name: Apply database schema
         run: pnpm db:migrate
 
+      - name: Roll out concurrently-built indexes
+        run: pnpm db:concurrent-indexes
+
       - name: Integration tests
         run: pnpm test:integration
 
@@ -184,6 +187,9 @@ jobs:
 
       - name: Apply database schema
         run: pnpm db:migrate
+
+      - name: Roll out concurrently-built indexes
+        run: pnpm db:concurrent-indexes
 
       - name: Install Playwright browsers
         run: pnpm exec playwright install --with-deps chromium
