@@ -78,6 +78,13 @@
       "when": 1787795742669,
       "tag": "0010_steep_korg",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1788461276487,
+      "tag": "0011_rename_layout_standard",
+      "breakpoints": true
     }
   ]
 }

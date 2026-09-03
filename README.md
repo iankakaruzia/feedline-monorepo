@@ -142,6 +142,32 @@ The landing page's `Try as Guest` action calls the server-owned `POST /api/guest
 
 Guest data is temporary and owned by the verified anonymous Better Auth user. It is never selected by a browser-supplied guest ID. Signing out, expiry, or clearing the session starts a fresh guest identity. Signing up uses Better Auth's anonymous account-linking flow; curated guest feed seeding is documented and implemented separately in PER-46.
 
+## Reading layouts
+
+Feedline ships three layouts, chosen with the segmented control in the All Items header and stored as one global preference (`user_preference.layout`). The control writes through the same revision-guarded `preferences.update` mutation as the settings page on `/feeds`, so the two stay reconciled.
+
+| Layout | Shows | Hides | For |
+| --- | --- | --- | --- |
+| **Standard** (default) | Source, title, excerpt, time, actions | — | Reading down a quiet list |
+| **Compact** | Source, title, time, read state, actions | Excerpt | Scanning a backlog |
+| **Split** | Compact list beside the article reader | Excerpt | Triaging on a large screen |
+
+### Why three and not six
+
+The design challenge lists card grids, magazine, and multi-column as options. Feedline ships none of them because its list items carry no image field — only a 20px source favicon. Card and magazine layouts would be mostly empty frames for the many feeds that publish no imagery, so every Feedline layout is typographic instead, and a feed without images is never a degraded feed. That leaves density and focus, which is what three layouts cover.
+
+### Why the preference is global
+
+Per-category layouts would change the shape of the list as a reader moves through the sidebar, trading a small expressive gain for a constant orientation cost. One global choice keeps the reading surface predictable. It persists indefinitely for a signed-in reader and for the life of the browser-session cookie for a guest, since guests are real anonymous Better Auth users backed by the same table.
+
+### Why split needs 72rem
+
+Split is offered only at 1152px and wider: `--sidebar-width` (16.25rem) plus a 22rem list pane plus a reader pane of at least 30rem plus gutters. Below that the reader column is too tight for long-form text, so split falls back to the focused single column and articles open on their own full-width route. A resize never rewrites the stored preference, so widening the window brings split back, and the switcher says so rather than silently changing the selection.
+
+Selection and filter survive a layout change for free: the open article is a route param and the category or feed filter is a search param, so only the arrangement around them changes. List scroll position is restored proportionally, since row heights differ between densities.
+
+Read and unread are marked by a dot in a fixed-width gutter plus title weight — never by color alone — and the selected row in split adds a left accent bar and `aria-current`.
+
 ## UI Customization
 
 React web apps in this stack share shadcn/ui primitives through `packages/ui`.

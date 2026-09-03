@@ -1,12 +1,12 @@
 import { z } from "zod";
 
 export const DEFAULT_PREFERENCES = {
-  layout: "comfortable",
+  layout: "standard",
   refreshInterval: 1800,
   timezone: "UTC",
 } as const;
 
-export const layoutSchema = z.enum(["comfortable", "compact", "split"]);
+export const layoutSchema = z.enum(["standard", "compact", "split"]);
 export const refreshIntervalSchema = z.union([
   z.literal(0),
   z.literal(900),

@@ -61,7 +61,7 @@ describe("preferences", () => {
         [],
       ),
     ).toMatchObject({
-      layout: "comfortable",
+      layout: "standard",
       refreshInterval: 1800,
       timezone: "UTC",
       revision: 7,

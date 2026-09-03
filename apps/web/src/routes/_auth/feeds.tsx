@@ -7,13 +7,17 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import type { FeedLayout } from "@/lib/layout-preference";
+import { LAYOUT_OPTIONS } from "@/lib/layout-preference";
 import {
+  announcePreferenceChange,
   applyCategoryOrder,
   applyPreferencePatch,
   categoryValidationMessage,
   clearCategoryError,
   insertCategoryOptimistically,
   isExternalPreferenceUpdate,
+  isPreferenceConflict,
   type PreferenceStatus,
   preferenceStatusMessage,
   removeCategoryOptimistically,
@@ -768,7 +772,7 @@ function RouteComponent() {
   }, [deleteCandidate, removeSubscriptionCandidate, undo]);
 
   const updatePreference = (patch: {
-    layout?: "comfortable" | "compact" | "split";
+    layout?: FeedLayout;
     refreshInterval?: 0 | 900 | 1800 | 3600;
     timezone?: string;
   }) => {
@@ -1111,16 +1115,15 @@ function RouteComponent() {
                 disabled={isSaving}
                 onChange={(event) =>
                   updatePreference({
-                    layout: event.target.value as
-                      | "comfortable"
-                      | "compact"
-                      | "split",
+                    layout: event.target.value as FeedLayout,
                   })
                 }
               >
-                <option value="comfortable">Comfortable</option>
-                <option value="compact">Compact</option>
-                <option value="split">Split</option>
+                {LAYOUT_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
               </select>
             </label>
             <label className="grid gap-2 text-sm">
@@ -1527,24 +1530,6 @@ function RouteComponent() {
       ) : null}
     </div>
   );
-}
-
-function announcePreferenceChange(
-  ownerId: string | undefined,
-  sourceId: string,
-) {
-  if (!ownerId || typeof BroadcastChannel === "undefined") return;
-  const channel = new BroadcastChannel(`feedline-preferences:${ownerId}`);
-  channel.postMessage({ sourceId, type: "preferences-updated" });
-  channel.close();
-}
-
-function isPreferenceConflict(error: unknown) {
-  if (!error || typeof error !== "object" || !("data" in error)) {
-    return false;
-  }
-  const data = (error as { data?: { code?: unknown } }).data;
-  return data?.code === "CONFLICT";
 }
 
 function isCategoryValidation(error: unknown) {

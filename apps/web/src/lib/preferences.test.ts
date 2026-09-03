@@ -7,6 +7,7 @@ import {
   clearCategoryError,
   insertCategoryOptimistically,
   isExternalPreferenceUpdate,
+  isPreferenceConflict,
   preferenceStatusMessage,
   removeCategoryOptimistically,
   renameCategoryOptimistically,
@@ -14,7 +15,7 @@ import {
 } from "./preferences";
 
 const snapshot = {
-  layout: "comfortable" as const,
+  layout: "standard" as const,
   refreshInterval: 1800 as const,
   timezone: "UTC",
   revision: 2,
@@ -42,6 +43,13 @@ describe("preference client state", () => {
       false,
     );
   });
+  it("recognizes a stale-revision rejection so the client reconciles instead of retrying", () => {
+    expect(isPreferenceConflict({ data: { code: "CONFLICT" } })).toBe(true);
+    expect(isPreferenceConflict({ data: { code: "BAD_REQUEST" } })).toBe(false);
+    expect(isPreferenceConflict(new Error("offline"))).toBe(false);
+    expect(isPreferenceConflict(null)).toBe(false);
+  });
+
   it("applies an optimistic scalar patch without mutating the source", () => {
     const next = applyPreferencePatch(snapshot, {
       layout: "split",
@@ -49,7 +57,7 @@ describe("preference client state", () => {
     });
 
     expect(next).toEqual({ ...snapshot, layout: "split" });
-    expect(snapshot.layout).toBe("comfortable");
+    expect(snapshot.layout).toBe("standard");
   });
 
   it("describes each mutation outcome for an accessible live region", () => {

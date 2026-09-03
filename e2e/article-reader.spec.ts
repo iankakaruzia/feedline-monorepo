@@ -105,33 +105,33 @@ async function openArticle(page: Page, item: object) {
 }
 
 async function mockDelayedItem(page: Page) {
-  await page.route(
-    /\/trpc\/ingestion\.item(?:,ingestion\.navigation)?(?:\?|$)/u,
-    async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, 250));
-      const procedures =
-        new URL(route.request().url()).pathname
-          .split("/trpc/")[1]
-          ?.split(",") ?? [];
-      const responses = procedures.map((procedure) =>
-        procedure === "ingestion.item"
-          ? { result: { data: delayedItem } }
-          : {
-              result: {
-                data: {
-                  categories: [],
-                  uncategorized: { feeds: [], unreadCount: 0 },
-                  total: { unreadCount: 0 },
-                },
+  await page.route("**/trpc/**", async (route) => {
+    const procedures =
+      new URL(route.request().url()).pathname.split("/trpc/")[1]?.split(",") ??
+      [];
+    if (!procedures.includes("ingestion.item")) {
+      await route.fallback();
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const responses = procedures.map((procedure) =>
+      procedure === "ingestion.item"
+        ? { result: { data: delayedItem } }
+        : {
+            result: {
+              data: {
+                categories: [],
+                uncategorized: { feeds: [], unreadCount: 0 },
+                total: { unreadCount: 0 },
               },
             },
-      );
-      await route.fulfill({
-        contentType: "application/json",
-        body: JSON.stringify(responses),
-      });
-    },
-  );
+          },
+    );
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify(responses),
+    });
+  });
 }
 
 test("renders a full article safely with metadata, media, code, and source link", async ({

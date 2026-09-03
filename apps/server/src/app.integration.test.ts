@@ -900,7 +900,7 @@ describe("preference persistence", () => {
       result: { data: { layout: string; revision: number } };
     };
     expect(initialBody.result.data).toMatchObject({
-      layout: "comfortable",
+      layout: "standard",
       refreshInterval: 1800,
       revision: 0,
     });
@@ -1090,7 +1090,7 @@ describe("preference persistence", () => {
       headers: { cookie: newGuestCookie ?? "" },
     });
     expect(await newGuestPreferences.json()).toMatchObject({
-      result: { data: { layout: "comfortable", revision: 0 } },
+      result: { data: { layout: "standard", revision: 0 } },
     });
   });
 
