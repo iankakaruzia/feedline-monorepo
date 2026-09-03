@@ -4,6 +4,7 @@ const {
   getItem,
   getItemNavigation,
   listItems,
+  searchItems,
   setItemReadState,
   markAllAsRead,
   undoReadState,
@@ -11,6 +12,7 @@ const {
   getItem: vi.fn(),
   getItemNavigation: vi.fn(),
   listItems: vi.fn(),
+  searchItems: vi.fn(),
   setItemReadState: vi.fn(),
   markAllAsRead: vi.fn(),
   undoReadState: vi.fn(),
@@ -25,11 +27,14 @@ vi.mock("@feedline-monorepo/db", async () => {
       getItem,
       getItemNavigation,
       listItems,
+      searchItems,
       setItemReadState,
       markAllAsRead,
       undoReadState,
     },
     itemPageInputSchema,
+    searchItemsInputSchema: (await import("@feedline-monorepo/db/item-search"))
+      .searchItemsInputSchema,
     itemDetailInputSchema: (
       await import("@feedline-monorepo/db/item-pagination")
     ).itemDetailInputSchema,
@@ -177,6 +182,97 @@ describe("ingestion items router", () => {
     await expect(
       caller.ingestion.items({ ownerId: "other-owner" } as never),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
+  it("searches within the protected owner's scope", async () => {
+    searchItems.mockResolvedValueOnce({
+      items: [],
+      nextCursor: null,
+      totalCount: 0,
+      truncated: false,
+    });
+
+    await expect(
+      caller.ingestion.searchItems({ query: "postgres" }),
+    ).resolves.toEqual({
+      items: [],
+      nextCursor: null,
+      totalCount: 0,
+      truncated: false,
+    });
+    expect(searchItems).toHaveBeenCalledWith("owner-a", {
+      query: "postgres",
+      sort: "relevance",
+      limit: 25,
+    });
+  });
+
+  it("passes search filters through and refuses a feed and category together", async () => {
+    searchItems.mockClear();
+    searchItems.mockResolvedValueOnce({
+      items: [],
+      nextCursor: null,
+      totalCount: 0,
+      truncated: false,
+    });
+
+    await caller.ingestion.searchItems({
+      query: "postgres",
+      categoryId: "00000000-0000-4000-8000-000000000001",
+      from: "2026-01-01",
+      to: "2026-02-01",
+      sort: "newest",
+    });
+    expect(searchItems).toHaveBeenCalledWith("owner-a", {
+      query: "postgres",
+      categoryId: "00000000-0000-4000-8000-000000000001",
+      from: "2026-01-01",
+      to: "2026-02-01",
+      sort: "newest",
+      limit: 25,
+    });
+
+    await expect(
+      caller.ingestion.searchItems({
+        query: "postgres",
+        feedId: "00000000-0000-4000-8000-000000000002",
+        categoryId: "00000000-0000-4000-8000-000000000003",
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
+  it("rejects an empty query, a stale cursor, and a client owner ID", async () => {
+    await expect(
+      caller.ingestion.searchItems({ query: "   " }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+    searchItems.mockRejectedValueOnce(new Error("Invalid search cursor"));
+    await expect(
+      caller.ingestion.searchItems({ query: "postgres", cursor: "stale" }),
+    ).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+      message: "The search cursor is invalid. Run the search again.",
+    });
+
+    await expect(
+      caller.ingestion.searchItems({
+        query: "postgres",
+        ownerId: "other-owner",
+      } as never),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
+  it("refuses to search without a session", async () => {
+    const anonymous = appRouter.createCaller({
+      auth: null,
+      authorization: null,
+      session: null,
+      feedFetchGateway: undefined,
+    } as never);
+
+    await expect(
+      anonymous.ingestion.searchItems({ query: "postgres" }),
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
   });
 
   it("sets one item read state for the protected owner", async () => {

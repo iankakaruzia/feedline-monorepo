@@ -8,6 +8,7 @@ import {
   navigationRepository,
   refreshRepository,
   SubscriptionNotFoundError,
+  searchItemsInputSchema,
   setItemReadStateInputSchema,
   undoReadStateInputSchema,
 } from "@feedline-monorepo/db";
@@ -42,6 +43,24 @@ export const ingestionRouter = router({
           throw new TRPCError({
             code: "BAD_REQUEST",
             message: "The feed list cursor is invalid. Load the list again.",
+          });
+        }
+        throw error;
+      }
+    }),
+  searchItems: protectedProcedure
+    .input(searchItemsInputSchema)
+    .query(async ({ ctx, input }) => {
+      try {
+        return await feedRepository.searchItems(ctx.ownerId, input);
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          error.message === "Invalid search cursor"
+        ) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "The search cursor is invalid. Run the search again.",
           });
         }
         throw error;
