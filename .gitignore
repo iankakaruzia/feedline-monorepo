@@ -45,6 +45,7 @@ lerna-debug.log*
 # Agent worktrees
 .worktrees/
 .superpowers/brainstorm
+.claude
 
 # Testing
 coverage
