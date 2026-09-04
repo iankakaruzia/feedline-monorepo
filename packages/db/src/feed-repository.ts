@@ -57,24 +57,6 @@ import {
 
 type ExistingItem = typeof feedItem.$inferSelect;
 
-/**
- * A search hit. `title` is plain text for attributes and fallbacks; the two
- * `*Highlight` fields carry the same text with matched terms delimited.
- */
-type SearchResultRow = {
-  id: string;
-  feedId: string;
-  title: string;
-  titleHighlight: string;
-  summaryHighlight: string;
-  itemUrl: string | null;
-  publishedAt: Date | null;
-  receivedAt: Date;
-  sourceTitle: string;
-  iconUrl: string | null;
-  hasContent: boolean;
-  isRead: boolean;
-};
 type Database = NodePgDatabase<typeof schema>;
 type Transaction = Parameters<Database["transaction"]>[0] extends (
   tx: infer InnerTransaction,
@@ -438,8 +420,10 @@ export function createFeedRepository(database: Database) {
       const offset = cursor?.offset ?? 0;
 
       const searchQuery = buildSearchQuerySql(buildSearchTerms(page.query));
+      // Inferred rather than declared, so it cannot drift from the row the query
+      // below actually selects.
       const emptyPage = {
-        items: [] as SearchResultRow[],
+        items: [],
         nextCursor: null,
         totalCount: 0,
         truncated: false,
