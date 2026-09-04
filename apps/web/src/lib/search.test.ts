@@ -10,7 +10,6 @@ import {
   HIGHLIGHT_START,
   HIGHLIGHT_STOP,
   splitHighlight,
-  stripHighlight,
 } from "./search-highlight";
 import { shouldFocusSearch } from "./search-hotkey";
 
@@ -57,14 +56,6 @@ describe("splitHighlight", () => {
       { text: "a", match: false },
       { text: "b", match: false },
     ]);
-  });
-});
-
-describe("stripHighlight", () => {
-  it("recovers the readable text", () => {
-    expect(stripHighlight(`Tuning ${mark("Postgres")} indexes`)).toBe(
-      "Tuning Postgres indexes",
-    );
   });
 });
 

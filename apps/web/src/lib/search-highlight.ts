@@ -41,8 +41,3 @@ export function splitHighlight(value: string): HighlightSegment[] {
   if (rest) segments.push({ text: rest, match: false });
   return segments;
 }
-
-/** The readable text of a highlighted value, for attributes and fallbacks. */
-export function stripHighlight(value: string) {
-  return value.split(HIGHLIGHT_START).join("").split(HIGHLIGHT_STOP).join("");
-}

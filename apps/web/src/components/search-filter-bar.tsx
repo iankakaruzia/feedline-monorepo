@@ -16,7 +16,7 @@ import {
   type SearchFilters,
 } from "@/lib/search-filters";
 
-export type NavigationSnapshot = {
+type NavigationSnapshot = {
   categories: Array<{
     id: string;
     name: string;

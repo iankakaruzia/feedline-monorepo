@@ -28,14 +28,7 @@ export {
   setItemReadStateInputSchema,
   undoReadStateInputSchema,
 } from "./item-pagination";
-export {
-  HIGHLIGHT_START,
-  HIGHLIGHT_STOP,
-  MAX_SEARCH_QUERY_LENGTH,
-  SEARCH_RESULT_WINDOW,
-  type SearchSort,
-  searchItemsInputSchema,
-} from "./item-search";
+export { searchItemsInputSchema } from "./item-search";
 export {
   buildNavigationSnapshot,
   createNavigationRepository,

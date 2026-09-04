@@ -82,9 +82,8 @@ function SearchRoute() {
   const hasQuery = committedQuery.length > 0;
 
   // Presets resolve to calendar dates here rather than in the URL, so the query key
-  // stays stable across renders instead of moving with the clock.
-  // TanStack Router shares search params structurally, so this identity only changes
-  // when a param actually does.
+  // stays stable instead of moving with the clock. TanStack Router shares search
+  // params structurally, so this only recomputes when a param actually changes.
   const dateRange = useMemo(() => resolveDateRange(search), [search]);
 
   const navigation = useQuery(trpc.ingestion.navigation.queryOptions());
@@ -322,7 +321,11 @@ function SearchRoute() {
       {!hasQuery ? (
         <EmptyState title="Start typing to search">
           Feedline looks through every title and description it has stored for
-          you. Press <Shortcut>/</Shortcut> from anywhere to come back here.
+          you. Press{" "}
+          <kbd className="rounded border bg-muted px-1.5 py-0.5 font-mono text-[0.6875rem] text-foreground">
+            /
+          </kbd>{" "}
+          from anywhere to come back here.
         </EmptyState>
       ) : null}
 
@@ -442,14 +445,6 @@ function SearchRoute() {
         </p>
       ) : null}
     </section>
-  );
-}
-
-function Shortcut({ children }: { children: React.ReactNode }) {
-  return (
-    <kbd className="rounded border bg-muted px-1.5 py-0.5 font-mono text-[0.6875rem] text-foreground">
-      {children}
-    </kbd>
   );
 }
 

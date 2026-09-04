@@ -8,7 +8,6 @@ import {
 } from "@/components/feed-item-row";
 import { HighlightedText } from "@/components/highlighted-text";
 import { formatFeedDate, getSourceTitle } from "@/lib/feed-items";
-import { stripHighlight } from "@/lib/search-highlight";
 
 export type SearchResult =
   inferRouterOutputs<AppRouter>["ingestion"]["searchItems"]["items"][number];
@@ -35,7 +34,6 @@ export function SearchResultRow({
   const date = formatFeedDate(item.publishedAt ?? item.receivedAt);
   const sourceTitle = getSourceTitle(null, item.sourceTitle);
   const title = item.title || "Untitled item";
-  const excerpt = stripHighlight(item.summaryHighlight);
 
   return (
     <li
@@ -60,7 +58,7 @@ export function SearchResultRow({
         <p className="truncate font-medium text-primary text-xs uppercase tracking-[0.12em]">
           {sourceTitle}
         </p>
-        <h2 className="mt-2 text-base leading-snug sm:text-lg" title={title}>
+        <h2 className="mt-2 text-base leading-snug sm:text-lg">
           <ItemTitle
             className={`${LINK_CLASSES} ${item.isRead ? "font-normal" : "font-medium text-foreground"}`}
             destination={{}}
@@ -71,7 +69,7 @@ export function SearchResultRow({
             <HighlightedText value={item.titleHighlight || title} />
           </ItemTitle>
         </h2>
-        {excerpt ? (
+        {item.summaryHighlight ? (
           <p className="mt-2 line-clamp-2 text-sm leading-relaxed">
             <HighlightedText value={item.summaryHighlight} />
           </p>

@@ -39,7 +39,7 @@ const LEXEME_PATTERN = /^[\p{L}\p{N}_][\p{L}\p{N}_-]*$/u;
 /** Trailing words that websearch_to_tsquery reads as operators, not search terms. */
 const OPERATOR_WORDS = new Set(["or", "and", "not"]);
 
-export type SearchSort = "relevance" | "newest";
+type SearchSort = "relevance" | "newest";
 
 export const searchItemsInputSchema = z
   .object({
@@ -67,16 +67,14 @@ export const searchItemsInputSchema = z
     message: "Choose an end date on or after the start date",
   });
 
-export type SearchItemsInput = z.infer<typeof searchItemsInputSchema>;
-
-export const searchCursorSchema = z
+const searchCursorSchema = z
   .object({
     offset: z.number().int().min(0).max(SEARCH_RESULT_WINDOW),
     fingerprint: z.string().min(1),
   })
   .strict();
 
-export type SearchCursor = z.infer<typeof searchCursorSchema>;
+type SearchCursor = z.infer<typeof searchCursorSchema>;
 
 export type SearchTerms = {
   /** Passed to websearch_to_tsquery: phrases, `or`, and `-negation` all work here. */
@@ -126,7 +124,7 @@ export function toPrefixTsQuery(prefix: string) {
   return `'${prefix}':*`;
 }
 
-export type SearchScope = {
+type SearchScope = {
   query: string;
   sort: SearchSort;
   feedId?: string;
