@@ -133,6 +133,12 @@ function search(input: {
   if (input.from) {
     matches = matches.filter((result) => result.publishedAt >= input.from);
   }
+  if (input.to) {
+    // The server treats the end date as inclusive of the whole day.
+    matches = matches.filter(
+      (result) => result.publishedAt <= `${input.to}T23:59:59.999Z`,
+    );
+  }
   if (input.sort === "newest") {
     matches = [...matches].sort((left, right) =>
       right.publishedAt.localeCompare(left.publishedAt),
@@ -148,6 +154,9 @@ function search(input: {
 }
 
 async function mockSearch(page: Page) {
+  /** Every searchItems input the client sent, newest last. */
+  const requests: Array<Parameters<typeof search>[0]> = [];
+
   await page.route("**/api/auth/get-session", async (route) => {
     await route.fulfill({
       contentType: "application/json",
@@ -214,6 +223,7 @@ async function mockSearch(page: Page) {
         return { result: { data: navigationData } };
       }
       if (procedure === "ingestion.searchItems") {
+        requests.push(input ?? {});
         return { result: { data: search(input ?? {}) } };
       }
       if (procedure === "ingestion.items") {
@@ -231,6 +241,8 @@ async function mockSearch(page: Page) {
       body: JSON.stringify(responses),
     });
   });
+
+  return requests;
 }
 
 const searchInput = "[data-search-input]";
@@ -421,9 +433,13 @@ test("conflicting filters in a link fall back instead of erroring", async ({
 });
 
 test("a backwards date range falls back to no range", async ({ page }) => {
-  await mockSearch(page);
+  const requests = await mockSearch(page);
   await page.goto("/search?q=postgres&from=2026-12-01&to=2026-01-01");
 
   await expect(resultCount(page)).toHaveText(/^2 results for/);
   await expect(page.getByRole("button", { name: "Any time" })).toBeVisible();
+
+  // Both bounds have to be gone from the request, not just the one the mock filters on.
+  expect(requests.at(-1)?.from).toBeUndefined();
+  expect(requests.at(-1)?.to).toBeUndefined();
 });
