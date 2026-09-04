@@ -224,6 +224,12 @@ describe("searchItemsInputSchema", () => {
     ).toThrow();
   });
 
+  it("accepts the paging direction TanStack Query sends with every request", () => {
+    expect(
+      searchItemsInputSchema.parse({ query: "postgres", direction: "forward" }),
+    ).toMatchObject({ direction: "forward" });
+  });
+
   it("rejects unknown keys", () => {
     expect(() =>
       searchItemsInputSchema.parse({ query: "postgres", ownerId: "spoofed" }),

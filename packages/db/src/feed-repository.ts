@@ -470,15 +470,13 @@ export function createFeedRepository(database: Database) {
             id: feedItem.id,
             feedId: feed.id,
             title: feedItem.title,
-            titleHighlight: buildHeadline(
-              feedItem.title,
+            titleHighlight: buildWholeHeadline(
+              buildHighlightSource(feedItem.title),
               searchQuery,
-              "HighlightAll=true",
             ),
-            summaryHighlight: buildHeadline(
+            summaryHighlight: buildExcerptHeadline(
               feedItem.summary,
               searchQuery,
-              "MaxWords=32, MinWords=14, MaxFragments=1",
             ),
             itemUrl: feedItem.itemUrl,
             publishedAt: feedItem.publishedAt,
@@ -1239,12 +1237,31 @@ function buildHighlightSource(
   return sql`btrim(regexp_replace(${decoded}, '\\s+', ' ', 'g'))`;
 }
 
-function buildHeadline(
+/** Text long enough that a reader needs the excerpt centred on the match. */
+const FRAGMENT_THRESHOLD = 400;
+
+function headlineOptions(options: string) {
+  return `StartSel=${HIGHLIGHT_START}, StopSel=${HIGHLIGHT_STOP}, ${options}`;
+}
+
+/** The whole value with every match delimited. */
+function buildWholeHeadline(source: SQL, query: SQL) {
+  return sql<string>`ts_headline(${SEARCH_CONFIG}::regconfig, ${source}, ${query}, ${headlineOptions("HighlightAll=true")})`;
+}
+
+/**
+ * A value with its matches delimited. Short text is returned whole, because
+ * fragmenting trims words off either end and a complete sentence reads better.
+ * Long text is reduced to one window around the match, so a term buried deep in a
+ * description is still visible, and it opens with an ellipsis to show it was cut.
+ */
+function buildExcerptHeadline(
   column: typeof feedItem.title | typeof feedItem.summary,
   query: SQL,
-  options: string,
 ) {
-  return sql<string>`ts_headline(${SEARCH_CONFIG}::regconfig, ${buildHighlightSource(column)}, ${query}, ${`StartSel=${HIGHLIGHT_START}, StopSel=${HIGHLIGHT_STOP}, ${options}`})`;
+  const source = buildHighlightSource(column);
+  const fragment = sql<string>`'…' || ts_headline(${SEARCH_CONFIG}::regconfig, ${source}, ${query}, ${headlineOptions("MaxWords=45, MinWords=25, MaxFragments=1")})`;
+  return sql<string>`case when length(${source}) > ${FRAGMENT_THRESHOLD} then ${fragment} else ${buildWholeHeadline(source, query)} end`;
 }
 
 function buildSearchRangePredicate({

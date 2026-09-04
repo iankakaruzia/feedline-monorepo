@@ -52,6 +52,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="flex items-center gap-2">
           <Link
             className="inline-flex min-h-11 items-center gap-2 rounded-md border px-2.5 text-muted-foreground text-sm transition-colors hover:bg-muted hover:text-foreground sm:px-3"
+            // Loaded up front rather than on hover, so pressing `/` lands on a route
+            // that is ready to take the very next keystroke.
+            preload="render"
             to="/search"
           >
             <Search aria-hidden="true" size={16} />

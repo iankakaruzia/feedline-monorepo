@@ -56,6 +56,8 @@ export const searchItemsInputSchema = z
       .min(1)
       .max(MAX_SEARCH_PAGE_SIZE)
       .default(ITEM_PAGE_SIZE),
+    // Sent by TanStack Query's infinite queries; search only pages forward.
+    direction: z.literal("forward").optional(),
   })
   .strict()
   .refine(({ feedId, categoryId }) => !(feedId && categoryId), {

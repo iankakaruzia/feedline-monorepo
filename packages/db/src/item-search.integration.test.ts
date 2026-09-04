@@ -70,6 +70,12 @@ const articles = [
     publishedAt: null,
   },
   {
+    key: "longsummary",
+    title: "A very long dispatch",
+    summary: `${"Filler prose that carries no search terms at all. ".repeat(12)}The buried mention of kubernetes sits far past the fold.`,
+    publishedAt: "2026-01-05T12:00:00.000Z",
+  },
+  {
     key: "otherFeed",
     title: "Postgres on the secondary feed",
     summary: "Lives on a feed in no category.",
@@ -273,6 +279,21 @@ describe("searchItems highlighting", () => {
     expect(hit?.titleHighlight).toBe(
       `${HIGHLIGHT_START}Ordinary${HIGHLIGHT_STOP} forged headline`,
     );
+  });
+
+  it("windows a long summary around the match and marks it as cut", async () => {
+    const page = await repository.searchItems(ownerId, {
+      query: "kubernetes ",
+    });
+    const hit = page.items.find(
+      (item) => item.title === "A very long dispatch",
+    );
+    expect(hit?.summaryHighlight.startsWith("…")).toBe(true);
+    expect(hit?.summaryHighlight).toContain(
+      `${HIGHLIGHT_START}kubernetes${HIGHLIGHT_STOP}`,
+    );
+    // The window is far shorter than the summary it came from.
+    expect(hit?.summaryHighlight.length).toBeLessThan(400);
   });
 
   it("keeps the plain title alongside the highlighted one", async () => {

@@ -81,10 +81,9 @@ function SearchRoute() {
 
   // Presets resolve to calendar dates here rather than in the URL, so the query key
   // stays stable across renders instead of moving with the clock.
-  const dateRange = useMemo(
-    () => resolveDateRange(search),
-    [search.date, search.from, search.to],
-  );
+  // TanStack Router shares search params structurally, so this identity only changes
+  // when a param actually does.
+  const dateRange = useMemo(() => resolveDateRange(search), [search]);
 
   const navigation = useQuery(trpc.ingestion.navigation.queryOptions());
   const searchOptions = trpc.ingestion.searchItems.infiniteQueryOptions(
@@ -231,7 +230,7 @@ function SearchRoute() {
           />
           <input
             autoComplete="off"
-            className="h-12 w-full rounded-md border bg-background pr-12 pl-10 text-base outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
+            className="h-12 w-full rounded-md border bg-background pr-12 pl-10 text-base outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 [&::-webkit-search-cancel-button]:appearance-none"
             data-search-input
             id={inputId}
             maxLength={MAX_QUERY_LENGTH}
