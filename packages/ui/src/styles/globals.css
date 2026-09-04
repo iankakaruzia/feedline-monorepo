@@ -48,6 +48,8 @@
   --sidebar-ring: #2563eb;
 
   --unread-indicator: #2563eb;
+  --search-match: #dbeafe;
+  --search-match-foreground: #1a1d21;
   --success: #16a34a;
   --warning: #ca8a04;
   --error: #dc2626;
@@ -130,6 +132,8 @@
   --sidebar-ring: #58a6ff;
 
   --unread-indicator: #58a6ff;
+  --search-match: #1f3a5f;
+  --search-match-foreground: #e6edf3;
   --success: #3fb950;
   --warning: #d29922;
   --error: #f85149;
@@ -179,6 +183,8 @@
   --color-foreground: var(--foreground);
   --color-background: var(--background);
   --color-unread-indicator: var(--unread-indicator);
+  --color-search-match: var(--search-match);
+  --color-search-match-foreground: var(--search-match-foreground);
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-error: var(--error);

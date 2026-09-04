@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -5,6 +7,8 @@ import {
   decodeSearchCursor,
   encodeSearchCursor,
   fingerprintSearchScope,
+  HIGHLIGHT_START,
+  HIGHLIGHT_STOP,
   MAX_SEARCH_QUERY_LENGTH,
   resolveSearchRange,
   SEARCH_RESULT_WINDOW,
@@ -83,6 +87,24 @@ describe("buildSearchTerms", () => {
   it("caps the query at the documented length", () => {
     const terms = buildSearchTerms("a".repeat(MAX_SEARCH_QUERY_LENGTH + 50));
     expect(terms.prefix).toHaveLength(MAX_SEARCH_QUERY_LENGTH);
+  });
+});
+
+describe("highlight delimiters", () => {
+  it("uses control characters that cannot appear in readable feed text", () => {
+    expect(HIGHLIGHT_START).toBe("\u0002");
+    expect(HIGHLIGHT_STOP).toBe("\u0003");
+  });
+
+  it("matches the pair the web app splits on", () => {
+    // The web app cannot import this package without pulling the database driver
+    // into its bundle, so the two copies are compared here instead.
+    const webSource = readFileSync(
+      new URL("../../../apps/web/src/lib/search-highlight.ts", import.meta.url),
+      "utf8",
+    );
+    expect(webSource).toContain('export const HIGHLIGHT_START = "\\u0002";');
+    expect(webSource).toContain('export const HIGHLIGHT_STOP = "\\u0003";');
   });
 });
 

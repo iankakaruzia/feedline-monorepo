@@ -38,7 +38,7 @@ export function FeedItemRow(props: FeedItemRowProps) {
   );
 }
 
-function UnreadDot({ isRead }: { isRead: boolean }) {
+export function UnreadDot({ isRead }: { isRead: boolean }) {
   return (
     <span aria-hidden="true" className="flex w-2 shrink-0 justify-center pt-2">
       {isRead ? null : (
@@ -48,14 +48,14 @@ function UnreadDot({ isRead }: { isRead: boolean }) {
   );
 }
 
-function SourceIcon({
+export function SourceIcon({
   item,
   index,
   iconFailed,
   onIconError,
   size,
 }: {
-  item: FeedItem;
+  item: Pick<FeedItem, "iconUrl">;
   index: number;
   iconFailed: boolean;
   onIconError: () => void;
@@ -83,20 +83,27 @@ function SourceIcon({
   );
 }
 
-function ItemTitle({
+/**
+ * The item's title as a link to wherever the item can be read. `children` replaces
+ * the plain title text when the caller has richer content to render, such as a search
+ * result's highlighted terms.
+ */
+export function ItemTitle({
   item,
   destination,
   isSelected,
   className,
   onReadStateChange,
+  children,
 }: {
-  item: FeedItem;
+  item: Pick<FeedItem, "id" | "title" | "isRead" | "hasContent" | "itemUrl">;
   destination: FeedItemDestination;
   isSelected: boolean;
   className: string;
   onReadStateChange: (isRead: boolean) => void;
+  children?: React.ReactNode;
 }) {
-  const title = item.title || "Untitled item";
+  const title = children ?? (item.title || "Untitled item");
   const itemLink = getFeedItemLink(item);
   const markRead = () => {
     if (!item.isRead) onReadStateChange(true);
@@ -139,7 +146,7 @@ function readStateLabel(item: FeedItem) {
   return item.isRead ? `Mark ${title} as unread` : `Mark ${title} as read`;
 }
 
-const LINK_CLASSES =
+export const LINK_CLASSES =
   "underline decoration-transparent underline-offset-4 transition-[color,text-decoration-color] hover:text-primary hover:decoration-current";
 
 function StandardRow({
