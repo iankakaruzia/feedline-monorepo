@@ -296,6 +296,6 @@ feedline-monorepo/
 - `pnpm dist:guard`: Assert web dist has no challenge reference dumps
 - `pnpm ci`: Run the local CI-equivalent gate set
 - `pnpm dev:web` / `pnpm dev:server`: Start a single app
-- `pnpm db:start` / `pnpm db:push` / `pnpm db:studio`: Database helpers
+- `pnpm db:start` / `pnpm db:migrate` / `pnpm db:concurrent-indexes` / `pnpm db:studio`: Database helpers
 - `pnpm docker:*` / `pnpm deploy:*` / `pnpm env:*`: Deploy helpers
 - `cd apps/web && pnpm generate-pwa-assets`: Generate PWA assets

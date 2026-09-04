@@ -77,11 +77,10 @@ describe("buildSearchTerms", () => {
   });
 
   it("yields nothing searchable for blank or punctuation-only input", () => {
-    expect(buildSearchTerms("   ")).toEqual({ committed: "", prefix: "" });
-    expect(buildSearchTerms("!!! ???")).toEqual({
-      committed: "!!! ???",
-      prefix: "",
-    });
+    // Nothing here can become a lexeme, so the caller answers without a query.
+    for (const raw of ["   ", "!!! ???", "...", "-", "'"]) {
+      expect(buildSearchTerms(raw)).toEqual({ committed: "", prefix: "" });
+    }
   });
 
   it("caps the query at the documented length", () => {

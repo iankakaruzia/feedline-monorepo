@@ -4,6 +4,14 @@
 -- setweight, tsvector concatenation, and to_tsvector(regconfig, text) are all
 -- IMMUTABLE, which is what keeps this a stored generated column.
 --
+-- Adding a STORED generated column rewrites the table under an ACCESS EXCLUSIVE
+-- lock, so run this migration in a maintenance window. Measured cost: 4.8s for
+-- 100,000 items carrying full content_html bodies (a 116MB table), roughly 48us
+-- per row, so well under a second at the documented fixture volume. feed_item has
+-- carried a stored generated search column since 0001; the alternative — a plain
+-- column with a write trigger — trades this one scheduled lock for a permanent
+-- consistency risk, so it is only worth revisiting if the table outgrows the window.
+--
 -- The GIN index on this column is deliberately NOT created here. Drizzle Kit runs
 -- migrations transactionally and PostgreSQL forbids CREATE INDEX CONCURRENTLY in a
 -- transaction, so the index ships through the same non-transactional rollout as

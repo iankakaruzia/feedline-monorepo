@@ -29,8 +29,10 @@ const SORT_OPTIONS = [
 ] as const;
 
 export const Route = createFileRoute("/_auth/search")({
-  // A hand-edited or stale link should land on a usable search page, so each param
-  // falls back to unset rather than failing the route.
+  // A hand-edited or stale link should land on a usable search page. Each param
+  // falls back to unset on its own, and a combination the UI cannot produce — two
+  // scopes at once, a preset beside a custom range, a range that ends before it
+  // begins — drops the conflicting values rather than failing the route.
   validateSearch: z
     .object({
       q: z.string().max(MAX_QUERY_LENGTH).optional().catch(undefined),
@@ -41,14 +43,16 @@ export const Route = createFileRoute("/_auth/search")({
       to: z.iso.date().optional().catch(undefined),
       sort: z.enum(["relevance", "newest"]).optional().catch(undefined),
     })
-    .refine(({ category, feed }) => !(category && feed), {
-      message: "Choose a category or feed, not both",
-    })
-    .refine(({ date, from, to }) => !(date && (from || to)), {
-      message: "Choose a preset or a custom range, not both",
-    })
-    .refine(({ from, to }) => !from || !to || from <= to, {
-      message: "Choose an end date on or after the start date",
+    .transform((params) => {
+      const scoped =
+        params.category && params.feed
+          ? { ...params, category: undefined, feed: undefined }
+          : params;
+      if (scoped.date) return { ...scoped, from: undefined, to: undefined };
+      if (scoped.from && scoped.to && scoped.from > scoped.to) {
+        return { ...scoped, from: undefined, to: undefined };
+      }
+      return scoped;
     }),
   component: SearchRoute,
 });

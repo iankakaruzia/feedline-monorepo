@@ -402,3 +402,28 @@ test("a malformed link still lands on a usable search page", async ({
   await expect(page.locator(searchInput)).toHaveValue("postgres");
   await expect(resultCount(page)).toHaveText(/^2 results for/);
 });
+
+test("conflicting filters in a link fall back instead of erroring", async ({
+  page,
+}) => {
+  await mockSearch(page);
+  await page.goto(
+    `/search?q=postgres&category=${backendCategoryId}&feed=${postgresFeedId}`,
+  );
+
+  // Two scopes at once is a combination the UI cannot produce, so both drop away
+  // rather than taking the reader to an error page.
+  await expect(resultCount(page)).toHaveText(/^2 results for/);
+  await expect(page.getByText("Something went wrong")).toBeHidden();
+  await expect(
+    page.getByRole("button", { name: /Any category/ }),
+  ).toBeVisible();
+});
+
+test("a backwards date range falls back to no range", async ({ page }) => {
+  await mockSearch(page);
+  await page.goto("/search?q=postgres&from=2026-12-01&to=2026-01-01");
+
+  await expect(resultCount(page)).toHaveText(/^2 results for/);
+  await expect(page.getByRole("button", { name: "Any time" })).toBeVisible();
+});

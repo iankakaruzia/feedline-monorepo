@@ -39,6 +39,13 @@ const LEXEME_PATTERN = /^[\p{L}\p{N}_][\p{L}\p{N}_-]*$/u;
 /** Trailing words that websearch_to_tsquery reads as operators, not search terms. */
 const OPERATOR_WORDS = new Set(["or", "and", "not"]);
 
+/**
+ * Any character a lexeme could be built from. Text without one cannot match, so the
+ * query is answered without asking the database. Text with one still might not match
+ * — only PostgreSQL knows its stop words — so this only ever rules a query out.
+ */
+const LEXEME_CHARACTER = /[\p{L}\p{N}]/u;
+
 type SearchSort = "relevance" | "newest";
 
 export const searchItemsInputSchema = z
@@ -94,7 +101,7 @@ export type SearchTerms = {
  */
 export function buildSearchTerms(raw: string): SearchTerms {
   const capped = raw.trim().slice(0, MAX_SEARCH_QUERY_LENGTH);
-  if (!capped) return { committed: "", prefix: "" };
+  if (!LEXEME_CHARACTER.test(capped)) return { committed: "", prefix: "" };
 
   const endsMidWord = !/\s$/u.test(raw.slice(0, MAX_SEARCH_QUERY_LENGTH));
   const quotesBalanced = (capped.match(/"/gu) ?? []).length % 2 === 0;
