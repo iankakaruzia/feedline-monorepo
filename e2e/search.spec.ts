@@ -392,3 +392,13 @@ test("the search page fits a small screen without sideways scrolling", async ({
     )
     .toBe(true);
 });
+
+test("a malformed link still lands on a usable search page", async ({
+  page,
+}) => {
+  await mockSearch(page);
+  await page.goto("/search?q=postgres&sort=sideways&feed=not-a-uuid");
+
+  await expect(page.locator(searchInput)).toHaveValue("postgres");
+  await expect(resultCount(page)).toHaveText(/^2 results for/);
+});

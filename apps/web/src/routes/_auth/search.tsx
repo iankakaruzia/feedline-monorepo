@@ -29,15 +29,17 @@ const SORT_OPTIONS = [
 ] as const;
 
 export const Route = createFileRoute("/_auth/search")({
+  // A hand-edited or stale link should land on a usable search page, so each param
+  // falls back to unset rather than failing the route.
   validateSearch: z
     .object({
-      q: z.string().max(MAX_QUERY_LENGTH).optional(),
-      feed: z.uuid().optional(),
-      category: z.uuid().optional(),
-      date: z.enum(["today", "7d", "30d", "1y"]).optional(),
-      from: z.iso.date().optional(),
-      to: z.iso.date().optional(),
-      sort: z.enum(["relevance", "newest"]).optional(),
+      q: z.string().max(MAX_QUERY_LENGTH).optional().catch(undefined),
+      feed: z.uuid().optional().catch(undefined),
+      category: z.uuid().optional().catch(undefined),
+      date: z.enum(["today", "7d", "30d", "1y"]).optional().catch(undefined),
+      from: z.iso.date().optional().catch(undefined),
+      to: z.iso.date().optional().catch(undefined),
+      sort: z.enum(["relevance", "newest"]).optional().catch(undefined),
     })
     .refine(({ category, feed }) => !(category && feed), {
       message: "Choose a category or feed, not both",
