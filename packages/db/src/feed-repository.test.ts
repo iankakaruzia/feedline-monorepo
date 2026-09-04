@@ -15,7 +15,7 @@ const item = (overrides: Record<string, unknown> = {}) => ({
   itemUrl: "https://example.test/article",
   publishedAt: null,
   receivedAt: new Date(),
-  searchDocument: "",
+  searchVector: "",
   ...overrides,
 });
 

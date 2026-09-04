@@ -18,6 +18,7 @@ import {
   lt,
   ne,
   or,
+  type SQL,
   sql,
 } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
@@ -30,6 +31,20 @@ import {
   type ItemPageCursor,
   itemPageInputSchema,
 } from "./item-pagination";
+import {
+  buildSearchTerms,
+  decodeSearchCursor,
+  encodeSearchCursor,
+  fingerprintSearchScope,
+  HIGHLIGHT_START,
+  HIGHLIGHT_STOP,
+  resolveSearchRange,
+  SEARCH_CONFIG,
+  SEARCH_RESULT_WINDOW,
+  type SearchTerms,
+  searchItemsInputSchema,
+  toPrefixTsQuery,
+} from "./item-search";
 import type * as schema from "./schema";
 import {
   category,
@@ -41,6 +56,7 @@ import {
 } from "./schema";
 
 type ExistingItem = typeof feedItem.$inferSelect;
+
 type Database = NodePgDatabase<typeof schema>;
 type Transaction = Parameters<Database["transaction"]>[0] extends (
   tx: infer InnerTransaction,
@@ -393,6 +409,108 @@ export function createFeedRepository(database: Database) {
             : null,
         itemCount: Number(countRows[0]?.itemCount ?? 0),
         unreadCount: Number(countRows[0]?.unreadCount ?? 0),
+      };
+    },
+    async searchItems(ownerId: string, input: unknown = {}) {
+      const page = searchItemsInputSchema.parse(input);
+      const fingerprint = fingerprintSearchScope(page);
+      const cursor = page.cursor
+        ? decodeSearchCursor(page.cursor, fingerprint)
+        : null;
+      const offset = cursor?.offset ?? 0;
+
+      const searchQuery = buildSearchQuerySql(buildSearchTerms(page.query));
+      // Inferred rather than declared, so it cannot drift from the row the query
+      // below actually selects.
+      const emptyPage = {
+        items: [],
+        nextCursor: null,
+        totalCount: 0,
+        truncated: false,
+      };
+      if (!searchQuery) return emptyPage;
+
+      const scope = and(
+        buildItemScopePredicate(ownerId, {
+          feedId: page.feedId,
+          categoryId: page.categoryId,
+        }),
+        sql`${feedItem.searchVector} @@ ${searchQuery}`,
+        buildSearchRangePredicate(resolveSearchRange(page)),
+      );
+
+      // A page never reaches past the window, so an offset near the end returns a
+      // short page rather than spilling over it.
+      const limit = Math.max(
+        0,
+        Math.min(page.limit + 1, SEARCH_RESULT_WINDOW - offset),
+      );
+      if (limit === 0) return emptyPage;
+
+      const rank = sql`ts_rank_cd(${feedItem.searchVector}, ${searchQuery}, 32)`;
+      const [rows, countRows] = await Promise.all([
+        database
+          .select({
+            id: feedItem.id,
+            feedId: feed.id,
+            title: feedItem.title,
+            titleHighlight: buildWholeHeadline(
+              buildHighlightSource(feedItem.title),
+              searchQuery,
+            ),
+            summaryHighlight: buildExcerptHeadline(
+              feedItem.summary,
+              searchQuery,
+            ),
+            itemUrl: feedItem.itemUrl,
+            publishedAt: feedItem.publishedAt,
+            receivedAt: feedItem.receivedAt,
+            sourceTitle: sql<string>`coalesce(${subscription.customTitle}, ${feed.title})`,
+            iconUrl: feed.iconUrl,
+            hasContent: sql<boolean>`${feedItem.contentHtml} is not null`,
+            isRead: sql<boolean>`coalesce(${itemReadState.isRead}, false)`,
+          })
+          .from(subscription)
+          .innerJoin(feed, eq(subscription.feedId, feed.id))
+          .innerJoin(feedItem, eq(feedItem.feedId, feed.id))
+          .leftJoin(
+            itemReadState,
+            and(
+              eq(itemReadState.itemId, feedItem.id),
+              eq(itemReadState.ownerId, ownerId),
+            ),
+          )
+          .where(scope)
+          .orderBy(
+            ...(page.sort === "relevance" ? [desc(rank)] : []),
+            desc(itemInstant),
+            desc(feedItem.id),
+          )
+          .limit(limit)
+          .offset(offset),
+        // Counting is bounded by the window, so a common word cannot make the count
+        // more expensive than the page it accompanies.
+        database.select({ total: sql<number>`count(*)` }).from(
+          database
+            .select({ id: feedItem.id })
+            .from(subscription)
+            .innerJoin(feedItem, eq(feedItem.feedId, subscription.feedId))
+            .where(scope)
+            .limit(SEARCH_RESULT_WINDOW + 1)
+            .as("bounded_matches"),
+        ),
+      ]);
+
+      const matchCount = Number(countRows[0]?.total ?? 0);
+      const hasNextPage = rows.length > page.limit;
+      const items = hasNextPage ? rows.slice(0, page.limit) : rows;
+      return {
+        items,
+        nextCursor: hasNextPage
+          ? encodeSearchCursor({ offset: offset + items.length, fingerprint })
+          : null,
+        totalCount: Math.min(matchCount, SEARCH_RESULT_WINDOW),
+        truncated: matchCount > SEARCH_RESULT_WINDOW,
       };
     },
     async getItem(ownerId: string, itemId: string) {
@@ -1067,6 +1185,80 @@ function normalizedTimestamp(
   column: typeof feedItem.publishedAt | typeof feedItem.receivedAt,
 ) {
   return sql`date_trunc('milliseconds', ${column})`;
+}
+
+/** The instant an item is filed under when it carries no publication date. */
+const itemInstant = sql`coalesce(${feedItem.publishedAt}, ${feedItem.receivedAt})`;
+
+/**
+ * The tsquery for typed text, or null when there is nothing to match. Composed from
+ * a committed part and an optional prefix term; `to_tsquery` raises on an empty
+ * lexeme, so an absent prefix is omitted rather than passed as an empty string.
+ */
+function buildSearchQuerySql(terms: SearchTerms) {
+  const committed = terms.committed
+    ? sql`websearch_to_tsquery(${SEARCH_CONFIG}::regconfig, ${terms.committed})`
+    : null;
+  const prefix = terms.prefix
+    ? sql`to_tsquery(${SEARCH_CONFIG}::regconfig, ${toPrefixTsQuery(terms.prefix)})`
+    : null;
+
+  if (committed && prefix) return sql`(${committed} && ${prefix})`;
+  return committed ?? prefix;
+}
+
+/**
+ * Text prepared for ts_headline: sentinels stripped so feed content cannot forge a
+ * highlight, then the same tag and entity normalization the list applies client-side,
+ * so the browser only has to split on sentinels.
+ */
+function buildHighlightSource(
+  column: typeof feedItem.title | typeof feedItem.summary,
+) {
+  const withoutSentinels = sql`replace(replace(coalesce(${column}, ''), ${HIGHLIGHT_START}, ''), ${HIGHLIGHT_STOP}, '')`;
+  const withoutTags = sql`regexp_replace(${withoutSentinels}, '<[^>]*>', ' ', 'g')`;
+  const decoded = sql`replace(replace(replace(replace(${withoutTags}, '&nbsp;', ' '), '&amp;', '&'), '&lt;', '<'), '&gt;', '>')`;
+  return sql`btrim(regexp_replace(${decoded}, '\\s+', ' ', 'g'))`;
+}
+
+/** Text long enough that a reader needs the excerpt centred on the match. */
+const FRAGMENT_THRESHOLD = 400;
+
+function headlineOptions(options: string) {
+  return `StartSel=${HIGHLIGHT_START}, StopSel=${HIGHLIGHT_STOP}, ${options}`;
+}
+
+/** The whole value with every match delimited. */
+function buildWholeHeadline(source: SQL, query: SQL) {
+  return sql<string>`ts_headline(${SEARCH_CONFIG}::regconfig, ${source}, ${query}, ${headlineOptions("HighlightAll=true")})`;
+}
+
+/**
+ * A value with its matches delimited. Short text is returned whole, because
+ * fragmenting trims words off either end and a complete sentence reads better.
+ * Long text is reduced to one window around the match, so a term buried deep in a
+ * description is still visible, and it opens with an ellipsis to show it was cut.
+ */
+function buildExcerptHeadline(
+  column: typeof feedItem.title | typeof feedItem.summary,
+  query: SQL,
+) {
+  const source = buildHighlightSource(column);
+  const fragment = sql<string>`'…' || ts_headline(${SEARCH_CONFIG}::regconfig, ${source}, ${query}, ${headlineOptions("MaxWords=45, MinWords=25, MaxFragments=1")})`;
+  return sql<string>`case when length(${source}) > ${FRAGMENT_THRESHOLD} then ${fragment} else ${buildWholeHeadline(source, query)} end`;
+}
+
+function buildSearchRangePredicate({
+  from,
+  toExclusive,
+}: {
+  from: Date | null;
+  toExclusive: Date | null;
+}) {
+  return and(
+    from ? sql`${itemInstant} >= ${from}` : undefined,
+    toExclusive ? sql`${itemInstant} < ${toExclusive}` : undefined,
+  );
 }
 
 function compareDatesDesc(left: Date | null, right: Date | null) {

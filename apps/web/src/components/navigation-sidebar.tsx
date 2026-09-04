@@ -6,6 +6,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Rss,
+  Search,
 } from "lucide-react";
 
 type NavigationFeed = {
@@ -102,6 +103,23 @@ export function NavigationSidebar({
                   data-collapsed={collapsed}
                 >
                   All Items
+                </span>
+              </Link>
+            </li>
+            <li>
+              <Link
+                className="flex min-h-11 items-center gap-3 rounded-md px-3 font-medium text-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[status=active]:bg-sidebar-accent data-[status=active]:text-sidebar-accent-foreground data-[status=active]:shadow-sm"
+                activeProps={{ "aria-current": "page" }}
+                to="/search"
+                search={{}}
+                onClick={onNavigate}
+              >
+                <Search aria-hidden="true" size={18} />
+                <span
+                  className="min-w-0 truncate data-[collapsed=true]:lg:sr-only"
+                  data-collapsed={collapsed}
+                >
+                  Search
                 </span>
               </Link>
             </li>

@@ -28,6 +28,7 @@ export {
   setItemReadStateInputSchema,
   undoReadStateInputSchema,
 } from "./item-pagination";
+export { searchItemsInputSchema } from "./item-search";
 export {
   buildNavigationSnapshot,
   createNavigationRepository,

@@ -18,18 +18,25 @@ The current chain is:
 8. `0007_set_category_subscription_delete_null.sql` applies PostgreSQL's column-specific `ON DELETE SET NULL (category_id)` corrective action to the subscription composite category FK.
 9. `0008_validate_subscription_owner_category_fk.sql` validates the corrected subscription composite category FK in a later migration.
 10. `0009_blushing_bishop.sql` records the non-transactional category pending-delete index rollout without executing DDL.
+11. `0010_steep_korg.sql` and `0011_rename_layout_standard.sql` apply the reading-layout preference changes.
+12. `0012_sticky_wind_dancer.sql` installs the `unaccent` extension and the `public.feedline_search` text search configuration, then drops the `simple` search document and its index.
+13. `0013_familiar_nehzno.sql` adds the weighted `feed_item.search_vector` generated column and records the non-transactional GIN index rollout without executing DDL.
+
+Because 0012 creates an extension and a text search configuration, `pnpm db:push` can no longer produce a working schema even in development. Use `pnpm db:migrate` everywhere.
+
+0013 rewrites `feed_item` under an `ACCESS EXCLUSIVE` lock, because PostgreSQL rewrites a table when a stored generated column is added. Schedule it in a maintenance window: reads and ingestion block for the duration. Measured cost is 4.8 seconds for 100,000 items carrying full `content_html` bodies, roughly 48 microseconds per row, so the fixture volume finishes in well under a second. It is a rewrite alone — the GIN index build is deliberately deferred to the non-transactional rollout below, so this does not combine a rewrite with a blocking index build. Should `feed_item` ever outgrow an acceptable window, the alternative is a plain `tsvector` column with a bounded backfill and a write trigger; that trades one scheduled lock for a permanent consistency risk, so it belongs to a data-model revision rather than a search change.
 
 Future changes follow expand, backfill/validate, and contract phases. Backfills must be bounded by stable primary-key ranges, record progress, and be safe to restart. A failed deployment keeps the additive schema and rolls application traffic back to the last compatible release. The fix is a new corrective migration, never a rollback of an applied migration.
 
 Drizzle's source representation intentionally leaves `subscription_owner_category_fk` at `NO ACTION` because its composite `onDelete` option applies to every local column and cannot represent PostgreSQL's column-specific `SET NULL (category_id)`. The nullable scalar `subscription_category_id_category_id_fk` remains `SET NULL` in source, and migration 0007 is the explicit database corrective contract that preserves `owner_id` while uncategorizing on category deletion. Do not generate a follow-up migration that replaces the corrective constraint with all-column `SET NULL`.
 
-The feed-item URL lookup and category pending-delete indexes are intentionally separately executable rollouts because Drizzle Kit migrations run transactionally. Run `pnpm db:migrate` first, then execute the current validated, non-transactional production script:
+The feed-item URL lookup, category pending-delete, and search-vector indexes are intentionally separately executable rollouts because Drizzle Kit migrations run transactionally. Run `pnpm db:migrate` first, then execute the current validated, non-transactional production script:
 
 ```bash
 pnpm db:concurrent-indexes
 ```
 
-`IF NOT EXISTS` only prevents a duplicate-name error; it does not prove that the existing index is valid or has the required definition. The rollout script creates both indexes concurrently when needed and then runs executable postcondition checks. It must complete without error, confirming `indisvalid = true` and the expected `pg_get_indexdef` value for each index; otherwise the rollout is not complete.
+`IF NOT EXISTS` only prevents a duplicate-name error; it does not prove that the existing index is valid or has the required definition. The rollout script creates each index concurrently when needed and then runs executable postcondition checks. Each statement is sent on its own connection round trip: node-postgres uses the simple query protocol for a multi-statement string, and that is an implicit transaction block, which `CREATE INDEX CONCURRENTLY` forbids. It must complete without error, confirming `indisvalid = true` and the expected `pg_get_indexdef` value for each index; otherwise the rollout is not complete.
 
 ```bash
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
@@ -52,14 +59,15 @@ END $$;
 SQL
 ```
 
-The category index postcondition must match `CREATE INDEX category_pending_delete_idx ON public.category USING btree (pending_delete_at) WHERE (pending_delete_at IS NOT NULL)`.
+The category index postcondition must match `CREATE INDEX category_pending_delete_idx ON public.category USING btree (pending_delete_at) WHERE (pending_delete_at IS NOT NULL)`, and the search index postcondition must match `CREATE INDEX feed_item_search_vector_idx ON public.feed_item USING gin (search_vector)`.
 
 If the postcondition reports a problem, an operator must review the result before making a corrective change:
 
 1. **Missing:** Confirm that the production database and schema are the intended targets, then rerun `pnpm db:concurrent-indexes`. Do not mark the rollout complete until the postcondition passes.
 2. **Invalid:** Stop the index rollout and inspect active index creation and database logs. After operator review confirms that no valid replacement is being built, run `DROP INDEX CONCURRENTLY public.feed_item_feed_url_idx;`, then rerun `pnpm db:concurrent-indexes` and verify the postcondition.
 3. **Mismatched definition:** Compare `pg_get_indexdef` with the required definition and investigate the unexpected index before changing it. After operator review confirms it is safe to replace, run `DROP INDEX CONCURRENTLY public.feed_item_feed_url_idx;`, then rerun `pnpm db:concurrent-indexes` and verify the postcondition.
-4. **Category index failure:** Review only `category_pending_delete_idx` and its active build. After operator review confirms it is safe to replace, run `DROP INDEX CONCURRENTLY public.category_pending_delete_idx;`, then rerun `pnpm db:concurrent-indexes` and verify the category postcondition. Do not remove or rebuild `feed_item_feed_url_idx` for a category index failure.
+4. **Search index failure:** Owner-scoped search falls back to a sequential scan over the owner's items without `feed_item_search_vector_idx`, so results stay correct but miss the latency budget. Review only that index and its active build. After operator review confirms it is safe to replace, run `DROP INDEX CONCURRENTLY public.feed_item_search_vector_idx;`, then rerun `pnpm db:concurrent-indexes` and verify its postcondition.
+5. **Category index failure:** Review only `category_pending_delete_idx` and its active build. After operator review confirms it is safe to replace, run `DROP INDEX CONCURRENTLY public.category_pending_delete_idx;`, then rerun `pnpm db:concurrent-indexes` and verify the category postcondition. Do not remove or rebuild `feed_item_feed_url_idx` for a category index failure.
 
 Do not add the index to `0006` or wrap the rollout in a transaction. Drizzle Kit wraps generated migrations in a transaction, so `CREATE INDEX CONCURRENTLY` remains intentionally separate. Validate constraints before enforcing them. Restore is reserved for data loss: rehearse the encrypted backup in an isolated database, then apply all later migrations forward.
 

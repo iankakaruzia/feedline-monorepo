@@ -35,7 +35,8 @@ pnpm install
 pnpm db:start
 cp apps/server/.env.example apps/server/.env
 cp apps/web/.env.example apps/web/.env
-pnpm db:push
+pnpm db:migrate
+pnpm db:concurrent-indexes
 pnpm dev
 ```
 
@@ -48,8 +49,11 @@ Replace placeholder secrets before any shared or production use. For CI-like loc
 PostgreSQL is provided by Docker Compose (`pnpm db:start`). Apply the schema with:
 
 ```bash
-pnpm db:push
+pnpm db:migrate
+pnpm db:concurrent-indexes
 ```
+
+Use `pnpm db:migrate`, not `pnpm db:push`, even locally: the schema now depends on the `unaccent` extension and the `feedline_search` text search configuration, which only the migration files create. The second command builds the indexes that cannot ship inside a transaction — see [`docs/database/per-24-migrations-and-retention.md`](docs/database/per-24-migrations-and-retention.md).
 
 ## Quality checks
 
@@ -168,6 +172,43 @@ Selection and filter survive a layout change for free: the open article is a rou
 
 Read and unread are marked by a dot in a fixed-width gutter plus title weight — never by color alone — and the selected row in split adds a left accent bar and `aria-current`.
 
+## Search
+
+`/search` searches the titles and descriptions of every item Feedline has stored for you, narrowed by feed, category, or date range. The query and every filter live in URL search params, so a search is shareable and browser history behaves. `/` reaches search from anywhere; inside a text field it stays an ordinary character.
+
+### Why the text search configuration changed
+
+PER-24 left a generated `tsvector` built with PostgreSQL's `simple` configuration. It folds case but nothing else, so `cafe` could not find `café` and `indexing` could not find `index`. Migration 0012 installs `public.feedline_search` — the `english` configuration with `unaccent` ahead of `english_stem` — and 0013 rebuilds the column as `feed_item.search_vector`:
+
+```sql
+setweight(to_tsvector('public.feedline_search', coalesce(title, '')), 'A') ||
+setweight(to_tsvector('public.feedline_search', coalesce(summary, '')), 'B')
+```
+
+Title carries weight `A` and summary weight `B`, so under `ts_rank_cd`'s default weights a headline match outranks a passing mention in a description. `setweight`, `tsvector` concatenation, and `to_tsvector(regconfig, text)` are all `IMMUTABLE`, which is what lets this stay a stored generated column rather than trigger-maintained state.
+
+Its GIN index ships through the non-transactional rollout described in [`docs/database/per-24-migrations-and-retention.md`](docs/database/per-24-migrations-and-retention.md): run `pnpm db:concurrent-indexes` after `pnpm db:migrate`.
+
+### Matching a word that is still being typed
+
+Results arrive as you type, so the last token is matched by prefix — otherwise `postg` would find nothing until the word was complete. The committed part of the query goes through `websearch_to_tsquery`, which handles quoted phrases, `or`, and `-negation` and never raises on malformed input. The trailing token becomes a prefix term, but only when doing so cannot change the meaning: a negated token, an operator word, a token inside an unterminated quote, or one containing anything that is not a valid lexeme character is left committed instead.
+
+Stemming and prefix matching pull in opposite directions at the margins. `index` and `indexing` both find `indexing`, because the stored lexeme is `index`; `indexi` finds nothing, because no stored lexeme starts that way. This is inherent to stemming an index, and the alternative — dropping the stemmer — costs far more matches than it saves.
+
+### Why search pages by offset
+
+The rest of the app pages by keyset cursor. Search does not, because relevance rank depends on the query and cannot be indexed: the matching rows have to be ranked in memory whatever the cursor looks like. Instead the match set is bounded to a 500-result window and paged by offset, wrapped in the same opaque base64url envelope, so `nextCursor` on the wire is indistinguishable from the item list's. The cursor carries a fingerprint of the query, filters, and sort, so an offset can never be replayed against a different result set.
+
+### Highlighting without rendering feed HTML
+
+`ts_headline` marks matched terms with two control characters, and the client splits on them to build `<mark>` elements. No markup crosses the wire and the browser never sees `innerHTML`, so a feed cannot inject anything through a search result. The delimiters are stripped from the source text before highlighting, so a feed cannot forge a highlight either; a unit test in `packages/db` compares the two copies of the pair, since the web app cannot import the database package without pulling the driver into its bundle.
+
+Short descriptions are returned whole. Only text past 400 characters is reduced to a single window around the match, which opens with an ellipsis to show it was cut — otherwise a term buried deep in a long description would never be visible in a two-line excerpt.
+
+### Scope
+
+Every search joins `subscription` before `feed_item` and filters on `owner_id`, so a reader only ever matches items from feeds they subscribe to. Guests are anonymous Better Auth users, so they reach search through the same procedure and the same predicate as a signed-in reader, with no separate path.
+
 ## UI Customization
 
 React web apps in this stack share shadcn/ui primitives through `packages/ui`.
@@ -255,6 +296,6 @@ feedline-monorepo/
 - `pnpm dist:guard`: Assert web dist has no challenge reference dumps
 - `pnpm ci`: Run the local CI-equivalent gate set
 - `pnpm dev:web` / `pnpm dev:server`: Start a single app
-- `pnpm db:start` / `pnpm db:push` / `pnpm db:studio`: Database helpers
+- `pnpm db:start` / `pnpm db:migrate` / `pnpm db:concurrent-indexes` / `pnpm db:studio`: Database helpers
 - `pnpm docker:*` / `pnpm deploy:*` / `pnpm env:*`: Deploy helpers
 - `cd apps/web && pnpm generate-pwa-assets`: Generate PWA assets

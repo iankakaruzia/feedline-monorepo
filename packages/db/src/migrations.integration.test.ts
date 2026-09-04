@@ -1,12 +1,17 @@
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { createConcurrentIndexes } from "./concurrent-indexes";
 import { seedPer24Fixtures } from "./fixtures";
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 
 describe("PER-24 migrated database", () => {
   beforeAll(async () => {
+    // Indexes built with CREATE INDEX CONCURRENTLY cannot ship inside Drizzle's
+    // transactional migrations, so the rollout runs here too. It is idempotent, and
+    // running it means these tests exercise the script operators actually run.
+    await createConcurrentIndexes();
     await seedPer24Fixtures();
   });
 
@@ -47,7 +52,7 @@ describe("PER-24 migrated database", () => {
       FROM pg_indexes
       WHERE schemaname = 'public'
         AND indexname IN (
-           'feed_item_search_idx', 'subscription_owner_category_feed_idx',
+           'feed_item_search_vector_idx', 'subscription_owner_category_feed_idx',
            'bookmark_owner_created_idx',
            'user_guest_expiry_idx'
         )
@@ -55,7 +60,7 @@ describe("PER-24 migrated database", () => {
 
     expect(indexes.rows.map((row) => row.indexname).sort()).toEqual([
       "bookmark_owner_created_idx",
-      "feed_item_search_idx",
+      "feed_item_search_vector_idx",
       "subscription_owner_category_feed_idx",
       "user_guest_expiry_idx",
     ]);
@@ -99,11 +104,14 @@ describe("PER-24 migrated database", () => {
       [itemId, feedId, itemId],
     );
 
-    const item = await pool.query<{ search_document: string }>(
-      "SELECT search_document::text FROM feed_item WHERE id = $1",
+    const item = await pool.query<{ search_vector: string }>(
+      "SELECT search_vector::text FROM feed_item WHERE id = $1",
       [itemId],
     );
-    expect(item.rows[0]?.search_document).toContain("database");
+    // Weighted and stemmed by the feedline_search configuration: title lexemes
+    // carry weight A, summary lexemes weight B.
+    expect(item.rows[0]?.search_vector).toMatch(/'databas':\d+A/u);
+    expect(item.rows[0]?.search_vector).toMatch(/'index':\d+B/u);
 
     await expect(
       pool.query(
@@ -263,14 +271,25 @@ describe("PER-24 migrated database", () => {
       FROM subscription s
       JOIN feed_item fi ON fi.feed_id = s.feed_id
       WHERE s.owner_id = 'per24-fixture-owner'
-        AND fi.search_document @@ plainto_tsquery('simple', 'searchable fixture')
+        AND fi.search_vector @@ websearch_to_tsquery('public.feedline_search', 'article 37')
       LIMIT 50
     `);
 
     expect(timeline.rows[0]?.["QUERY PLAN"]).toBeDefined();
     expect(search.rows[0]?.["QUERY PLAN"]).toBeDefined();
     expect(JSON.stringify(timeline.rows[0])).toContain("Execution Time");
-    expect(JSON.stringify(search.rows[0])).toContain("Execution Time");
+
+    // PER-52 requires search results within 500ms at the fixture's data volume, which
+    // depends on the GIN index carrying the match. The term is deliberately selective:
+    // every fixture item shares one summary, so a word from it matches all 10,000 rows
+    // and a sequential scan is genuinely the cheaper plan — not a case worth pinning.
+    const plan = search.rows[0]?.["QUERY PLAN"] as
+      | [{ "Execution Time": number }]
+      | undefined;
+    expect(JSON.stringify(search.rows[0])).toContain(
+      "feed_item_search_vector_idx",
+    );
+    expect(plan?.[0]?.["Execution Time"]).toBeLessThan(500);
   });
 });
 

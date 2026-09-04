@@ -87,8 +87,8 @@ export const feedItem = pgTable(
     itemUrl: text("item_url"),
     publishedAt: instant("published_at"),
     receivedAt: instant("received_at").defaultNow().notNull(),
-    searchDocument: tsvector("search_document").generatedAlwaysAs(
-      sql`to_tsvector('simple', coalesce(title, '') || ' ' || coalesce(summary, ''))`,
+    searchVector: tsvector("search_vector").generatedAlwaysAs(
+      sql`setweight(to_tsvector('public.feedline_search', coalesce(title, '')), 'A') || setweight(to_tsvector('public.feedline_search', coalesce(summary, '')), 'B')`,
     ),
   },
   (table) => [
@@ -109,7 +109,7 @@ export const feedItem = pgTable(
       table.receivedAt.desc(),
       table.id.desc(),
     ),
-    index("feed_item_search_idx").using("gin", table.searchDocument),
+    index("feed_item_search_vector_idx").using("gin", table.searchVector),
   ],
 );
 
