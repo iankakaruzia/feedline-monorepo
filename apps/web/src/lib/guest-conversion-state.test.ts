@@ -120,12 +120,23 @@ describe("guest conversion state", () => {
   });
 
   describe("default storage resolution", () => {
+    let originalDescriptor: PropertyDescriptor | undefined;
+
     afterEach(() => {
       vi.unstubAllGlobals();
-      Reflect.deleteProperty(globalThis, "sessionStorage");
+      if (originalDescriptor) {
+        Object.defineProperty(globalThis, "sessionStorage", originalDescriptor);
+      } else {
+        Reflect.deleteProperty(globalThis, "sessionStorage");
+      }
+      originalDescriptor = undefined;
     });
 
     it("uses in-memory fallback when sessionStorage access throws", () => {
+      originalDescriptor = Object.getOwnPropertyDescriptor(
+        globalThis,
+        "sessionStorage",
+      );
       Object.defineProperty(globalThis, "sessionStorage", {
         configurable: true,
         get() {
