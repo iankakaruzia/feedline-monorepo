@@ -69,8 +69,12 @@ async function seedCollisionScenario() {
 
   const targetNewsId = randomUUID();
   const targetSavedId = randomUUID();
+  const targetPendingSportsId = randomUUID();
   const guestTechId = randomUUID();
   const guestNewsId = randomUUID();
+  const guestSportsId = randomUUID();
+  const guestPendingId = randomUUID();
+  const pendingDeleteAt = new Date("2026-09-07T00:00:00Z");
   await db.insert(category).values([
     {
       id: targetNewsId,
@@ -87,6 +91,14 @@ async function seedCollisionScenario() {
       position: 1,
     },
     {
+      id: targetPendingSportsId,
+      ownerId: targetOwnerId,
+      name: "Sports pending deletion",
+      normalizedName: "sports",
+      position: 2,
+      pendingDeleteAt,
+    },
+    {
       id: guestTechId,
       ownerId: guestOwnerId,
       name: "Technology",
@@ -99,6 +111,21 @@ async function seedCollisionScenario() {
       name: "Latest news",
       normalizedName: "news",
       position: 1,
+    },
+    {
+      id: guestSportsId,
+      ownerId: guestOwnerId,
+      name: "Sports",
+      normalizedName: "sports",
+      position: 2,
+    },
+    {
+      id: guestPendingId,
+      ownerId: guestOwnerId,
+      name: "Later",
+      normalizedName: "later",
+      position: 3,
+      pendingDeleteAt,
     },
   ]);
 
@@ -115,7 +142,7 @@ async function seedCollisionScenario() {
     {
       ownerId: targetOwnerId,
       feedId: third.feedId,
-      categoryId: null,
+      categoryId: targetPendingSportsId,
       customTitle: "Target only",
       refreshInterval: 300,
     },
@@ -219,8 +246,12 @@ async function seedCollisionScenario() {
     targetOwnerId,
     targetNewsId,
     targetSavedId,
+    targetPendingSportsId,
     guestTechId,
     guestNewsId,
+    guestSportsId,
+    guestPendingId,
+    pendingDeleteAt,
     targetDuplicateSubscriptionId,
     targetActivityId,
     guestActivityId,
@@ -234,6 +265,7 @@ async function seedCollisionScenario() {
       .sort(),
     first,
     second,
+    third,
   };
 }
 
@@ -265,17 +297,17 @@ async function snapshotOwners(ownerIdsToRead: string[]) {
   const freshPool = new Pool({ connectionString: env.DATABASE_URL });
   try {
     const snapshot: Record<string, unknown[]> = {};
-    for (const tableName of [
-      "category",
-      "subscription",
-      "item_read_state",
-      "bookmark",
-      "reading_activity",
-      "user_preference",
-    ]) {
+    for (const [tableName, primaryKeyOrder] of [
+      ["category", "id"],
+      ["subscription", "id"],
+      ["item_read_state", "owner_id, item_id"],
+      ["bookmark", "owner_id, item_id"],
+      ["reading_activity", "id"],
+      ["user_preference", "owner_id"],
+    ] as const) {
       snapshot[tableName] = (
         await freshPool.query(
-          `SELECT * FROM ${tableName} WHERE owner_id = ANY($1::text[]) ORDER BY owner_id, 1`,
+          `SELECT * FROM ${tableName} WHERE owner_id = ANY($1::text[]) ORDER BY ${primaryKeyOrder}`,
           [ownerIdsToRead],
         )
       ).rows;
@@ -344,7 +376,20 @@ describe("guest account transfer persistence", () => {
       { id: seeded.targetNewsId, normalizedName: "news", position: 0 },
       { id: seeded.targetSavedId, normalizedName: "saved", position: 1 },
       { id: seeded.guestTechId, normalizedName: "technology", position: 2 },
+      { id: seeded.guestSportsId, normalizedName: "sports", position: 3 },
+      { id: seeded.guestPendingId, normalizedName: "later", position: 4 },
     ]);
+    expect(
+      targetCategories.find((item) => item.id === seeded.guestSportsId)
+        ?.pendingDeleteAt,
+    ).toBeNull();
+    expect(
+      targetCategories.find((item) => item.id === seeded.guestPendingId)
+        ?.pendingDeleteAt,
+    ).toEqual(seeded.pendingDeleteAt);
+    expect(
+      targetCategories.some((item) => item.id === seeded.targetPendingSportsId),
+    ).toBe(false);
 
     const [mergedSubscription] = await db
       .select()
@@ -371,6 +416,16 @@ describe("guest account transfer persistence", () => {
         ),
       );
     expect(movedSubscription?.categoryId).toBe(seeded.targetNewsId);
+    const [targetOnlySubscription] = await db
+      .select()
+      .from(subscription)
+      .where(
+        and(
+          eq(subscription.ownerId, seeded.targetOwnerId),
+          eq(subscription.feedId, seeded.third.feedId),
+        ),
+      );
+    expect(targetOnlySubscription?.categoryId).toBeNull();
 
     const [mergedReadState] = await db
       .select()
@@ -416,7 +471,7 @@ describe("guest account transfer persistence", () => {
       layout: "compact",
       refreshInterval: 600,
       timezone: "America/Sao_Paulo",
-      revision: 3,
+      revision: 1,
     });
     const [targetUser] = await db
       .select()
@@ -425,6 +480,12 @@ describe("guest account transfer persistence", () => {
     expect(targetUser?.lastActiveAt.getTime()).toBeGreaterThan(
       new Date("2026-08-01T00:00:00Z").getTime(),
     );
+    expect(targetUser?.lastActiveAt).toEqual(targetPreference?.updatedAt);
+    expect(mergedSubscription?.updatedAt).toEqual(targetUser?.lastActiveAt);
+    expect(
+      targetCategories.find((item) => item.id === seeded.guestTechId)
+        ?.updatedAt,
+    ).toEqual(targetUser?.lastActiveAt);
   });
 
   it("keeps a non-default target preference and moves guest data into an otherwise empty target", async () => {
@@ -456,10 +517,69 @@ describe("guest account transfer persistence", () => {
       .where(eq(userPreference.ownerId, targetOwnerId));
     expect(preference?.layout).toBe("compact");
     expect(preference?.timezone).toBe("UTC");
+    expect(preference?.revision).toBe(1);
     await expectNoGuestPrivateRows(guestOwnerId);
   });
 
-  for (const step of ["categories", "activity"] as const) {
+  it("rejects a registered source and an anonymous target after owner locking", async () => {
+    const registeredSourceId = await createOwner("target");
+    const registeredTargetId = await createOwner("target");
+    await expect(
+      createGuestAccountTransferService(db).transfer({
+        guestOwnerId: registeredSourceId,
+        targetOwnerId: registeredTargetId,
+      }),
+    ).rejects.toThrow("Guest owner must be anonymous");
+
+    const guestSourceId = await createOwner("guest");
+    const guestTargetId = await createOwner("guest");
+    await expect(
+      createGuestAccountTransferService(db).transfer({
+        guestOwnerId: guestSourceId,
+        targetOwnerId: guestTargetId,
+      }),
+    ).rejects.toThrow("Target owner must be registered");
+  });
+
+  it("serializes concurrent transfers when preference rows are initially missing", async () => {
+    const firstGuestOwnerId = await createOwner("guest");
+    const secondGuestOwnerId = await createOwner("guest");
+    const targetOwnerId = await createOwner("target");
+    const first = await createFeedWithItem("concurrent-first");
+    const second = await createFeedWithItem("concurrent-second");
+    await db.insert(bookmark).values([
+      { ownerId: firstGuestOwnerId, itemId: first.itemId },
+      { ownerId: secondGuestOwnerId, itemId: second.itemId },
+    ]);
+    const service = createGuestAccountTransferService(db);
+
+    await Promise.all([
+      service.transfer({
+        guestOwnerId: firstGuestOwnerId,
+        targetOwnerId,
+      }),
+      service.transfer({
+        guestOwnerId: secondGuestOwnerId,
+        targetOwnerId,
+      }),
+    ]);
+
+    expect(
+      await db
+        .select()
+        .from(bookmark)
+        .where(eq(bookmark.ownerId, targetOwnerId)),
+    ).toHaveLength(2);
+    const [targetPreference] = await db
+      .select()
+      .from(userPreference)
+      .where(eq(userPreference.ownerId, targetOwnerId));
+    expect(targetPreference?.revision).toBe(2);
+    await expectNoGuestPrivateRows(firstGuestOwnerId);
+    await expectNoGuestPrivateRows(secondGuestOwnerId);
+  });
+
+  for (const step of ["categories", "activity", "preferences"] as const) {
     it(`rolls back both owners from a fresh connection after ${step}`, async () => {
       const seeded: SeededScenario = await seedCollisionScenario();
       const ownerPair = [seeded.guestOwnerId, seeded.targetOwnerId];

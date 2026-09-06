@@ -21,13 +21,38 @@ describe("guest account transfer helpers", () => {
   it("maps normalized category collisions and appends guest-only categories", () => {
     const plan = planCategoryTransfer(
       [
-        { id: "guest-tech", normalizedName: "tech", position: 0 },
-        { id: "guest-news", normalizedName: "news", position: 1 },
-        { id: "guest-design", normalizedName: "design", position: 2 },
+        {
+          id: "guest-tech",
+          normalizedName: "tech",
+          position: 0,
+          pendingDeleteAt: null,
+        },
+        {
+          id: "guest-news",
+          normalizedName: "news",
+          position: 1,
+          pendingDeleteAt: null,
+        },
+        {
+          id: "guest-design",
+          normalizedName: "design",
+          position: 2,
+          pendingDeleteAt: null,
+        },
       ],
       [
-        { id: "target-news", normalizedName: "news", position: 0 },
-        { id: "target-saved", normalizedName: "saved", position: 1 },
+        {
+          id: "target-news",
+          normalizedName: "news",
+          position: 0,
+          pendingDeleteAt: null,
+        },
+        {
+          id: "target-saved",
+          normalizedName: "saved",
+          position: 1,
+          pendingDeleteAt: null,
+        },
       ],
     );
 
@@ -37,10 +62,63 @@ describe("guest account transfer helpers", () => {
       ["guest-design", "guest-design"],
     ]);
     expect(plan.moves).toEqual([
-      { categoryId: "guest-tech", position: 2 },
-      { categoryId: "guest-design", position: 3 },
+      { categoryId: "guest-tech", pendingDeleteAt: null, position: 2 },
+      { categoryId: "guest-design", pendingDeleteAt: null, position: 3 },
     ]);
     expect(plan.collidingGuestCategoryIds).toEqual(["guest-news"]);
+  });
+
+  it("moves active guest categories instead of mapping them into pending target categories", () => {
+    const pendingAt = new Date("2026-09-06T12:00:00Z");
+    const plan = planCategoryTransfer(
+      [
+        {
+          id: "guest-active",
+          normalizedName: "news",
+          position: 0,
+          pendingDeleteAt: null,
+        },
+        {
+          id: "guest-pending",
+          normalizedName: "later",
+          position: 1,
+          pendingDeleteAt: pendingAt,
+        },
+      ],
+      [
+        {
+          id: "target-active",
+          normalizedName: "saved",
+          position: 0,
+          pendingDeleteAt: null,
+        },
+        {
+          id: "target-pending",
+          normalizedName: "news",
+          position: 1,
+          pendingDeleteAt: pendingAt,
+        },
+      ],
+    );
+
+    expect(plan.categoryIdMap.get("guest-active")).toBe("guest-active");
+    expect(plan.replacedPendingTargetCategoryIds).toEqual(["target-pending"]);
+    expect(plan.moves).toEqual([
+      {
+        categoryId: "guest-active",
+        pendingDeleteAt: null,
+        position: 2,
+      },
+      {
+        categoryId: "guest-pending",
+        pendingDeleteAt: pendingAt,
+        position: 3,
+      },
+    ]);
+    expect(plan.orderedActiveCategoryIds).toEqual([
+      "target-active",
+      "guest-active",
+    ]);
   });
 
   it("gives non-null guest subscription metadata precedence", () => {
