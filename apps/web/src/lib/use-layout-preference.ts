@@ -7,10 +7,11 @@ import type { FeedLayout, FeedRowVariant } from "@/lib/layout-preference";
 import {
   isSplitUnavailable,
   layoutAnnouncement,
-  recordLayoutChangeIntent,
+  recordLayoutPreferenceSuccessIntent,
   resolveLayout,
   rowVariantFor,
   SPLIT_MEDIA_QUERY,
+  shouldAttemptLayoutUpdate,
 } from "@/lib/layout-preference";
 import {
   announcePreferenceChange,
@@ -109,13 +110,11 @@ export function useLayoutPreference(): LayoutPreference {
     onSuccess: (snapshot, input, context) => {
       queryClient.setQueryData(trpc.preferences.get.queryKey(), snapshot);
       announcePreferenceChange(ownerId, sourceId);
-      if (input.layout !== undefined && context?.previous) {
-        recordLayoutChangeIntent(
-          context.previous.layout,
-          input.layout,
-          recordLayoutChange,
-        );
-      }
+      recordLayoutPreferenceSuccessIntent(
+        context?.previous?.layout,
+        input.layout,
+        recordLayoutChange,
+      );
     },
   });
 
@@ -123,8 +122,16 @@ export function useLayoutPreference(): LayoutPreference {
     ...resolvedLayout,
     setLayout: (layout) => {
       const revision = preferences.data?.revision;
-      if (revision === undefined || layout === resolvedLayout.preferred) return;
-      if (updateMutation.isPending) return;
+      if (
+        !shouldAttemptLayoutUpdate(
+          revision,
+          resolvedLayout.preferred,
+          layout,
+          updateMutation.isPending,
+        )
+      ) {
+        return;
+      }
       updateMutation.mutate({ revision, layout });
     },
   };

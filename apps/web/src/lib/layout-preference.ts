@@ -50,3 +50,24 @@ export function recordLayoutChangeIntent(
     record();
   }
 }
+
+export function shouldAttemptLayoutUpdate(
+  revision: number | undefined,
+  currentPreferred: FeedLayout,
+  nextPreferred: FeedLayout,
+  isPending: boolean,
+): revision is number {
+  if (revision === undefined) return false;
+  if (nextPreferred === currentPreferred) return false;
+  if (isPending) return false;
+  return true;
+}
+
+export function recordLayoutPreferenceSuccessIntent(
+  previousLayout: FeedLayout | undefined,
+  submittedLayout: FeedLayout | undefined,
+  record: () => void,
+): void {
+  if (previousLayout === undefined || submittedLayout === undefined) return;
+  recordLayoutChangeIntent(previousLayout, submittedLayout, record);
+}

@@ -15,7 +15,10 @@ import {
   getScopeDetails,
 } from "@/lib/feed-items";
 import type { FeedRowVariant } from "@/lib/layout-preference";
-import { updateReadStateData } from "@/lib/read-state";
+import {
+  recordIndividualReadSuccessIntent,
+  updateReadStateData,
+} from "@/lib/read-state";
 import { useLayoutPreference } from "@/lib/use-layout-preference";
 import { usePreservedScroll } from "@/lib/use-preserved-scroll";
 import { queryClient, trpc } from "@/utils/trpc";
@@ -136,9 +139,7 @@ export function FeedItemList({
       setActionMessage(
         input.isRead ? "Item marked as read." : "Item marked as unread.",
       );
-      if (input.isRead) {
-        recordArticleRead();
-      }
+      recordIndividualReadSuccessIntent(input.isRead, recordArticleRead);
       broadcastReadStateChange();
     },
     onSettled: () => {

@@ -1,5 +1,10 @@
-import { describe, expect, it } from "vitest";
-import { updateReadStateData } from "./read-state";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import {
+  recordIndividualReadSuccessIntent,
+  updateReadStateData,
+} from "./read-state";
 
 const page = {
   items: [
@@ -37,5 +42,32 @@ describe("updateReadStateData", () => {
     const data = { pages: [page], pageParams: [undefined] };
     expect(updateReadStateData(data, "missing", true)).toEqual(data);
     expect(updateReadStateData(data, "item-b", true)).toEqual(data);
+  });
+});
+
+describe("recordIndividualReadSuccessIntent", () => {
+  it("emits one conversion event when an item is marked read", () => {
+    const record = vi.fn();
+    recordIndividualReadSuccessIntent(true, record);
+    expect(record).toHaveBeenCalledTimes(1);
+  });
+
+  it("emits nothing when an item is marked unread", () => {
+    const record = vi.fn();
+    recordIndividualReadSuccessIntent(false, record);
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it("leaves bulk mark-all success unwired", () => {
+    const source = readFileSync(
+      resolve(import.meta.dirname, "../components/feed-item-list.tsx"),
+      "utf8",
+    );
+    const markAllBlock = source.slice(
+      source.indexOf("markAllMutation"),
+      source.indexOf("const markAllAsRead"),
+    );
+    expect(markAllBlock).not.toContain("recordIndividualReadSuccessIntent");
+    expect(markAllBlock).not.toContain("recordArticleRead");
   });
 });
