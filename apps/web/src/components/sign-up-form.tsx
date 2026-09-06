@@ -10,6 +10,7 @@ import z from "zod";
 import { authClient } from "@/lib/auth-client";
 import { getAuthErrorMessage } from "@/lib/auth-errors";
 import { getSafeReturnPath } from "@/lib/return-path";
+import { buildSignUpPayload } from "@/lib/sign-up";
 
 import Loader from "./loader";
 
@@ -33,22 +34,15 @@ export default function SignUpForm({
     onSubmit: async ({ value }) => {
       setServerError(null);
 
-      await authClient.signUp.email(
-        {
-          email: value.email,
-          password: value.password,
-          name: value.name,
+      await authClient.signUp.email(buildSignUpPayload(value), {
+        onSuccess: () => {
+          router.history.push(getSafeReturnPath(returnTo));
+          toast.success("Sign up successful");
         },
-        {
-          onSuccess: () => {
-            router.history.push(getSafeReturnPath(returnTo));
-            toast.success("Sign up successful");
-          },
-          onError: (error) => {
-            setServerError(getAuthErrorMessage(error));
-          },
+        onError: (error) => {
+          setServerError(getAuthErrorMessage(error));
         },
-      );
+      });
     },
     validators: {
       onSubmit: z.object({
