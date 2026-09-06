@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createGuestConversionStore } from "./guest-conversion-state";
 
 class MapStorage {
@@ -20,6 +20,26 @@ class ThrowingStorage {
 
   setItem(): void {
     throw new Error("storage unavailable");
+  }
+}
+
+class FlakyReadStorage {
+  private readonly map = new Map<string, string>();
+  private failReads = false;
+
+  getItem(key: string): string | null {
+    if (this.failReads) {
+      throw new Error("storage unavailable");
+    }
+    return this.map.get(key) ?? null;
+  }
+
+  setItem(key: string, value: string): void {
+    this.map.set(key, value);
+  }
+
+  failSubsequentReads(): void {
+    this.failReads = true;
   }
 }
 
@@ -85,5 +105,38 @@ describe("guest conversion state", () => {
 
     expect(store.shouldShow("rotation-a")).toBe(false);
     expect(store.shouldShow("rotation-b")).toBe(true);
+  });
+
+  it("keeps dismissal when storage reads fail after successful writes", () => {
+    const storage = new FlakyReadStorage();
+    const store = createGuestConversionStore(storage);
+
+    store.record("flaky-owner", "layout-change");
+    store.dismiss("flaky-owner");
+    storage.failSubsequentReads();
+
+    store.record("flaky-owner", "article-read");
+    expect(store.shouldShow("flaky-owner")).toBe(false);
+  });
+
+  describe("default storage resolution", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      Reflect.deleteProperty(globalThis, "sessionStorage");
+    });
+
+    it("uses in-memory fallback when sessionStorage access throws", () => {
+      Object.defineProperty(globalThis, "sessionStorage", {
+        configurable: true,
+        get() {
+          throw new DOMException("Access denied", "SecurityError");
+        },
+      });
+
+      const store = createGuestConversionStore();
+
+      expect(() => store.record("secure-owner", "article-read")).not.toThrow();
+      expect(store.shouldShow("secure-owner")).toBe(true);
+    });
   });
 });

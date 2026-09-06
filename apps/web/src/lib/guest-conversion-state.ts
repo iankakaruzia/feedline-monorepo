@@ -48,11 +48,11 @@ function resolveStorage(
     return storage;
   }
 
-  if (typeof sessionStorage !== "undefined") {
-    return sessionStorage;
+  try {
+    return globalThis.sessionStorage;
+  } catch {
+    return undefined;
   }
-
-  return undefined;
 }
 
 function readState(
@@ -68,7 +68,9 @@ function readState(
   }
 
   try {
-    return parseState(storage.getItem(storageKey(ownerId)));
+    const state = parseState(storage.getItem(storageKey(ownerId)));
+    fallbackState.set(ownerId, state);
+    return state;
   } catch {
     fallbackOwners.add(ownerId);
     return fallbackState.get(ownerId) ?? defaultState();
@@ -80,13 +82,13 @@ function writeState(
   state: StoredState,
   storage: Pick<Storage, "getItem" | "setItem"> | undefined,
 ): void {
+  fallbackState.set(ownerId, state);
+
   if (fallbackOwners.has(ownerId)) {
-    fallbackState.set(ownerId, state);
     return;
   }
 
   if (!storage) {
-    fallbackState.set(ownerId, state);
     fallbackOwners.add(ownerId);
     return;
   }
@@ -95,7 +97,6 @@ function writeState(
     storage.setItem(storageKey(ownerId), JSON.stringify(state));
   } catch {
     fallbackOwners.add(ownerId);
-    fallbackState.set(ownerId, state);
   }
 }
 
