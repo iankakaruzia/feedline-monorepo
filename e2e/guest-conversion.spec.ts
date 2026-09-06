@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 
 const password = "correct horse battery staple";
 
@@ -11,12 +11,22 @@ process.env.CORS_ORIGIN ??= "http://localhost:3001";
 process.env.RESEND_API_KEY ??= "re_test_key";
 process.env.RESEND_FROM_EMAIL ??= "Feedline <auth@ikro.app>";
 
+async function expectVisibleFocusIndicator(locator: Locator) {
+  await expect(locator).toBeFocused();
+  expect(
+    await locator.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return style.outlineStyle !== "none" || style.boxShadow !== "none";
+    }),
+  ).toBe(true);
+}
+
 test("a guest can evaluate Feedline and keep their reading setup after sign-up", async ({
   browser,
 }) => {
   test.slow();
   const { db } = await import("../packages/db/src/index");
-  const context = await browser.newContext();
+  const context = await browser.newContext({ reducedMotion: "reduce" });
   const page = await context.newPage();
   const runId = randomUUID().replaceAll("-", "");
   const email = `guest-conversion-${runId}@example.com`;
@@ -32,6 +42,18 @@ test("a guest can evaluate Feedline and keep their reading setup after sign-up",
     await page.getByRole("button", { name: "Try as Guest" }).click();
     await expect(page).toHaveURL(/\/dashboard$/);
     await expect(page.getByRole("button", { name: "Guest" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Keep Your Reading Line" }),
+    ).toHaveCount(0);
+    await expect(page.getByRole("radio", { name: "Standard" })).toBeChecked();
+    await expect(
+      page.getByRole("radio", { name: "Compact" }),
+    ).not.toBeChecked();
+    expect(
+      await page.evaluate(
+        () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+      ),
+    ).toBe(true);
 
     guestOwnerId = await page.evaluate(async () => {
       const response = await fetch("http://localhost:3000/trpc/privateData", {
@@ -123,14 +145,42 @@ test("a guest can evaluate Feedline and keep their reading setup after sign-up",
     await navigation
       .getByRole("link", { name: "All Items", exact: true })
       .click();
-    await page.getByRole("radio", { name: "Compact" }).click();
-    await expect(page.getByRole("radio", { name: "Compact" })).toBeChecked();
+    const standardLayout = page.getByRole("radio", { name: "Standard" });
+    const compactLayout = page.getByRole("radio", { name: "Compact" });
+    await expect(standardLayout).toBeChecked();
+    const preferenceUpdate = page.waitForResponse(
+      (response) =>
+        response.url().includes("/trpc/preferences.update") &&
+        response.request().method() === "POST" &&
+        response.ok(),
+    );
+    await compactLayout.click();
+    await preferenceUpdate;
+    await expect(compactLayout).toBeChecked();
+    await expect(standardLayout).not.toBeChecked();
     await expect(
       page.getByRole("heading", { name: "Keep Your Reading Line" }),
     ).toBeVisible();
-    await expect(
-      page.getByRole("link", { name: "Create Account" }),
-    ).toHaveAttribute("href", /returnTo=%2Fdashboard/);
+    const promptCta = page.getByRole("link", { name: "Create Account" });
+    const promptDismiss = page.getByRole("button", {
+      name: "Dismiss account prompt",
+    });
+    await expect(promptCta).toHaveAttribute("href", /returnTo=%2Fdashboard/);
+    await expect(promptDismiss).toHaveAttribute(
+      "aria-label",
+      "Dismiss account prompt",
+    );
+    await expect(promptDismiss).toHaveAttribute("type", "button");
+    await expect(promptDismiss.locator("svg")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+    await promptCta.focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await expectVisibleFocusIndicator(promptCta);
+    await page.keyboard.press("Tab");
+    await expectVisibleFocusIndicator(promptDismiss);
     for (const width of [390, 1280]) {
       await page.setViewportSize({ width, height: 900 });
       await expect
@@ -140,12 +190,10 @@ test("a guest can evaluate Feedline and keep their reading setup after sign-up",
           ),
         )
         .toBe(true);
-      await expect(
-        page.getByRole("button", { name: "Dismiss account prompt" }),
-      ).toBeVisible();
+      await expect(promptDismiss).toBeVisible();
     }
 
-    await page.getByRole("button", { name: "Dismiss account prompt" }).click();
+    await promptDismiss.click();
     await expect(
       page.getByRole("heading", { name: "Keep Your Reading Line" }),
     ).toHaveCount(0);
@@ -185,9 +233,26 @@ test("a guest can evaluate Feedline and keep their reading setup after sign-up",
         .getByRole("listitem"),
     ).toHaveCount(19);
     await expect(page.getByLabel("Feed URL")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Add feed" })).toHaveCount(0);
+    await expect(page.getByLabel(/^Category for /)).toHaveCount(0);
+    await expect(page.getByLabel(/^Custom title for /)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Save feed" })).toHaveCount(
+      0,
+    );
     await expect(page.getByLabel("New category name")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /Retry/ })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /Remove/ })).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Create category" }),
+    ).toHaveCount(0);
+    await expect(page.getByLabel(/^Rename /)).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: /^Move (up|down) / }),
+    ).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Delete / })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Retry / })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Remove / })).toHaveCount(0);
+    await expect(page.getByLabel("Layout")).toHaveCount(0);
+    await expect(page.getByLabel("Refresh interval")).toHaveCount(0);
+    await expect(page.getByLabel("Timezone")).toHaveCount(0);
 
     for (const width of [390, 1280]) {
       await page.setViewportSize({ width, height: 900 });
