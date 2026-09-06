@@ -801,6 +801,27 @@ export function createFeedRepository(database: Database) {
         errorCategory: latestFailure.get(row.feedId)?.errorCategory ?? null,
       }));
     },
+    /**
+     * Of the given canonical URLs, the ones this owner already subscribes to.
+     * OPML preview uses it to flag entries before any network work happens.
+     */
+    async findSubscribedCanonicalUrls(input: {
+      ownerId: string;
+      canonicalUrls: string[];
+    }): Promise<string[]> {
+      if (input.canonicalUrls.length === 0) return [];
+      const rows = await database
+        .select({ canonicalUrl: feed.canonicalUrl })
+        .from(subscription)
+        .innerJoin(feed, eq(subscription.feedId, feed.id))
+        .where(
+          and(
+            eq(subscription.ownerId, input.ownerId),
+            inArray(feed.canonicalUrl, input.canonicalUrls),
+          ),
+        );
+      return rows.map((row) => row.canonicalUrl);
+    },
     async upsertFeed(input: UpsertFeedInput): Promise<UpsertFeedResult> {
       const canonicalUrl = normalizeCanonicalUrl(input.sourceUrl);
       if (!canonicalUrl) {

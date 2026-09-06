@@ -48,6 +48,7 @@ type Repository = {
     ownerId: string;
     sourceUrl: string;
     parsedFeed: ParsedFeed;
+    categoryId?: string | null;
   }): Promise<{
     feedId: string;
     subscriptionCreated: boolean;
@@ -69,6 +70,8 @@ export function createSubscriptionService(deps: {
     async subscribe(input: {
       ownerId: string;
       url: string;
+      /** Applied only when the subscription is created; a duplicate keeps its own. */
+      categoryId?: string | null;
     }): Promise<SubscriptionResult> {
       const result = await deps.gateway.fetch({ url: input.url });
       if (!result.ok) throw fetchError(result);
@@ -102,6 +105,7 @@ export function createSubscriptionService(deps: {
         ownerId: input.ownerId,
         sourceUrl,
         parsedFeed: parsed,
+        categoryId: input.categoryId ?? null,
       });
       const canonicalUrl = sourceUrl;
       return {

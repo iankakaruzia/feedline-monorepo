@@ -1,5 +1,6 @@
 import { protectedProcedure, publicProcedure, router } from "../index";
 import { ingestionRouter } from "./ingestion";
+import { opmlRouter } from "./opml";
 import { preferencesRouter } from "./preferences";
 
 export const appRouter = router({
@@ -15,5 +16,6 @@ export const appRouter = router({
   }),
   preferences: preferencesRouter,
   ingestion: ingestionRouter,
+  opml: opmlRouter,
 });
 export type AppRouter = typeof appRouter;
