@@ -34,6 +34,12 @@ export {
   normalizePlainTextSummary,
 } from "./normalize-content.js";
 export { parseFeed } from "./parse-feed.js";
+export type { OpmlEntry, OpmlParseResult } from "./parse-opml.js";
+export {
+  OPML_MAX_BYTES,
+  OPML_MAX_ENTRIES,
+  parseOpml,
+} from "./parse-opml.js";
 export type { RefreshFailureClass } from "./refresh-policy.js";
 export {
   calculateRetryAt,

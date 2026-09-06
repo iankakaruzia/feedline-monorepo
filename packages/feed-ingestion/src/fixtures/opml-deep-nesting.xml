@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0">
+  <head><title>Deep</title></head>
+  <body>
+    <outline text="Outer">
+      <outline type="rss" text="Outer Feed" xmlUrl="https://outer.example/feed.xml" />
+      <outline text="Middle">
+        <outline text="Inner">
+          <outline type="rss" text="Inner Feed" xmlUrl="https://inner.example/feed.xml" />
+        </outline>
+      </outline>
+    </outline>
+    <outline text="Hybrid" xmlUrl="https://hybrid.example/feed.xml">
+      <outline type="rss" text="Child of hybrid" xmlUrl="https://child.example/feed.xml" />
+    </outline>
+  </body>
+</opml>
