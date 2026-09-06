@@ -1,12 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
-import {
-  AlertCircle,
-  CheckCircle2,
-  RefreshCw,
-  TriangleAlert,
-} from "lucide-react";
+import { createFileRoute, useLocation } from "@tanstack/react-router";
+import { RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { FeedHealth, GuestFeedsView } from "@/components/guest-feeds-view";
+import { getGuestPresentation } from "@/lib/guest-presentation";
 import type { FeedLayout } from "@/lib/layout-preference";
 import { LAYOUT_OPTIONS } from "@/lib/layout-preference";
 import {
@@ -25,6 +22,7 @@ import {
   restoreCategoryOptimistically,
 } from "@/lib/preferences";
 import { retryStatusMessage } from "@/lib/refresh-status";
+import { buildCurrentReturnPath } from "@/lib/return-path";
 import {
   optimisticallyAssignCategory,
   optimisticallyRemoveSubscription,
@@ -40,67 +38,30 @@ export const Route = createFileRoute("/_auth/feeds")({
   component: RouteComponent,
 });
 
-function FeedHealth({
-  health,
-  lastSuccessfulFetchAt,
-  errorCategory,
-  likelyPermanentFailureAt,
-}: {
-  health: "active" | "stale" | "error";
-  lastSuccessfulFetchAt: Date | string | null;
-  errorCategory: string | null;
-  likelyPermanentFailureAt: Date | string | null;
-}) {
-  const details =
-    health === "active"
-      ? { label: "Active", className: "text-emerald-600", Icon: CheckCircle2 }
-      : health === "stale"
-        ? { label: "Stale", className: "text-amber-600", Icon: TriangleAlert }
-        : { label: "Error", className: "text-destructive", Icon: AlertCircle };
-  const failure =
-    health === "error"
-      ? likelyPermanentFailureAt
-        ? errorCategory === "not_found"
-          ? "Permanent 404 failure. This feed may no longer be available."
-          : "Permanent policy failure. Check the feed URL or access policy."
-        : errorCategory === "timeout"
-          ? "Temporary timeout. Automatic retry is scheduled."
-          : errorCategory === "network"
-            ? "Temporary network failure. Automatic retry is scheduled."
-            : errorCategory === "server_error"
-              ? "Temporary server error (5xx). Automatic retry is scheduled."
-              : errorCategory === "rate_limited"
-                ? "The feed asked us to slow down. Automatic retry is scheduled."
-                : errorCategory === "malformed_feed"
-                  ? "The feed response was malformed. Automatic retry is scheduled."
-                  : "Temporary feed failure. Automatic retry is scheduled."
-      : null;
+function RouteComponent() {
+  const { session } = Route.useRouteContext();
+  if (!session.data) return null;
+
+  const presentation = getGuestPresentation(session.data.user);
+
+  return presentation.isGuest ? <GuestFeedsRoute /> : <RegisteredFeedsView />;
+}
+
+function GuestFeedsRoute() {
+  const location = useLocation();
+  const subscriptions = useQuery(trpc.ingestion.subscriptions.queryOptions());
+  const health = useQuery(trpc.ingestion.health.queryOptions());
+
   return (
-    <div className="mt-2 grid gap-1 text-xs">
-      <span
-        className={`flex items-center gap-1 font-medium ${details.className}`}
-      >
-        <details.Icon aria-hidden="true" size={14} />
-        <span>{details.label}</span>
-      </span>
-      <span className="text-muted-foreground">
-        {lastSuccessfulFetchAt
-          ? `Last successful fetch: ${formatDate(lastSuccessfulFetchAt)}`
-          : "No successful fetch yet"}
-      </span>
-      {failure ? <span className="text-destructive">{failure}</span> : null}
-    </div>
+    <GuestFeedsView
+      health={health}
+      returnTo={buildCurrentReturnPath(location)}
+      subscriptions={subscriptions}
+    />
   );
 }
 
-function formatDate(value: Date | string) {
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(value));
-}
-
-function RouteComponent() {
+function RegisteredFeedsView() {
   const { session } = Route.useRouteContext();
   const queryClient = useQueryClient();
   const preferences = useQuery(trpc.preferences.get.queryOptions());

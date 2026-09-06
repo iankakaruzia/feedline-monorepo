@@ -1,4 +1,8 @@
-import { createDb } from "@feedline-monorepo/db";
+import {
+  createDb,
+  createGuestAccountTransferService,
+  type GuestAccountTransferService,
+} from "@feedline-monorepo/db";
 import * as schema from "@feedline-monorepo/db/schema/auth";
 import {
   createResendEmailSender,
@@ -30,7 +34,10 @@ function isDuplicateSignUpError(value: unknown) {
   return typeof code === "string" && DUPLICATE_SIGN_UP_CODES.has(code);
 }
 
-export function createAuth(dependencies?: { email?: TransactionalEmail }) {
+export function createAuth(dependencies?: {
+  email?: TransactionalEmail;
+  guestAccountTransfer?: GuestAccountTransferService;
+}) {
   const db = createDb();
   const email =
     dependencies?.email ??
@@ -38,6 +45,8 @@ export function createAuth(dependencies?: { email?: TransactionalEmail }) {
       apiKey: env.RESEND_API_KEY,
       from: env.RESEND_FROM_EMAIL,
     });
+  const guestAccountTransfer =
+    dependencies?.guestAccountTransfer ?? createGuestAccountTransferService(db);
 
   return betterAuth({
     database: drizzleAdapter(db, {
@@ -91,7 +100,25 @@ export function createAuth(dependencies?: { email?: TransactionalEmail }) {
         httpOnly: true,
       },
     },
-    plugins: [anonymous({ disableDeleteAnonymousUser: true })],
+    plugins: [
+      anonymous({
+        onLinkAccount: async ({ anonymousUser, newUser }) => {
+          try {
+            await guestAccountTransfer.transfer({
+              guestOwnerId: anonymousUser.user.id,
+              targetOwnerId: newUser.user.id,
+            });
+          } catch (error) {
+            console.error("Guest account transfer failed", {
+              guestOwnerId: anonymousUser.user.id,
+              targetOwnerId: newUser.user.id,
+              error,
+            });
+            throw error;
+          }
+        },
+      }),
+    ],
   });
 }
 

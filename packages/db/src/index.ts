@@ -16,6 +16,12 @@ export {
   SubscriptionNotFoundError,
 } from "./feed-repository";
 export {
+  createGuestAccountTransferService,
+  type GuestAccountTransferInput,
+  type GuestAccountTransferService,
+  type GuestTransferStep,
+} from "./guest-account-transfer";
+export {
   decodeItemCursor,
   encodeItemCursor,
   ITEM_PAGE_SIZE,

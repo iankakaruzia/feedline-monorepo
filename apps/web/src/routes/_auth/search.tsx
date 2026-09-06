@@ -4,7 +4,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { LoaderCircle, Search, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { z } from "zod";
-
+import { useGuestConversion } from "@/components/guest-conversion-provider";
 import { SearchFilterBar } from "@/components/search-filter-bar";
 import {
   SEARCH_ROW_INTRINSIC_SIZE,
@@ -12,6 +12,7 @@ import {
   SearchResultRow,
 } from "@/components/search-result-row";
 import { appendUniqueItems } from "@/lib/feed-items";
+import { recordIndividualReadSuccessIntent } from "@/lib/read-state";
 import {
   describeActiveFilters,
   resolveDateRange,
@@ -76,6 +77,7 @@ function setResultReadState<
 function SearchRoute() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
+  const { recordArticleRead } = useGuestConversion();
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(search.q ?? "");
@@ -161,6 +163,7 @@ function SearchRoute() {
       setActionMessage(
         input.isRead ? "Item marked as read." : "Item marked as unread.",
       );
+      recordIndividualReadSuccessIntent(input.isRead, recordArticleRead);
     },
     onSettled: () => {
       void queryClient.invalidateQueries({

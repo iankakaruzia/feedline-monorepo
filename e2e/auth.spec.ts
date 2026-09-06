@@ -31,7 +31,7 @@ test("guest mode resumes, isolates, and rotates sessions", async ({
   await expect(secondPage).toHaveURL(/\/dashboard$/);
   expect(await guestOwnerId(secondPage)).not.toBe(firstOwner);
 
-  await page.getByRole("button", { name: "Anonymous" }).click();
+  await page.getByRole("button", { name: "Guest" }).click();
   await page.getByRole("menuitem", { name: "Sign Out" }).click();
   await expect(page).toHaveURL(/\/$/);
   await page.getByRole("button", { name: "Try as Guest" }).click();

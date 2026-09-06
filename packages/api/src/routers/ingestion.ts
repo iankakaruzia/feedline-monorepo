@@ -14,7 +14,7 @@ import {
 } from "@feedline-monorepo/db";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { protectedProcedure, router } from "../index";
+import { protectedProcedure, registeredProcedure, router } from "../index";
 import {
   assignCategoryInputSchema,
   navigationResourceError,
@@ -124,7 +124,7 @@ export const ingestionRouter = router({
   navigation: protectedProcedure.query(({ ctx }) =>
     navigationRepository.getSnapshot(ctx.ownerId),
   ),
-  retry: protectedProcedure
+  retry: registeredProcedure
     .input(z.object({ subscriptionId: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
       const queued = await refreshRepository.retryFeed({
@@ -143,7 +143,7 @@ export const ingestionRouter = router({
         inProgress: queued === "in_progress",
       };
     }),
-  assignCategory: protectedProcedure
+  assignCategory: registeredProcedure
     .input(assignCategoryInputSchema)
     .mutation(async ({ ctx, input }) => {
       try {
@@ -159,7 +159,7 @@ export const ingestionRouter = router({
         throw error;
       }
     }),
-  updateSubscription: protectedProcedure
+  updateSubscription: registeredProcedure
     .input(updateSubscriptionInputSchema)
     .mutation(async ({ ctx, input }) => {
       try {
@@ -174,7 +174,7 @@ export const ingestionRouter = router({
         throw error;
       }
     }),
-  removeSubscription: protectedProcedure
+  removeSubscription: registeredProcedure
     .input(removeSubscriptionInputSchema)
     .mutation(async ({ ctx, input }) => {
       try {
@@ -189,7 +189,7 @@ export const ingestionRouter = router({
         throw error;
       }
     }),
-  subscribe: protectedProcedure
+  subscribe: registeredProcedure
     .input(z.object({ url: z.string() }))
     .mutation(async ({ ctx, input }) => {
       if (!ctx.feedFetchGateway) {

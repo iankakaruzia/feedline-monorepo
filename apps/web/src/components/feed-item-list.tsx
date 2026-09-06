@@ -7,6 +7,7 @@ import { LoaderCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { FeedItemRow, ROW_INTRINSIC_SIZE } from "@/components/feed-item-row";
+import { useGuestConversion } from "@/components/guest-conversion-provider";
 import { LayoutSwitcher } from "@/components/layout-switcher";
 import {
   appendUniqueItems,
@@ -14,7 +15,10 @@ import {
   getScopeDetails,
 } from "@/lib/feed-items";
 import type { FeedRowVariant } from "@/lib/layout-preference";
-import { updateReadStateData } from "@/lib/read-state";
+import {
+  recordIndividualReadSuccessIntent,
+  updateReadStateData,
+} from "@/lib/read-state";
 import { useLayoutPreference } from "@/lib/use-layout-preference";
 import { usePreservedScroll } from "@/lib/use-preserved-scroll";
 import { queryClient, trpc } from "@/utils/trpc";
@@ -41,6 +45,7 @@ export function FeedItemList({
   selectedItemId?: string;
 }) {
   const layout = useLayoutPreference();
+  const { recordArticleRead } = useGuestConversion();
   const navigation = useQuery(trpc.ingestion.navigation.queryOptions());
   const itemsOptions = trpc.ingestion.items.infiniteQueryOptions(
     { limit: PAGE_SIZE, ...destination },
@@ -134,6 +139,7 @@ export function FeedItemList({
       setActionMessage(
         input.isRead ? "Item marked as read." : "Item marked as unread.",
       );
+      recordIndividualReadSuccessIntent(input.isRead, recordArticleRead);
       broadcastReadStateChange();
     },
     onSettled: () => {

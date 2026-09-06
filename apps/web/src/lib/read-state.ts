@@ -40,3 +40,12 @@ export function updateReadStateData<T extends ReadStatePage, P>(
     pageParams: data.pageParams,
   };
 }
+
+export function recordIndividualReadSuccessIntent(
+  isRead: boolean,
+  record: () => void,
+): void {
+  if (isRead) {
+    record();
+  }
+}

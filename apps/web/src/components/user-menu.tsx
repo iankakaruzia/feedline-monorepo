@@ -9,15 +9,18 @@ import {
   DropdownMenuTrigger,
 } from "@feedline-monorepo/ui/components/dropdown-menu";
 import { Skeleton } from "@feedline-monorepo/ui/components/skeleton";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import { authClient } from "@/lib/auth-client";
 import { getAuthErrorMessage } from "@/lib/auth-errors";
+import { getGuestPresentation } from "@/lib/guest-presentation";
+import { buildCurrentReturnPath } from "@/lib/return-path";
 
 export default function UserMenu() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { data: session, isPending } = authClient.useSession();
   const [isSigningOut, setIsSigningOut] = useState(false);
 
@@ -33,18 +36,31 @@ export default function UserMenu() {
     );
   }
 
+  const presentation = getGuestPresentation(session.user);
+  const returnTo = buildCurrentReturnPath(location);
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         render={<Button className="min-h-11" variant="outline" />}
       >
-        {session.user.name}
+        {presentation.label}
       </DropdownMenuTrigger>
       <DropdownMenuContent className="bg-card">
         <DropdownMenuGroup>
-          <DropdownMenuLabel>My Account</DropdownMenuLabel>
+          <DropdownMenuLabel>
+            {presentation.isGuest ? "Guest Session" : "My Account"}
+          </DropdownMenuLabel>
           <DropdownMenuSeparator />
-          <DropdownMenuItem>{session.user.email}</DropdownMenuItem>
+          {presentation.isGuest ? (
+            <DropdownMenuItem
+              render={<Link search={{ returnTo }} to="/login" />}
+            >
+              Create Account
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem>{session.user.email}</DropdownMenuItem>
+          )}
           <DropdownMenuItem
             variant="destructive"
             disabled={isSigningOut}
@@ -66,7 +82,7 @@ export default function UserMenu() {
               });
             }}
           >
-            {isSigningOut ? "Signing Out..." : "Sign Out"}
+            {isSigningOut ? "Signing Out…" : "Sign Out"}
           </DropdownMenuItem>
         </DropdownMenuGroup>
       </DropdownMenuContent>

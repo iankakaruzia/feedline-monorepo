@@ -2,13 +2,16 @@ import { DEFAULT_PREFERENCES } from "@feedline-monorepo/api/preferences";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRouteContext } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { useGuestConversion } from "@/components/guest-conversion-provider";
 import type { FeedLayout, FeedRowVariant } from "@/lib/layout-preference";
 import {
   isSplitUnavailable,
   layoutAnnouncement,
+  recordLayoutPreferenceSuccessIntent,
   resolveLayout,
   rowVariantFor,
   SPLIT_MEDIA_QUERY,
+  shouldAttemptLayoutUpdate,
 } from "@/lib/layout-preference";
 import {
   announcePreferenceChange,
@@ -54,6 +57,7 @@ export function useLayoutPreference(): LayoutPreference {
   // Reading the session store again here makes the account menu close itself
   // whenever the extra fetch settles.
   const { session } = useRouteContext({ from: "/_auth" });
+  const { recordLayoutChange } = useGuestConversion();
   const ownerId = session.data?.user.id;
   const [sourceId] = useState(() => crypto.randomUUID());
   const resolvedLayout = useResolvedLayout();
@@ -103,9 +107,14 @@ export function useLayoutPreference(): LayoutPreference {
         });
       }
     },
-    onSuccess: (snapshot) => {
+    onSuccess: (snapshot, input, context) => {
       queryClient.setQueryData(trpc.preferences.get.queryKey(), snapshot);
       announcePreferenceChange(ownerId, sourceId);
+      recordLayoutPreferenceSuccessIntent(
+        context?.previous?.layout,
+        input.layout,
+        recordLayoutChange,
+      );
     },
   });
 
@@ -113,8 +122,16 @@ export function useLayoutPreference(): LayoutPreference {
     ...resolvedLayout,
     setLayout: (layout) => {
       const revision = preferences.data?.revision;
-      if (revision === undefined || layout === resolvedLayout.preferred) return;
-      if (updateMutation.isPending) return;
+      if (
+        !shouldAttemptLayoutUpdate(
+          revision,
+          resolvedLayout.preferred,
+          layout,
+          updateMutation.isPending,
+        )
+      ) {
+        return;
+      }
       updateMutation.mutate({ revision, layout });
     },
   };

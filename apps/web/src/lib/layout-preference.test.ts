@@ -1,10 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   isSplitUnavailable,
   LAYOUT_OPTIONS,
   layoutAnnouncement,
+  recordLayoutChangeIntent,
+  recordLayoutPreferenceSuccessIntent,
   resolveLayout,
   rowVariantFor,
+  shouldAttemptLayoutUpdate,
 } from "./layout-preference";
 
 describe("resolveLayout", () => {
@@ -66,5 +69,71 @@ describe("LAYOUT_OPTIONS", () => {
       "compact",
       "split",
     ]);
+  });
+});
+
+describe("recordLayoutChangeIntent", () => {
+  it("emits nothing when the preferred layout is unchanged", () => {
+    const record = vi.fn();
+    recordLayoutChangeIntent("standard", "standard", record);
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it("emits one conversion event when the preferred layout changes", () => {
+    const record = vi.fn();
+    recordLayoutChangeIntent("standard", "compact", record);
+    expect(record).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("shouldAttemptLayoutUpdate", () => {
+  it("returns false when revision is unavailable", () => {
+    expect(
+      shouldAttemptLayoutUpdate(undefined, "standard", "compact", false),
+    ).toBe(false);
+  });
+
+  it("returns false for an unchanged selection", () => {
+    expect(shouldAttemptLayoutUpdate(1, "standard", "standard", false)).toBe(
+      false,
+    );
+  });
+
+  it("returns false while a mutation is pending", () => {
+    expect(shouldAttemptLayoutUpdate(1, "standard", "compact", true)).toBe(
+      false,
+    );
+  });
+
+  it("returns true for a changed selection with a revision", () => {
+    expect(shouldAttemptLayoutUpdate(1, "standard", "compact", false)).toBe(
+      true,
+    );
+  });
+});
+
+describe("recordLayoutPreferenceSuccessIntent", () => {
+  it("emits one conversion event after a successful layout change", () => {
+    const record = vi.fn();
+    recordLayoutPreferenceSuccessIntent("standard", "compact", record);
+    expect(record).toHaveBeenCalledTimes(1);
+  });
+
+  it("emits nothing when the submitted layout is unchanged", () => {
+    const record = vi.fn();
+    recordLayoutPreferenceSuccessIntent("standard", "standard", record);
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it("emits nothing when the mutation did not include layout", () => {
+    const record = vi.fn();
+    recordLayoutPreferenceSuccessIntent("standard", undefined, record);
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it("emits nothing when the pre-mutation snapshot is missing", () => {
+    const record = vi.fn();
+    recordLayoutPreferenceSuccessIntent(undefined, "compact", record);
+    expect(record).not.toHaveBeenCalled();
   });
 });

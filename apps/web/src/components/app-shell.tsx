@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Menu, Search, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { GuestConversionPrompt } from "@/components/guest-conversion-prompt";
 import { ModeToggle } from "@/components/mode-toggle";
 import { NavigationSidebar } from "@/components/navigation-sidebar";
 import UserMenu from "@/components/user-menu";
@@ -48,7 +49,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="relative flex min-h-full flex-col bg-background">
       <header className="flex h-14 items-center justify-between border-b bg-background px-3">
-        <span className="font-semibold text-lg tracking-tight">Feedline</span>
+        <span
+          className="font-semibold text-lg tracking-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          data-app-shell-heading
+          tabIndex={-1}
+        >
+          Feedline
+        </span>
         <div className="flex items-center gap-2">
           <Link
             className="inline-flex min-h-11 items-center gap-2 rounded-md border px-2.5 text-muted-foreground text-sm transition-colors hover:bg-muted hover:text-foreground sm:px-3"
@@ -82,6 +89,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
         </div>
       </header>
+      <GuestConversionPrompt />
       <div className="flex min-h-0 flex-1 lg:flex-row">
         <NavigationSidebar
           navigation={navigation.data}
