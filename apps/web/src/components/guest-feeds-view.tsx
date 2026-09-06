@@ -2,7 +2,10 @@ import type { AppRouter } from "@feedline-monorepo/api/routers/index";
 import { Link } from "@tanstack/react-router";
 import type { inferRouterOutputs } from "@trpc/server";
 import { AlertCircle, CheckCircle2, TriangleAlert } from "lucide-react";
-import { getGuestHealthStatus } from "@/lib/guest-presentation";
+import {
+  getGuestHealthStatus,
+  getGuestSubscriptionsStatus,
+} from "@/lib/guest-presentation";
 
 type RouterOutputs = inferRouterOutputs<AppRouter>;
 type Subscriptions = RouterOutputs["ingestion"]["subscriptions"];
@@ -78,6 +81,11 @@ export function GuestFeedsView({
   returnTo: string;
 }) {
   const healthStatus = getGuestHealthStatus(health);
+  const subscriptionsStatus = getGuestSubscriptionsStatus({
+    isError: subscriptions.isError,
+    isPending: subscriptions.isPending,
+    subscriptionCount: subscriptions.data?.length,
+  });
 
   return (
     <div className="mx-auto max-w-3xl space-y-8 p-6">
@@ -128,13 +136,12 @@ export function GuestFeedsView({
           </p>
         ) : null}
         {healthStatus.kind === "error" ? (
-          <div
-            className="flex flex-wrap items-center gap-3"
-            role={healthStatus.role}
-          >
-            <p>{healthStatus.message}</p>
+          <div className="flex flex-wrap items-center gap-3">
+            {/* Only the message is announced; a control inside the alert
+                would be re-announced on every retry render. */}
+            <p role={healthStatus.role}>{healthStatus.message}</p>
             <button
-              className="rounded-md border px-3 py-2 text-sm"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border px-3 text-sm"
               onClick={() => void health.refetch()}
               type="button"
             >
@@ -143,13 +150,21 @@ export function GuestFeedsView({
           </div>
         ) : null}
 
-        {subscriptions.isPending ? (
-          <p aria-live="polite" role="status">
-            Loading curated feeds…
+        {subscriptionsStatus.kind === "loading" ? (
+          <p
+            aria-live={subscriptionsStatus.ariaLive}
+            role={subscriptionsStatus.role}
+          >
+            {subscriptionsStatus.message}
           </p>
         ) : null}
-        {subscriptions.isError ? (
-          <p role="alert">Unable to load curated feeds. Try again.</p>
+        {subscriptionsStatus.kind === "error" ? (
+          <p role={subscriptionsStatus.role}>{subscriptionsStatus.message}</p>
+        ) : null}
+        {subscriptionsStatus.kind === "empty" ? (
+          <p className="rounded-md border border-dashed p-3 text-muted-foreground text-sm">
+            {subscriptionsStatus.message}
+          </p>
         ) : null}
         {subscriptions.data?.length ? (
           <ul
@@ -196,14 +211,23 @@ export function GuestFeedsView({
         ) : null}
       </section>
 
-      <aside className="space-y-3 rounded-lg border bg-muted/40 p-5">
-        <h2 className="font-semibold text-lg">Make these feeds your own</h2>
+      <aside
+        aria-labelledby="guest-account-invitation-title"
+        className="space-y-3 rounded-lg border bg-muted/40 p-5"
+      >
+        <h2
+          className="font-semibold text-lg"
+          id="guest-account-invitation-title"
+        >
+          Make these feeds your own
+        </h2>
         <p className="text-muted-foreground text-sm">
           Create an account to add and organize permanent custom feeds, keep
           your current reading setup, and sync across devices.
         </p>
         <Link
           className="inline-flex min-h-11 items-center rounded-md bg-primary px-4 font-medium text-primary-foreground text-sm hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          data-guest-create-account
           search={{ returnTo }}
           to="/login"
         >

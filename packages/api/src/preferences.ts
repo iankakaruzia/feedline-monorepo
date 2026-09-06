@@ -66,6 +66,13 @@ export const preferencePatchSchema = z
     { message: "At least one preference field is required" },
   );
 
+export type PreferencePatch = z.infer<typeof preferencePatchSchema>;
+
+// Layout is the one preference a guest owns; everything else belongs to an account.
+export function isGuestWritablePreferencePatch(patch: PreferencePatch) {
+  return patch.refreshInterval === undefined && patch.timezone === undefined;
+}
+
 export type PreferenceCategory = {
   id: string;
   name: string;

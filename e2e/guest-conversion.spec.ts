@@ -43,7 +43,7 @@ test("a guest can evaluate Feedline and keep their reading setup after sign-up",
     await expect(page).toHaveURL(/\/dashboard$/);
     await expect(page.getByRole("button", { name: "Guest" })).toBeVisible();
     await expect(
-      page.getByRole("heading", { name: "Keep Your Reading Line" }),
+      page.getByRole("complementary", { name: "Keep Your Reading Line" }),
     ).toHaveCount(0);
     await expect(page.getByRole("radio", { name: "Standard" })).toBeChecked();
     await expect(
@@ -159,7 +159,7 @@ test("a guest can evaluate Feedline and keep their reading setup after sign-up",
     await expect(compactLayout).toBeChecked();
     await expect(standardLayout).not.toBeChecked();
     await expect(
-      page.getByRole("heading", { name: "Keep Your Reading Line" }),
+      page.getByRole("complementary", { name: "Keep Your Reading Line" }),
     ).toBeVisible();
     const promptCta = page.getByRole("link", { name: "Create Account" });
     const promptDismiss = page.getByRole("button", {
@@ -195,14 +195,14 @@ test("a guest can evaluate Feedline and keep their reading setup after sign-up",
 
     await promptDismiss.click();
     await expect(
-      page.getByRole("heading", { name: "Keep Your Reading Line" }),
+      page.getByRole("complementary", { name: "Keep Your Reading Line" }),
     ).toHaveCount(0);
     await page.reload();
     await expect(page.getByRole("radio", { name: "Compact" })).toBeChecked({
       timeout: 15_000,
     });
     await expect(
-      page.getByRole("heading", { name: "Keep Your Reading Line" }),
+      page.getByRole("complementary", { name: "Keep Your Reading Line" }),
     ).toHaveCount(0);
 
     await page.getByRole("link", { name: articleTitle }).click();
@@ -217,7 +217,7 @@ test("a guest can evaluate Feedline and keep their reading setup after sign-up",
       page.getByRole("button", { name: `Mark ${articleTitle} as unread` }),
     ).toBeVisible();
     await expect(
-      page.getByRole("heading", { name: "Keep Your Reading Line" }),
+      page.getByRole("complementary", { name: "Keep Your Reading Line" }),
     ).toHaveCount(0);
 
     await navigation.getByRole("link", { name: "Feeds", exact: true }).click();

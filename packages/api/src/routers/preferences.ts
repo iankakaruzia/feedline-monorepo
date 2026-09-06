@@ -10,12 +10,18 @@ import {
 import { TRPCError } from "@trpc/server";
 import { and, asc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { categoryMutationError } from "../category-errors";
-import { protectedProcedure, router } from "../index";
+import {
+  guestReadOnlyError,
+  protectedProcedure,
+  registeredProcedure,
+  router,
+} from "../index";
 import {
   assertCompleteCategoryOrder,
   buildPreferenceSnapshot,
   categoryIdMutationSchema,
   createCategorySchema,
+  isGuestWritablePreferencePatch,
   normalizeCategoryName,
   type PreferenceCategory,
   PreferenceConflictError,
@@ -127,7 +133,7 @@ export async function finalizeExpiredCategories() {
 export const preferencesRouter = router({
   get: protectedProcedure.query(({ ctx }) => readSnapshot(ctx.ownerId)),
 
-  createCategory: protectedProcedure
+  createCategory: registeredProcedure
     .input(createCategorySchema)
     .mutation(async ({ ctx, input }) => {
       await finalizeExpiredCategories();
@@ -176,7 +182,7 @@ export const preferencesRouter = router({
       }
     }),
 
-  renameCategory: protectedProcedure
+  renameCategory: registeredProcedure
     .input(renameCategorySchema)
     .mutation(async ({ ctx, input }) => {
       await finalizeExpiredCategories();
@@ -211,7 +217,7 @@ export const preferencesRouter = router({
       }
     }),
 
-  requestDeleteCategory: protectedProcedure
+  requestDeleteCategory: registeredProcedure
     .input(categoryIdMutationSchema)
     .mutation(async ({ ctx, input }) => {
       await finalizeExpiredCategories();
@@ -242,7 +248,7 @@ export const preferencesRouter = router({
       }
     }),
 
-  undoDeleteCategory: protectedProcedure
+  undoDeleteCategory: registeredProcedure
     .input(categoryIdMutationSchema)
     .mutation(async ({ ctx, input }) => {
       await finalizeExpiredCategories();
@@ -279,6 +285,9 @@ export const preferencesRouter = router({
   update: protectedProcedure
     .input(preferencePatchSchema)
     .mutation(async ({ ctx, input }) => {
+      if (ctx.isGuest && !isGuestWritablePreferencePatch(input)) {
+        throw guestReadOnlyError();
+      }
       await finalizeExpiredCategories();
       try {
         return await db.transaction(async (tx) => {
@@ -351,7 +360,7 @@ export const preferencesRouter = router({
       }
     }),
 
-  reorderCategories: protectedProcedure
+  reorderCategories: registeredProcedure
     .input(reorderCategoriesSchema)
     .mutation(async ({ ctx, input }) => {
       await finalizeExpiredCategories();

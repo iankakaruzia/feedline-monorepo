@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   assertDistinctOwners,
   isDefaultUserPreference,
-  mergeReadStateValues,
   mergeSubscriptionValues,
   planCategoryTransfer,
 } from "./guest-account-transfer";
@@ -170,32 +169,6 @@ describe("guest account transfer helpers", () => {
         { categoryId: null, customTitle: null, refreshInterval: 1800 },
       ).refreshInterval,
     ).toBe(1800);
-  });
-
-  it("merges read state with OR and latest dates", () => {
-    const guestReadAt = new Date("2026-09-01T10:00:00Z");
-    const targetReadAt = new Date("2026-09-01T09:00:00Z");
-    const guestUpdatedAt = new Date("2026-09-01T11:00:00Z");
-    const targetUpdatedAt = new Date("2026-09-01T12:00:00Z");
-
-    expect(
-      mergeReadStateValues(
-        {
-          isRead: false,
-          readAt: targetReadAt,
-          updatedAt: targetUpdatedAt,
-        },
-        {
-          isRead: true,
-          readAt: guestReadAt,
-          updatedAt: guestUpdatedAt,
-        },
-      ),
-    ).toEqual({
-      isRead: true,
-      readAt: guestReadAt,
-      updatedAt: targetUpdatedAt,
-    });
   });
 
   it("recognizes only fully default persisted preferences", () => {

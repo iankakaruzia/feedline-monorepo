@@ -151,30 +151,6 @@ function guestRefreshIntervalWins(target: number, guest: number) {
   return guest !== 0 && (target === 0 || guest < target);
 }
 
-type ReadStateMergeValue = {
-  isRead: boolean;
-  readAt: Date | null;
-  updatedAt: Date;
-};
-
-export function mergeReadStateValues(
-  target: ReadStateMergeValue,
-  guest: ReadStateMergeValue,
-): ReadStateMergeValue {
-  return {
-    isRead: target.isRead || guest.isRead,
-    readAt: latestDate(target.readAt, guest.readAt),
-    updatedAt:
-      target.updatedAt >= guest.updatedAt ? target.updatedAt : guest.updatedAt,
-  };
-}
-
-function latestDate(left: Date | null, right: Date | null) {
-  if (left === null) return right;
-  if (right === null) return left;
-  return left >= right ? left : right;
-}
-
 type UserPreferenceValue = {
   layout: string;
   refreshInterval: number;

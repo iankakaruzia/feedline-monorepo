@@ -40,3 +40,40 @@ export function getGuestHealthStatus({
 
   return { kind: "ready" as const };
 }
+
+export function getGuestSubscriptionsStatus({
+  isError,
+  isPending,
+  subscriptionCount,
+}: {
+  isError: boolean;
+  isPending: boolean;
+  subscriptionCount: number | undefined;
+}) {
+  if (isPending) {
+    return {
+      ariaLive: "polite" as const,
+      kind: "loading" as const,
+      message: "Loading curated feeds…",
+      role: "status" as const,
+    };
+  }
+
+  if (isError) {
+    return {
+      kind: "error" as const,
+      message: "Unable to load curated feeds. Try again.",
+      role: "alert" as const,
+    };
+  }
+
+  if (subscriptionCount === 0) {
+    return {
+      kind: "empty" as const,
+      message:
+        "No curated feeds are available right now. Create an account to add your own feeds.",
+    };
+  }
+
+  return { kind: "ready" as const };
+}

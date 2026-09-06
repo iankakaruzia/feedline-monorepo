@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createGuestConversionStore,
+  GUEST_PROMPT_DISMISS_FOCUS_SELECTORS,
+  restoreFocusAfterGuestPromptDismiss,
   shouldShowGuestConversionPrompt,
 } from "./guest-conversion-state";
 
@@ -181,5 +183,52 @@ describe("guest conversion state", () => {
       expect(() => store.record("secure-owner", "article-read")).not.toThrow();
       expect(store.shouldShow("secure-owner")).toBe(true);
     });
+  });
+});
+
+describe("guest prompt dismissal focus", () => {
+  function createRoot(present: Record<string, { isConnected: boolean }>) {
+    const focused: string[] = [];
+    return {
+      focused,
+      querySelector(selectors: string) {
+        const candidate = present[selectors];
+        if (!candidate) return null;
+        return {
+          isConnected: candidate.isConnected,
+          focus: () => focused.push(selectors),
+        };
+      },
+    };
+  }
+
+  it("prefers a persistent Create Account link", () => {
+    const [createAccount, shellHeading] = GUEST_PROMPT_DISMISS_FOCUS_SELECTORS;
+    const root = createRoot({
+      [createAccount]: { isConnected: true },
+      [shellHeading]: { isConnected: true },
+    });
+
+    expect(restoreFocusAfterGuestPromptDismiss(root)).toBe(createAccount);
+    expect(root.focused).toEqual([createAccount]);
+  });
+
+  it("falls back to the shell heading when no Create Account link is rendered", () => {
+    const [, shellHeading] = GUEST_PROMPT_DISMISS_FOCUS_SELECTORS;
+    const root = createRoot({ [shellHeading]: { isConnected: true } });
+
+    expect(restoreFocusAfterGuestPromptDismiss(root)).toBe(shellHeading);
+    expect(root.focused).toEqual([shellHeading]);
+  });
+
+  it("skips detached candidates and focuses nothing when none remain", () => {
+    const [createAccount, shellHeading] = GUEST_PROMPT_DISMISS_FOCUS_SELECTORS;
+    const root = createRoot({
+      [createAccount]: { isConnected: false },
+      [shellHeading]: { isConnected: false },
+    });
+
+    expect(restoreFocusAfterGuestPromptDismiss(root)).toBeNull();
+    expect(root.focused).toEqual([]);
   });
 });

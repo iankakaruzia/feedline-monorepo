@@ -21,6 +21,31 @@ const defaultState = (): StoredState => ({
 const fallbackState = new Map<string, StoredState>();
 const fallbackOwners = new Set<string>();
 
+// Dismissing removes the prompt and its own controls, so focus lands on the
+// nearest equivalent action that outlives the prompt, ordered by usefulness.
+export const GUEST_PROMPT_DISMISS_FOCUS_SELECTORS = [
+  "[data-guest-create-account]",
+  "[data-app-shell-heading]",
+] as const;
+
+type GuestPromptFocusTarget = {
+  isConnected: boolean;
+  focus(): void;
+};
+
+export function restoreFocusAfterGuestPromptDismiss(root: {
+  querySelector(selectors: string): GuestPromptFocusTarget | null;
+}): string | null {
+  for (const selector of GUEST_PROMPT_DISMISS_FOCUS_SELECTORS) {
+    const target = root.querySelector(selector);
+    if (target?.isConnected) {
+      target.focus();
+      return selector;
+    }
+  }
+  return null;
+}
+
 export function shouldShowGuestConversionPrompt({
   isGuest,
   ownerId,

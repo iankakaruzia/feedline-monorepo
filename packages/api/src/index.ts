@@ -50,3 +50,17 @@ export const protectedProcedure = t.procedure.use(({ ctx, next }) => {
     },
   });
 });
+
+export function guestReadOnlyError() {
+  return new TRPCError({
+    code: "FORBIDDEN",
+    message: "Create an account to manage feeds and reading preferences.",
+  });
+}
+
+// Guests browse and read the curated collection but own no feed configuration,
+// so every management mutation goes through here instead of repeating the check.
+export const registeredProcedure = protectedProcedure.use(({ ctx, next }) => {
+  if (ctx.isGuest) throw guestReadOnlyError();
+  return next();
+});

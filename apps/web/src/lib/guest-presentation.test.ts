@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   getGuestHealthStatus,
   getGuestPresentation,
+  getGuestSubscriptionsStatus,
 } from "./guest-presentation";
 
 describe("guest presentation", () => {
@@ -44,5 +45,60 @@ describe("guest feed health status", () => {
       message: "Unable to load feed health.",
       role: "alert",
     });
+  });
+});
+
+describe("guest curated feed list status", () => {
+  it("announces loading before any data arrives", () => {
+    expect(
+      getGuestSubscriptionsStatus({
+        isError: false,
+        isPending: true,
+        subscriptionCount: undefined,
+      }),
+    ).toEqual({
+      ariaLive: "polite",
+      kind: "loading",
+      message: "Loading curated feeds…",
+      role: "status",
+    });
+  });
+
+  it("reports a failed load", () => {
+    expect(
+      getGuestSubscriptionsStatus({
+        isError: true,
+        isPending: false,
+        subscriptionCount: undefined,
+      }),
+    ).toEqual({
+      kind: "error",
+      message: "Unable to load curated feeds. Try again.",
+      role: "alert",
+    });
+  });
+
+  it("explains an empty curated collection instead of rendering nothing", () => {
+    expect(
+      getGuestSubscriptionsStatus({
+        isError: false,
+        isPending: false,
+        subscriptionCount: 0,
+      }),
+    ).toEqual({
+      kind: "empty",
+      message:
+        "No curated feeds are available right now. Create an account to add your own feeds.",
+    });
+  });
+
+  it("reports a ready list when feeds are present", () => {
+    expect(
+      getGuestSubscriptionsStatus({
+        isError: false,
+        isPending: false,
+        subscriptionCount: 19,
+      }),
+    ).toEqual({ kind: "ready" });
   });
 });
