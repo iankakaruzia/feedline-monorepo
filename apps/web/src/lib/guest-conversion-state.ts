@@ -21,6 +21,18 @@ const defaultState = (): StoredState => ({
 const fallbackState = new Map<string, StoredState>();
 const fallbackOwners = new Set<string>();
 
+export function shouldShowGuestConversionPrompt({
+  isGuest,
+  ownerId,
+  visibleOwnerId,
+}: {
+  isGuest: boolean;
+  ownerId: string | undefined;
+  visibleOwnerId: string | null;
+}): boolean {
+  return isGuest && Boolean(ownerId) && visibleOwnerId === ownerId;
+}
+
 function storageKey(ownerId: string): string {
   return `${STORAGE_KEY_PREFIX}${ownerId}`;
 }

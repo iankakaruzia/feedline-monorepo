@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createGuestConversionStore } from "./guest-conversion-state";
+import {
+  createGuestConversionStore,
+  shouldShowGuestConversionPrompt,
+} from "./guest-conversion-state";
 
 class MapStorage {
   private readonly map = new Map<string, string>();
@@ -44,6 +47,35 @@ class FlakyReadStorage {
 }
 
 describe("guest conversion state", () => {
+  describe("prompt visibility", () => {
+    it("suppresses stored guest visibility for a registered session", () => {
+      expect(
+        shouldShowGuestConversionPrompt({
+          isGuest: false,
+          ownerId: "converted-user",
+          visibleOwnerId: "converted-user",
+        }),
+      ).toBe(false);
+    });
+
+    it("suppresses stale visibility across guest owner transitions", () => {
+      expect(
+        shouldShowGuestConversionPrompt({
+          isGuest: true,
+          ownerId: "guest-b",
+          visibleOwnerId: "guest-a",
+        }),
+      ).toBe(false);
+      expect(
+        shouldShowGuestConversionPrompt({
+          isGuest: true,
+          ownerId: "guest-b",
+          visibleOwnerId: "guest-b",
+        }),
+      ).toBe(true);
+    });
+  });
+
   it("shows after the first qualifying milestone and stays dismissed", () => {
     const storage = new MapStorage();
     const store = createGuestConversionStore(storage);

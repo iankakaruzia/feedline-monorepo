@@ -7,7 +7,10 @@ import {
   useMemo,
   useState,
 } from "react";
-import { createGuestConversionStore } from "@/lib/guest-conversion-state";
+import {
+  createGuestConversionStore,
+  shouldShowGuestConversionPrompt,
+} from "@/lib/guest-conversion-state";
 
 type GuestConversionContextValue = {
   recordArticleRead(): void;
@@ -28,28 +31,35 @@ export function GuestConversionProvider({
   const ownerId = session.data?.user.id;
   const isGuest = session.data?.user.isAnonymous === true;
   const [store] = useState(() => createGuestConversionStore());
-  const [isPromptVisible, setIsPromptVisible] = useState(false);
+  const [visibleOwnerId, setVisibleOwnerId] = useState<string | null>(null);
+  const isPromptVisible = shouldShowGuestConversionPrompt({
+    isGuest,
+    ownerId,
+    visibleOwnerId,
+  });
 
   useEffect(() => {
-    setIsPromptVisible(isGuest && ownerId ? store.shouldShow(ownerId) : false);
+    setVisibleOwnerId(
+      isGuest && ownerId && store.shouldShow(ownerId) ? ownerId : null,
+    );
   }, [isGuest, ownerId, store]);
 
   const recordArticleRead = useCallback(() => {
     if (!isGuest || !ownerId) return;
     store.record(ownerId, "article-read");
-    setIsPromptVisible(store.shouldShow(ownerId));
+    setVisibleOwnerId(store.shouldShow(ownerId) ? ownerId : null);
   }, [isGuest, ownerId, store]);
 
   const recordLayoutChange = useCallback(() => {
     if (!isGuest || !ownerId) return;
     store.record(ownerId, "layout-change");
-    setIsPromptVisible(store.shouldShow(ownerId));
+    setVisibleOwnerId(store.shouldShow(ownerId) ? ownerId : null);
   }, [isGuest, ownerId, store]);
 
   const dismissPrompt = useCallback(() => {
     if (!isGuest || !ownerId) return;
     store.dismiss(ownerId);
-    setIsPromptVisible(false);
+    setVisibleOwnerId(null);
   }, [isGuest, ownerId, store]);
 
   const value = useMemo(
