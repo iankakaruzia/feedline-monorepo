@@ -2,6 +2,7 @@ import type { AppRouter } from "@feedline-monorepo/api/routers/index";
 import { Link } from "@tanstack/react-router";
 import type { inferRouterOutputs } from "@trpc/server";
 import { AlertCircle, CheckCircle2, TriangleAlert } from "lucide-react";
+import { getGuestHealthStatus } from "@/lib/guest-presentation";
 
 type RouterOutputs = inferRouterOutputs<AppRouter>;
 type Subscriptions = RouterOutputs["ingestion"]["subscriptions"];
@@ -73,9 +74,11 @@ export function GuestFeedsView({
   returnTo,
 }: {
   subscriptions: QueryResult<Subscriptions>;
-  health: QueryResult<Health>;
+  health: QueryResult<Health> & { refetch: () => Promise<unknown> };
   returnTo: string;
 }) {
+  const healthStatus = getGuestHealthStatus(health);
+
   return (
     <div className="mx-auto max-w-3xl space-y-8 p-6">
       <header>
@@ -118,6 +121,26 @@ export function GuestFeedsView({
               ))}
             </div>
           </section>
+        ) : null}
+        {healthStatus.kind === "loading" ? (
+          <p aria-live={healthStatus.ariaLive} role={healthStatus.role}>
+            {healthStatus.message}
+          </p>
+        ) : null}
+        {healthStatus.kind === "error" ? (
+          <div
+            className="flex flex-wrap items-center gap-3"
+            role={healthStatus.role}
+          >
+            <p>{healthStatus.message}</p>
+            <button
+              className="rounded-md border px-3 py-2 text-sm"
+              onClick={() => void health.refetch()}
+              type="button"
+            >
+              {healthStatus.actionLabel}
+            </button>
+          </div>
         ) : null}
 
         {subscriptions.isPending ? (

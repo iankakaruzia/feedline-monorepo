@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { getGuestPresentation } from "./guest-presentation";
+import {
+  getGuestHealthStatus,
+  getGuestPresentation,
+} from "./guest-presentation";
 
 describe("guest presentation", () => {
   it("labels explicitly anonymous sessions as guests", () => {
@@ -20,6 +23,26 @@ describe("guest presentation", () => {
     expect(getGuestPresentation({ id: "user", name: "Guest" })).toEqual({
       isGuest: false,
       label: "Guest",
+    });
+  });
+});
+
+describe("guest feed health status", () => {
+  it("provides an accessible loading message", () => {
+    expect(getGuestHealthStatus({ isError: false, isPending: true })).toEqual({
+      ariaLive: "polite",
+      kind: "loading",
+      message: "Loading feed health…",
+      role: "status",
+    });
+  });
+
+  it("provides an actionable error message", () => {
+    expect(getGuestHealthStatus({ isError: true, isPending: false })).toEqual({
+      actionLabel: "Try again",
+      kind: "error",
+      message: "Unable to load feed health.",
+      role: "alert",
     });
   });
 });
