@@ -20,6 +20,24 @@ describe("guest presentation", () => {
     });
   });
 
+  it("falls back to a readable label when the account name is blank", () => {
+    expect(getGuestPresentation({ id: "user", name: "  " })).toEqual({
+      isGuest: false,
+      label: "Account",
+    });
+    expect(getGuestPresentation({ id: "user", name: null })).toEqual({
+      isGuest: false,
+      label: "Account",
+    });
+  });
+
+  it("trims surrounding whitespace from the account name", () => {
+    expect(getGuestPresentation({ id: "user", name: "  Ada  " })).toEqual({
+      isGuest: false,
+      label: "Ada",
+    });
+  });
+
   it("does not infer guest status from the account name", () => {
     expect(getGuestPresentation({ id: "user", name: "Guest" })).toEqual({
       isGuest: false,

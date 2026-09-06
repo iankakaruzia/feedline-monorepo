@@ -103,10 +103,19 @@ export function createAuth(dependencies?: {
     plugins: [
       anonymous({
         onLinkAccount: async ({ anonymousUser, newUser }) => {
-          await guestAccountTransfer.transfer({
-            guestOwnerId: anonymousUser.user.id,
-            targetOwnerId: newUser.user.id,
-          });
+          try {
+            await guestAccountTransfer.transfer({
+              guestOwnerId: anonymousUser.user.id,
+              targetOwnerId: newUser.user.id,
+            });
+          } catch (error) {
+            console.error("Guest account transfer failed", {
+              guestOwnerId: anonymousUser.user.id,
+              targetOwnerId: newUser.user.id,
+              error,
+            });
+            throw error;
+          }
         },
       }),
     ],

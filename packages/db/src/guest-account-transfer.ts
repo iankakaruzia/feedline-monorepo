@@ -257,17 +257,21 @@ export function createGuestAccountTransferService(
             asc(subscription.id),
           )
           .for("update");
+        // Only the guest rows need locking: they are copied and then deleted,
+        // so a concurrent write between those steps would be lost. The target
+        // rows are locked by the ON CONFLICT merges below, and locking a
+        // registered account's full history here would block its own reads.
         await tx
           .select()
           .from(itemReadState)
-          .where(inArray(itemReadState.ownerId, ownerIds))
-          .orderBy(asc(itemReadState.ownerId), asc(itemReadState.itemId))
+          .where(eq(itemReadState.ownerId, guestOwnerId))
+          .orderBy(asc(itemReadState.itemId))
           .for("update");
         await tx
           .select()
           .from(bookmark)
-          .where(inArray(bookmark.ownerId, ownerIds))
-          .orderBy(asc(bookmark.ownerId), asc(bookmark.itemId))
+          .where(eq(bookmark.ownerId, guestOwnerId))
+          .orderBy(asc(bookmark.itemId))
           .for("update");
         const lockedActivities = await tx
           .select()

@@ -9,7 +9,7 @@ export function getGuestPresentation(session: PresentationSession) {
 
   return {
     isGuest,
-    label: isGuest ? "Guest" : (session.name ?? ""),
+    label: isGuest ? "Guest" : session.name?.trim() || "Account",
   };
 }
 
