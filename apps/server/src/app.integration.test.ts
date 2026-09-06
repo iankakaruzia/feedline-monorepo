@@ -6,7 +6,10 @@ import { user } from "@feedline-monorepo/db/schema/auth";
 import {
   category,
   feed,
+  feedItem,
+  itemReadState,
   subscription,
+  userPreference,
 } from "@feedline-monorepo/db/schema/data-model";
 import { describe, expect, it, vi } from "vitest";
 
@@ -125,6 +128,23 @@ function authRequest(path: string, init?: RequestInit) {
       ...init?.headers,
     },
   });
+}
+
+function authInstanceRequest(
+  authInstance: ReturnType<typeof createAuth>,
+  path: string,
+  init?: RequestInit,
+) {
+  return authInstance.handler(
+    new Request(`http://localhost:3000${path}`, {
+      ...init,
+      headers: {
+        origin: "http://localhost:3001",
+        "content-type": "application/json",
+        ...init?.headers,
+      },
+    }),
+  );
 }
 
 function sessionCookie(response: Response) {
@@ -589,7 +609,7 @@ describe("email/password authentication", () => {
     );
   });
 
-  it("retains guest-owned rows when linking an anonymous account", async () => {
+  it("transfers guest data when linking an anonymous account through sign-up", async () => {
     const anonymousResponse = await authRequest("/api/auth/sign-in/anonymous", {
       method: "POST",
       body: JSON.stringify({}),
@@ -606,6 +626,34 @@ describe("email/password authentication", () => {
       position: 1,
     };
     await db.insert(category).values(guestCategory);
+    const feedId = randomUUID();
+    const itemId = randomUUID();
+    await db.insert(feed).values({
+      id: feedId,
+      canonicalUrl: `https://linked-sign-up.example/${feedId}`,
+      title: "Linked sign-up feed",
+    });
+    await db.insert(feedItem).values({
+      id: itemId,
+      feedId,
+      identityKind: "guid",
+      identityValue: `linked-sign-up-${itemId}`,
+      title: "Linked sign-up item",
+    });
+    await db.insert(itemReadState).values({
+      ownerId: anonymousSession.user.id,
+      itemId,
+      isRead: true,
+      readAt: new Date("2026-09-06T12:00:00Z"),
+      operationId: randomUUID(),
+    });
+    await db.insert(userPreference).values({
+      ownerId: anonymousSession.user.id,
+      layout: "split",
+      refreshInterval: 300,
+      timezone: "America/Sao_Paulo",
+      revision: 4,
+    });
 
     const email = `linked-${randomUUID()}@example.com`;
     const signUpResponse = await authRequest("/api/auth/sign-up/email", {
@@ -617,6 +665,9 @@ describe("email/password authentication", () => {
       }),
       headers: { cookie: cookie ?? "" },
     });
+    const linkedUser = (await signUpResponse.clone().json()) as {
+      user: { id: string };
+    };
 
     expect(signUpResponse.status).toBe(200);
     expect(
@@ -624,8 +675,146 @@ describe("email/password authentication", () => {
         where: (fields, operators) =>
           operators.eq(fields.id, anonymousSession.user.id),
       }),
+    ).toBeUndefined();
+    expect(
+      await db.query.category.findFirst({
+        where: (fields, operators) => operators.eq(fields.id, guestCategory.id),
+      }),
     ).toMatchObject({
-      id: anonymousSession.user.id,
+      id: guestCategory.id,
+      name: guestCategory.name,
+      normalizedName: guestCategory.normalizedName,
+      ownerId: linkedUser.user.id,
+      position: 0,
+    });
+    expect(
+      await db.query.userPreference.findFirst({
+        where: (fields, operators) =>
+          operators.eq(fields.ownerId, linkedUser.user.id),
+      }),
+    ).toMatchObject({
+      ownerId: linkedUser.user.id,
+      layout: "split",
+      refreshInterval: 300,
+      timezone: "America/Sao_Paulo",
+      revision: 1,
+    });
+    expect(
+      await db.query.itemReadState.findFirst({
+        where: (fields, operators) =>
+          operators.and(
+            operators.eq(fields.ownerId, linkedUser.user.id),
+            operators.eq(fields.itemId, itemId),
+          ),
+      }),
+    ).toMatchObject({
+      ownerId: linkedUser.user.id,
+      itemId,
+      isRead: true,
+    });
+  });
+
+  it("transfers guest data when linking an anonymous account through sign-in", async () => {
+    const email = `linked-sign-in-${randomUUID()}@example.com`;
+    const password = "correct horse battery staple";
+    const registeredResponse = await authRequest("/api/auth/sign-up/email", {
+      method: "POST",
+      body: JSON.stringify({ name: "Existing User", email, password }),
+    });
+    const registeredUser = (await registeredResponse.clone().json()) as {
+      user: { id: string };
+    };
+    const anonymousResponse = await authRequest("/api/auth/sign-in/anonymous", {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+    const anonymousCookie = sessionCookie(anonymousResponse);
+    const anonymousUser = (await anonymousResponse.clone().json()) as {
+      user: { id: string };
+    };
+    const guestCategory = {
+      id: randomUUID(),
+      ownerId: anonymousUser.user.id,
+      name: "Guest Sign In",
+      normalizedName: `guest-sign-in-${randomUUID()}`,
+      position: 0,
+    };
+    await db.insert(category).values(guestCategory);
+
+    const signInResponse = await authRequest("/api/auth/sign-in/email", {
+      method: "POST",
+      headers: { cookie: anonymousCookie ?? "" },
+      body: JSON.stringify({ email, password }),
+    });
+
+    expect(signInResponse.status).toBe(200);
+    expect(
+      await db.query.user.findFirst({
+        where: (fields, operators) =>
+          operators.eq(fields.id, anonymousUser.user.id),
+      }),
+    ).toBeUndefined();
+    expect(
+      await db.query.category.findFirst({
+        where: (fields, operators) => operators.eq(fields.id, guestCategory.id),
+      }),
+    ).toMatchObject({
+      ...guestCategory,
+      ownerId: registeredUser.user.id,
+    });
+  });
+
+  it("preserves an anonymous account and its data when transfer fails", async () => {
+    const testAuth = createAuth({
+      guestAccountTransfer: {
+        transfer: async () => {
+          throw new Error("Injected guest transfer failure");
+        },
+      },
+    });
+    const anonymousResponse = await authInstanceRequest(
+      testAuth,
+      "/api/auth/sign-in/anonymous",
+      {
+        method: "POST",
+        body: JSON.stringify({}),
+      },
+    );
+    const anonymousCookie = sessionCookie(anonymousResponse);
+    const anonymousUser = (await anonymousResponse.clone().json()) as {
+      user: { id: string };
+    };
+    const guestCategory = {
+      id: randomUUID(),
+      ownerId: anonymousUser.user.id,
+      name: "Guest Transfer Failure",
+      normalizedName: `guest-transfer-failure-${randomUUID()}`,
+      position: 0,
+    };
+    await db.insert(category).values(guestCategory);
+
+    const signUpResponse = await authInstanceRequest(
+      testAuth,
+      "/api/auth/sign-up/email",
+      {
+        method: "POST",
+        headers: { cookie: anonymousCookie ?? "" },
+        body: JSON.stringify({
+          name: "Failed Transfer User",
+          email: `failed-transfer-${randomUUID()}@example.com`,
+          password: "correct horse battery staple",
+        }),
+      },
+    );
+
+    expect(signUpResponse.ok).toBe(false);
+    expect(
+      await db.query.user.findFirst({
+        where: (fields, operators) =>
+          operators.eq(fields.id, anonymousUser.user.id),
+      }),
+    ).toMatchObject({
+      id: anonymousUser.user.id,
       isAnonymous: true,
     });
     expect(
