@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Menu, Search, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { GuestConversionPrompt } from "@/components/guest-conversion-prompt";
 import { ModeToggle } from "@/components/mode-toggle";
 import { NavigationSidebar } from "@/components/navigation-sidebar";
 import UserMenu from "@/components/user-menu";
@@ -82,6 +83,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
         </div>
       </header>
+      <GuestConversionPrompt />
       <div className="flex min-h-0 flex-1 lg:flex-row">
         <NavigationSidebar
           navigation={navigation.data}
