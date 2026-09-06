@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   isSplitUnavailable,
   LAYOUT_OPTIONS,
   layoutAnnouncement,
+  recordLayoutChangeIntent,
   resolveLayout,
   rowVariantFor,
 } from "./layout-preference";
@@ -66,5 +67,19 @@ describe("LAYOUT_OPTIONS", () => {
       "compact",
       "split",
     ]);
+  });
+});
+
+describe("recordLayoutChangeIntent", () => {
+  it("emits nothing when the preferred layout is unchanged", () => {
+    const record = vi.fn();
+    recordLayoutChangeIntent("standard", "standard", record);
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it("emits one conversion event when the preferred layout changes", () => {
+    const record = vi.fn();
+    recordLayoutChangeIntent("standard", "compact", record);
+    expect(record).toHaveBeenCalledTimes(1);
   });
 });

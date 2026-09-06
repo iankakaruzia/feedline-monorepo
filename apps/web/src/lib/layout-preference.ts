@@ -40,3 +40,13 @@ export function layoutAnnouncement(
   const option = LAYOUT_OPTIONS.find(({ value }) => value === preferred);
   return `${option?.label ?? "Standard"} layout selected.`;
 }
+
+export function recordLayoutChangeIntent(
+  currentPreferred: FeedLayout,
+  nextPreferred: FeedLayout,
+  record: () => void,
+): void {
+  if (currentPreferred !== nextPreferred) {
+    record();
+  }
+}
