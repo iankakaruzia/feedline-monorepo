@@ -261,6 +261,41 @@ Re-importing the same file is therefore safe: `feed.canonical_url` is globally u
 
 The supplied `data/sample-feeds.opml` holds 25 feed outlines across 20 distinct URLs. It imports as 19 added, 5 duplicates, and 1 dead feed, which `packages/api/src/routers/opml.integration.test.ts` asserts against the real file.
 
+## OPML export
+
+`/feeds` offers the reverse trip: one button downloads every feed you follow as an OPML 2.0 file, filed under the categories you put them in and named `feedline-subscriptions-<date>.opml`. The file is the whole list — a reader who wants less can edit it — and it is exactly what `/feeds/import` reads back, which `packages/api/src/routers/opml.integration.test.ts` proves by importing a file, exporting it, and importing the export back as nothing but duplicates.
+
+### What is in the file, and what is deliberately not
+
+Each feed carries its title, its address, its site address, and its description. That is all a subscription list is.
+
+**No health, read state, bookmarks, or account data leaves in the file.** That is not a rule someone has to remember: `feedRepository.listSubscriptionsForExport` is a separate, narrower query from the one the feed list uses, and it never selects those columns. Adding one there is a decision to publish it.
+
+A feed travels under the name you gave it rather than the one its publisher chose — the file is a copy of your list, not of theirs. Categories come out in your own order with uncategorized feeds last, the same order the sidebar shows, and a category you have deleted but not yet finalized reads as no category, because you have already stopped seeing it. A category holding no feeds is left out: an outline with nothing beneath it is a label no importer can act on, so writing it would produce a name that vanishes on the next read.
+
+### Why guests can export
+
+Importing needs an account; exporting does not. It writes nothing and a guest owns real subscriptions — the curated nineteen — so the procedure is `protectedProcedure` and the control sits in the guest feed view too. Someone evaluating Feedline who will never sign up can still press Export and get a real file, and a feature only reachable behind a sign-up would be invisible to exactly the audience guest mode exists for.
+
+### Why an empty account gets no file
+
+Following nothing yields no download. `/feeds` already answers that case with starter packs and an import link, which is more use than a well-formed file with an empty body. One component makes that call from the subscription count, so the registered and guest views cannot disagree about it.
+
+### Escaping, and the one thing that cannot be escaped
+
+Attribute values escape `&`, `<`, `>`, `"` and `'`. Text outside ASCII is written as UTF-8 under the declared encoding rather than entity-encoded, so `Café ☕` stays readable in the file itself.
+
+Tab, line feed and carriage return get written as `&#9;`, `&#10;` and `&#13;` rather than left as themselves. XML turns literal whitespace inside an attribute into a plain space before a parser hands the value back, so a description with a line break in it would otherwise come out one line shorter than it went in. A character reference is exempt from that rule and survives.
+
+Control characters XML cannot represent are dropped rather than escaped, because there is no legal escape to write them as — `&#7;` is exactly as illegal as a raw bell. The parser already encoded that rule; the serializer shares it rather than keeping a second copy.
+
+`dateCreated` is RFC 822 (`Mon, 07 Sep 2026 12:30:00 GMT`), which is what OPML 2.0 asks for. `data/sample-feeds.opml` happens to use ISO 8601, but that file is a hand-authored fixture, not a statement about what Feedline emits.
+
+### The one asymmetry
+
+`OPML_MAX_ENTRIES` caps an *import* at 500 feeds, because each entry there costs a live fetch. Export has no such cost and no such cap, so an account past 500 feeds produces a file Feedline itself would refuse to re-import. Truncating someone's subscription list to preserve a symmetry nobody asked for would be the worse answer.
+
+
 ## Onboarding and empty states
 
 A new account lands on `/welcome` before it lands on the dashboard. Two lanes share the screen: pick subjects to read about, or paste an address you already follow and go. Skipping is one click and leaves you on a dashboard that explains itself.

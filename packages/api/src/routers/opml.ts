@@ -9,7 +9,8 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { bulkSubscribeInputSchema, runBulkSubscribe } from "../bulk-subscribe";
-import { registeredProcedure, router } from "../index";
+import { protectedProcedure, registeredProcedure, router } from "../index";
+import { buildOpmlExport } from "../opml-export";
 import { classifyOpmlEntries } from "../opml-import";
 
 const parserMessages: Record<string, string> = {
@@ -53,6 +54,14 @@ export const opmlRouter = router({
         subscribedCanonicalUrls,
       });
     }),
+
+  // protectedProcedure, not registeredProcedure: exporting reads the
+  // subscriptions the caller already owns and writes nothing, so a guest may
+  // take the curated collection with them.
+  export: protectedProcedure.query(async ({ ctx }) => {
+    const rows = await feedRepository.listSubscriptionsForExport(ctx.ownerId);
+    return buildOpmlExport({ rows, now: new Date() });
+  }),
 
   importChunk: registeredProcedure
     .input(bulkSubscribeInputSchema)

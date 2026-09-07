@@ -2,6 +2,7 @@ import type { AppRouter } from "@feedline-monorepo/api/routers/index";
 import { Link } from "@tanstack/react-router";
 import type { inferRouterOutputs } from "@trpc/server";
 import { AlertCircle, CheckCircle2, TriangleAlert } from "lucide-react";
+import { ExportOpmlButton } from "@/components/export-opml-button";
 import {
   getGuestHealthStatus,
   getGuestSubscriptionsStatus,
@@ -209,6 +210,7 @@ export function GuestFeedsView({
             ))}
           </ul>
         ) : null}
+        <ExportOpmlButton subscriptionCount={subscriptions.data?.length} />
       </section>
 
       <aside

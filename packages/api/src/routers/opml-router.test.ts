@@ -1,13 +1,19 @@
 import { readFileSync } from "node:fs";
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { parseOpml } from "@feedline-monorepo/feed-ingestion";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { findSubscribedCanonicalUrls, resolveCategoriesByName, upsertFeed } =
-  vi.hoisted(() => ({
-    findSubscribedCanonicalUrls: vi.fn(),
-    resolveCategoriesByName: vi.fn(),
-    upsertFeed: vi.fn(),
-  }));
+const {
+  findSubscribedCanonicalUrls,
+  listSubscriptionsForExport,
+  resolveCategoriesByName,
+  upsertFeed,
+} = vi.hoisted(() => ({
+  findSubscribedCanonicalUrls: vi.fn(),
+  listSubscriptionsForExport: vi.fn(),
+  resolveCategoriesByName: vi.fn(),
+  upsertFeed: vi.fn(),
+}));
 
 // The db entrypoint validates server env on import, so the whole module is
 // replaced and the pure input schemas are pulled from their own submodules —
@@ -19,7 +25,11 @@ vi.mock("@feedline-monorepo/db", async () => {
     bookmarkRepository: { listSaved: vi.fn(), setBookmark: vi.fn() },
     savedItemsInputSchema: bookmarks.savedItemsInputSchema,
     setBookmarkInputSchema: bookmarks.setBookmarkInputSchema,
-    feedRepository: { findSubscribedCanonicalUrls, upsertFeed },
+    feedRepository: {
+      findSubscribedCanonicalUrls,
+      listSubscriptionsForExport,
+      upsertFeed,
+    },
     categoryRepository: { resolveCategoriesByName },
     navigationRepository: {
       getSnapshot: vi.fn(),
@@ -299,5 +309,78 @@ describe("opml.importChunk", () => {
         ],
       }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+});
+
+describe("opml.export", () => {
+  const exportRow = {
+    title: "CSS-Tricks",
+    customTitle: null,
+    canonicalUrl: "https://css-tricks.com/feed/",
+    siteUrl: "https://css-tricks.com/",
+    description: "Tips and tricks.",
+    categoryName: "Frontend",
+    categoryPosition: 0,
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-07T12:30:00.000Z"));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("returns the owner's subscriptions as a dated OPML file", async () => {
+    listSubscriptionsForExport.mockResolvedValueOnce([exportRow]);
+
+    const result = await callerFor().opml.export();
+
+    expect(listSubscriptionsForExport).toHaveBeenCalledWith("owner-a");
+    expect(result).toMatchObject({
+      filename: "feedline-subscriptions-2026-09-07.opml",
+      feedCount: 1,
+      categoryCount: 1,
+    });
+    expect(parseOpml(result.content).entries).toEqual([
+      {
+        title: "CSS-Tricks",
+        feedUrl: "https://css-tricks.com/feed/",
+        canonicalUrl: "https://css-tricks.com/feed/",
+        siteUrl: "https://css-tricks.com/",
+        categoryName: "Frontend",
+      },
+    ]);
+  });
+
+  it("lets a guest export the collection they are reading", async () => {
+    listSubscriptionsForExport.mockResolvedValueOnce([exportRow]);
+
+    const result = await callerFor({ isGuest: true }).opml.export();
+
+    expect(result.feedCount).toBe(1);
+  });
+
+  it("returns a valid empty file for an account with no subscriptions", async () => {
+    listSubscriptionsForExport.mockResolvedValueOnce([]);
+
+    const result = await callerFor().opml.export();
+
+    expect(result.feedCount).toBe(0);
+    expect(parseOpml(result.content).entries).toEqual([]);
+  });
+
+  it("refuses an unauthenticated caller", async () => {
+    await expect(
+      appRouter
+        .createCaller({
+          auth: null,
+          authorization: null,
+          session: null,
+          feedFetchGateway: undefined as never,
+        })
+        .opml.export(),
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
   });
 });

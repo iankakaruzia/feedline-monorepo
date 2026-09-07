@@ -46,5 +46,11 @@ export {
   classifyFetchFailure,
   getRefreshDemand,
 } from "./refresh-policy.js";
+export type {
+  OpmlExportCategory,
+  OpmlExportDocument,
+  OpmlExportFeed,
+} from "./serialize-opml.js";
+export { serializeOpml } from "./serialize-opml.js";
 export { validateFeedUrl, validateResolvedAddresses } from "./url-policy.js";
 export { createItemFingerprint, createLegacyItemFingerprint } from "./xml.js";

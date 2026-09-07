@@ -9,6 +9,7 @@ import {
   user,
   userPreference,
 } from "@feedline-monorepo/db/schema/index";
+import { parseOpml } from "@feedline-monorepo/feed-ingestion";
 import {
   createGateway,
   response,
@@ -289,5 +290,116 @@ describe("opml import end to end", () => {
       .from(category)
       .where(eq(category.ownerId, ownerId));
     expect(categories).toHaveLength(1);
+  });
+});
+
+describe("opml export end to end", () => {
+  async function importAll(
+    caller: ReturnType<typeof callerFor>,
+    content: string,
+  ) {
+    const preview = await caller.opml.preview({ content });
+    return caller.opml.importChunk({
+      entries: preview.groups.flatMap((group) =>
+        group.entries.map((entry) => ({
+          feedUrl: entry.feedUrl,
+          categoryName: group.categoryName,
+        })),
+      ),
+    });
+  }
+
+  it("re-imports its own export as nothing but duplicates", async () => {
+    const caller = callerFor(ownerId);
+    await importAll(
+      caller,
+      opmlFor([
+        ["alpha", "Frontend"],
+        ["beta", "Frontend"],
+        ["gamma", "Design"],
+        ["delta", null],
+      ]),
+    );
+
+    const exported = await caller.opml.export();
+    expect(exported.feedCount).toBe(4);
+    expect(exported.categoryCount).toBe(2);
+
+    const second = await importAll(caller, exported.content);
+
+    expect(second.outcomes).toHaveLength(4);
+    expect(
+      second.outcomes.every((outcome) => outcome.status === "duplicate"),
+    ).toBe(true);
+
+    const rows = await db
+      .select({ id: subscription.id })
+      .from(subscription)
+      .where(eq(subscription.ownerId, ownerId));
+    expect(rows).toHaveLength(4);
+
+    const categories = await db
+      .select({ name: category.name })
+      .from(category)
+      .where(eq(category.ownerId, ownerId))
+      .orderBy(asc(category.position));
+    expect(categories).toEqual([{ name: "Frontend" }, { name: "Design" }]);
+  });
+
+  it("writes categories in the owner's order with uncategorized feeds last", async () => {
+    const caller = callerFor(ownerId);
+    await importAll(
+      caller,
+      opmlFor([
+        ["loose", null],
+        ["one", "Frontend"],
+        ["two", "Design"],
+      ]),
+    );
+
+    const exported = await caller.opml.export();
+
+    expect(
+      parseOpml(exported.content).entries.map((entry) => entry.categoryName),
+    ).toEqual(["Frontend", "Design", null]);
+  });
+
+  it("carries the title the owner gave a feed rather than the publisher's", async () => {
+    const caller = callerFor(ownerId);
+    await importAll(caller, opmlFor([["renamed", "Frontend"]]));
+    const [saved] = await db
+      .select({ id: subscription.id })
+      .from(subscription)
+      .where(eq(subscription.ownerId, ownerId));
+    if (!saved) throw new Error("Expected a subscription");
+    await caller.ingestion.updateSubscription({
+      subscriptionId: saved.id,
+      customTitle: "My name for it",
+    });
+
+    const exported = await caller.opml.export();
+
+    expect(parseOpml(exported.content).entries[0]?.title).toBe(
+      "My name for it",
+    );
+  });
+
+  it("never exports another owner's subscriptions", async () => {
+    const otherOwner = await createOwner();
+    await importAll(callerFor(otherOwner), opmlFor([["theirs", "Frontend"]]));
+    await importAll(callerFor(ownerId), opmlFor([["mine", "Frontend"]]));
+
+    const exported = await callerFor(ownerId).opml.export();
+
+    expect(
+      parseOpml(exported.content).entries.map((entry) => entry.canonicalUrl),
+    ).toEqual([feedUrl("mine")]);
+  });
+
+  it("exports a valid, empty subscription list for a new account", async () => {
+    const exported = await callerFor(ownerId).opml.export();
+
+    expect(exported.feedCount).toBe(0);
+    expect(parseOpml(exported.content).entries).toEqual([]);
   });
 });
