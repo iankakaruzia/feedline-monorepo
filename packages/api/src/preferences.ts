@@ -84,6 +84,9 @@ export type PreferenceSnapshot = {
   refreshInterval: z.infer<typeof refreshIntervalSchema>;
   timezone: string;
   revision: number;
+  // Null until the reader finishes or skips onboarding. Monotonic, so it never
+  // takes part in the revision conflict protocol the other fields obey.
+  onboardingCompletedAt: string | null;
   categories: PreferenceCategory[];
 };
 
@@ -102,7 +105,14 @@ type PersistedPreference = {
   refreshInterval: number;
   timezone: string;
   revision: number;
+  onboardingCompletedAt: Date | string | null;
 };
+
+function toIsoStringOrNull(value: Date | string | null): string | null {
+  if (value === null) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
 
 export function buildPreferenceSnapshot(
   preference: PersistedPreference | null,
@@ -124,8 +134,11 @@ export function buildPreferenceSnapshot(
             .safeParse(preference.timezone).data ??
           DEFAULT_PREFERENCES.timezone,
         revision: preference.revision,
+        onboardingCompletedAt: toIsoStringOrNull(
+          preference.onboardingCompletedAt,
+        ),
       }
-    : { ...DEFAULT_PREFERENCES, revision: 0 };
+    : { ...DEFAULT_PREFERENCES, revision: 0, onboardingCompletedAt: null };
 
   return {
     ...parsed,

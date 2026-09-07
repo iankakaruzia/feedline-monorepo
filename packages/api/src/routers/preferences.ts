@@ -133,6 +133,22 @@ export async function finalizeExpiredCategories() {
 export const preferencesRouter = router({
   get: protectedProcedure.query(({ ctx }) => readSnapshot(ctx.ownerId)),
 
+  // Onboarding completion only ever moves from null to a timestamp, so two tabs
+  // racing agree on the outcome. That is why it skips the revision protocol the
+  // category and preference mutations use, and why it never bumps the revision:
+  // a client cache holding the old snapshot is not wrong about anything else.
+  completeOnboarding: registeredProcedure.mutation(async ({ ctx }) => {
+    await db
+      .insert(userPreference)
+      .values({ ownerId: ctx.ownerId, onboardingCompletedAt: new Date() })
+      .onConflictDoUpdate({
+        target: userPreference.ownerId,
+        set: { onboardingCompletedAt: new Date() },
+        setWhere: isNull(userPreference.onboardingCompletedAt),
+      });
+    return readSnapshot(ctx.ownerId);
+  }),
+
   createCategory: registeredProcedure
     .input(createCategorySchema)
     .mutation(async ({ ctx, input }) => {
