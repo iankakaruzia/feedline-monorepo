@@ -82,7 +82,7 @@ function decodeCdataEntities(value: string): string {
   );
 }
 
-function isValidXmlCodePoint(codePoint: number): boolean {
+export function isValidXmlCodePoint(codePoint: number): boolean {
   return (
     codePoint === 0x9 ||
     codePoint === 0xa ||
