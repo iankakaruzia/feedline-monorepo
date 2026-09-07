@@ -24,6 +24,11 @@ vi.mock("@feedline-monorepo/db", async () => {
     refreshRepository: { healthSummary: vi.fn(), retryFeed: vi.fn() },
     db: {},
     reindexCategories: vi.fn(),
+    // Pure, and its module does not read env, so the router and the resolver
+    // share the same real normalization in tests too.
+    normalizeImportedCategoryName: (
+      await import("@feedline-monorepo/db/category-repository")
+    ).normalizeImportedCategoryName,
     itemPageInputSchema: pagination.itemPageInputSchema,
     itemDetailInputSchema: pagination.itemDetailInputSchema,
     itemNavigationInputSchema: pagination.itemNavigationInputSchema,
@@ -197,6 +202,38 @@ describe("opml.importChunk", () => {
         feedId: "feed-1",
       },
     ]);
+  });
+
+  it("files a feed under an over-long category name the resolver truncated", async () => {
+    // The input schema allows 200 characters but a category name is capped at
+    // 80, so the lookup has to use the same truncated key the resolver stored.
+    const longName = `${"Extremely Long Category ".repeat(8)}tail`;
+    const stored = longName.slice(0, 80).toLowerCase();
+    resolveCategoriesByName.mockResolvedValueOnce({
+      categoryIdsByName: { [stored]: "category-long" },
+    });
+    upsertFeed.mockResolvedValue({
+      feedId: "feed-1",
+      subscriptionCreated: true,
+      insertedCount: 0,
+      updatedCount: 0,
+    });
+
+    await callerFor({
+      gateway: { fetch: async () => feedResponse(rss) },
+    }).opml.importChunk({
+      entries: [
+        { feedUrl: "https://a.example/feed.xml", categoryName: longName },
+      ],
+    });
+
+    expect(resolveCategoriesByName).toHaveBeenCalledWith({
+      ownerId: "owner-a",
+      names: [longName.slice(0, 80)],
+    });
+    expect(upsertFeed).toHaveBeenCalledWith(
+      expect.objectContaining({ categoryId: "category-long" }),
+    );
   });
 
   it("imports an uncategorized entry without creating a category", async () => {

@@ -7,7 +7,9 @@ import { createRefreshRepository } from "./refresh-repository";
 import * as schema from "./schema";
 
 export {
+  CATEGORY_NAME_MAX_LENGTH,
   createCategoryRepository,
+  normalizeImportedCategoryName,
   reindexCategories,
 } from "./category-repository";
 export {

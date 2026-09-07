@@ -1,4 +1,8 @@
-import { categoryRepository, feedRepository } from "@feedline-monorepo/db";
+import {
+  categoryRepository,
+  feedRepository,
+  normalizeImportedCategoryName,
+} from "@feedline-monorepo/db";
 import {
   FeedParserError,
   OPML_MAX_BYTES,
@@ -87,19 +91,25 @@ export const opmlRouter = router({
         });
       }
 
-      const names = [
-        ...new Set(
-          input.entries
-            .map((entry) => entry.categoryName?.trim())
-            .filter((name): name is string => Boolean(name)),
+      // Normalize once, so the name sent to the resolver and the key read back
+      // from it are always the same string.
+      const normalized = input.entries.map((entry) => ({
+        feedUrl: entry.feedUrl,
+        category: normalizeImportedCategoryName(entry.categoryName ?? ""),
+      }));
+      const names = new Map(
+        normalized.flatMap((entry) =>
+          entry.category
+            ? [[entry.category.normalizedName, entry.category.name] as const]
+            : [],
         ),
-      ];
+      );
       const categoryIdsByName =
-        names.length > 0
+        names.size > 0
           ? (
               await categoryRepository.resolveCategoriesByName({
                 ownerId: ctx.ownerId,
-                names,
+                names: [...names.values()],
               })
             ).categoryIdsByName
           : {};
@@ -109,11 +119,11 @@ export const opmlRouter = router({
         repository: feedRepository,
       });
 
-      const entries: OpmlImportEntry[] = input.entries.map((entry) => ({
+      const entries: OpmlImportEntry[] = normalized.map((entry) => ({
         feedUrl: entry.feedUrl,
-        categoryId:
-          categoryIdsByName[entry.categoryName?.trim().toLowerCase() ?? ""] ??
-          null,
+        categoryId: entry.category
+          ? (categoryIdsByName[entry.category.normalizedName] ?? null)
+          : null,
       }));
 
       return {

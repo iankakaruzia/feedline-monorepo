@@ -154,6 +154,41 @@ describe("resolveCategoriesByName", () => {
     expect(unchanged?.revision).toBe(1);
   });
 
+  it("restores a category awaiting deletion rather than filing feeds into it", async () => {
+    const ownerId = currentOwner();
+    const [pending] = await db
+      .insert(category)
+      .values({
+        ownerId,
+        name: "Design",
+        normalizedName: "design",
+        position: 0,
+        pendingDeleteAt: new Date(Date.now() + 60_000),
+      })
+      .returning({ id: category.id });
+
+    const resolved = await categories.resolveCategoriesByName({
+      ownerId,
+      names: ["Design"],
+    });
+
+    // The owner/name unique index does not exempt a pending row, so the name
+    // cannot be recreated alongside it. Returning its id unchanged would file
+    // the imported feeds into a category finalizeExpired is about to delete,
+    // silently emptying them again.
+    expect(resolved.categoryIdsByName.design).toBe(pending?.id);
+
+    const [row] = await db
+      .select({
+        pendingDeleteAt: category.pendingDeleteAt,
+        position: category.position,
+      })
+      .from(category)
+      .where(eq(category.ownerId, ownerId));
+    expect(row?.pendingDeleteAt).toBeNull();
+    expect(row?.position).toBe(0);
+  });
+
   it("matches an existing category whose name differs only by case", async () => {
     const ownerId = currentOwner();
     await db.insert(category).values({

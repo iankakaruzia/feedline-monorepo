@@ -127,7 +127,16 @@ function ImportView() {
       );
       return;
     }
-    previewMutation.mutate({ content: await file.text() });
+    let content: string;
+    try {
+      content = await file.text();
+    } catch {
+      // The picker hands back a handle, not the bytes; the file can be gone or
+      // unreadable by the time it is opened.
+      setError("That file could not be read. Choose it again.");
+      return;
+    }
+    previewMutation.mutate({ content });
   }
 
   async function runImport() {
