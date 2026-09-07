@@ -3,7 +3,7 @@ import { Checkbox } from "@feedline-monorepo/ui/components/checkbox";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { AlertCircle, CheckCircle2, MinusCircle } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   entryKey,
   groupSelectionState,
@@ -21,7 +21,7 @@ import { STARTER_PACKS } from "@/lib/starter-packs";
 import {
   ADD_CHUNK_SIZE,
   addProgressMessage,
-  packGroups,
+  STARTER_PACK_GROUPS,
   selectedPackEntries,
 } from "@/lib/welcome";
 import { trpc } from "@/utils/trpc";
@@ -67,7 +67,7 @@ function WelcomeView() {
   const headingRef = useRef<HTMLHeadingElement | null>(null);
 
   const packs = STARTER_PACKS;
-  const groups = useMemo(() => packGroups(packs), [packs]);
+  const groups = STARTER_PACK_GROUPS;
 
   const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
   const [feedUrl, setFeedUrl] = useState("");
@@ -138,13 +138,13 @@ function WelcomeView() {
     // Leaving is the reader's decision, so a failure to record it must not trap
     // them here. The worst case is being offered onboarding again next visit.
     try {
-      await completeOnboarding.mutateAsync(undefined);
+      const snapshot = await completeOnboarding.mutateAsync(undefined);
+      // Write the fresh snapshot rather than invalidating: the dashboard guard
+      // reads this cache on the very next tick, before a refetch could land.
+      queryClient.setQueryData(trpc.preferences.get.queryKey(), snapshot);
     } catch {
       // Intentionally ignored; see above.
     }
-    void queryClient.invalidateQueries({
-      queryKey: trpc.preferences.get.queryKey(),
-    });
     void navigate({ to: "/dashboard" });
   }
 
@@ -179,8 +179,8 @@ function WelcomeView() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-8 p-6">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
+      <header className="flex items-start justify-between gap-6">
+        <div className="min-w-0 flex-1 space-y-1">
           <h1 className="font-semibold text-2xl">Welcome to Feedline</h1>
           <p className="text-muted-foreground">
             Feedline collects writing from the sites you choose and keeps it in
@@ -190,7 +190,7 @@ function WelcomeView() {
         </div>
         {step === "choose" ? (
           <Button
-            className="min-h-11"
+            className="min-h-11 shrink-0"
             onClick={() => void finish()}
             type="button"
             variant="ghost"

@@ -1,5 +1,5 @@
 import { entryKey, type SelectionGroup } from "./feed-selection";
-import type { StarterPack } from "./starter-packs";
+import { STARTER_PACKS, type StarterPack } from "./starter-packs";
 
 /** Feeds sent per request; the server accepts up to eight. */
 export const ADD_CHUNK_SIZE = 4;
@@ -13,6 +13,9 @@ export type PackEntry = { feedUrl: string; categoryName: string | null };
 export function packGroups(packs: readonly StarterPack[]): SelectionGroup[] {
   return packs.map((pack) => ({ entries: pack.feeds }));
 }
+
+/** The curated packs, mapped once: the catalog never changes at runtime. */
+export const STARTER_PACK_GROUPS = packGroups(STARTER_PACKS);
 
 /**
  * The pack name becomes the category name, so a reader who takes Frontend and

@@ -7,6 +7,10 @@ import {
 import { z } from "zod";
 import { FeedItemList } from "@/components/feed-item-list";
 import { getGuestPresentation } from "@/lib/guest-presentation";
+import {
+  markOnboardingOffered,
+  wasOnboardingOffered,
+} from "@/lib/onboarding-visit";
 import { useResolvedLayout } from "@/lib/use-layout-preference";
 import { countNavigationFeeds, shouldStartOnboarding } from "@/lib/welcome";
 
@@ -26,6 +30,9 @@ export const Route = createFileRoute("/_auth/dashboard")({
   beforeLoad: async ({ context }) => {
     const user = context.session?.data?.user;
     if (!user) return;
+    // Offered at most once per session, so a failed or not-yet-visible
+    // completion can never bounce a reader back into onboarding they left.
+    if (wasOnboardingOffered(user.id)) return;
 
     let onboardingCompletedAt: string | null;
     let feedCount: number;
@@ -53,6 +60,7 @@ export const Route = createFileRoute("/_auth/dashboard")({
         onboardingCompletedAt,
       })
     ) {
+      markOnboardingOffered(user.id);
       throw redirect({ to: "/welcome" });
     }
   },
