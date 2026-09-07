@@ -1,4 +1,7 @@
-export type GuestConversionMilestone = "article-read" | "layout-change";
+export type GuestConversionMilestone =
+  | "article-read"
+  | "bookmark-saved"
+  | "layout-change";
 
 export type GuestConversionStore = {
   record(ownerId: string, milestone: GuestConversionMilestone): void;

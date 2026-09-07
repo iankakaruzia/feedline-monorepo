@@ -1,4 +1,5 @@
 import {
+  bookmarkRepository,
   feedRepository,
   itemDetailInputSchema,
   itemNavigationInputSchema,
@@ -8,7 +9,9 @@ import {
   navigationRepository,
   refreshRepository,
   SubscriptionNotFoundError,
+  savedItemsInputSchema,
   searchItemsInputSchema,
+  setBookmarkInputSchema,
   setItemReadStateInputSchema,
   undoReadStateInputSchema,
 } from "@feedline-monorepo/db";
@@ -116,6 +119,44 @@ export const ingestionRouter = router({
     .mutation(({ ctx, input }) =>
       feedRepository.markAllAsRead({ ownerId: ctx.ownerId, ...input }),
     ),
+  savedItems: protectedProcedure
+    .input(savedItemsInputSchema)
+    .query(async ({ ctx, input }) => {
+      try {
+        return await bookmarkRepository.listSaved(ctx.ownerId, input);
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          error.message === "Invalid saved cursor"
+        ) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "The saved list cursor is invalid. Load the list again.",
+          });
+        }
+        throw error;
+      }
+    }),
+  // Guests may save, like they may mark as read: the rows are theirs, they are
+  // carried over if the guest signs up, and they are purged with the guest if not.
+  setBookmark: protectedProcedure
+    .input(setBookmarkInputSchema)
+    .mutation(async ({ ctx, input }) => {
+      try {
+        return await bookmarkRepository.setBookmark({
+          ownerId: ctx.ownerId,
+          ...input,
+        });
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          error.message === "Feed item was not found"
+        ) {
+          throw new TRPCError({ code: "NOT_FOUND", message: error.message });
+        }
+        throw error;
+      }
+    }),
   undoReadState: protectedProcedure
     .input(undoReadStateInputSchema)
     .mutation(({ ctx, input }) =>

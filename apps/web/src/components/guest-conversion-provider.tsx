@@ -14,6 +14,7 @@ import {
 
 type GuestConversionContextValue = {
   recordArticleRead(): void;
+  recordBookmarkSaved(): void;
   recordLayoutChange(): void;
   dismissPrompt(): void;
   isPromptVisible: boolean;
@@ -50,6 +51,14 @@ export function GuestConversionProvider({
     setVisibleOwnerId(store.shouldShow(ownerId) ? ownerId : null);
   }, [isGuest, ownerId, store]);
 
+  // Keeping something to read later is the moment an account starts to matter, so
+  // it counts as engagement the same way finishing an article does.
+  const recordBookmarkSaved = useCallback(() => {
+    if (!isGuest || !ownerId) return;
+    store.record(ownerId, "bookmark-saved");
+    setVisibleOwnerId(store.shouldShow(ownerId) ? ownerId : null);
+  }, [isGuest, ownerId, store]);
+
   const recordLayoutChange = useCallback(() => {
     if (!isGuest || !ownerId) return;
     store.record(ownerId, "layout-change");
@@ -67,9 +76,16 @@ export function GuestConversionProvider({
       dismissPrompt,
       isPromptVisible,
       recordArticleRead,
+      recordBookmarkSaved,
       recordLayoutChange,
     }),
-    [dismissPrompt, isPromptVisible, recordArticleRead, recordLayoutChange],
+    [
+      dismissPrompt,
+      isPromptVisible,
+      recordArticleRead,
+      recordBookmarkSaved,
+      recordLayoutChange,
+    ],
   );
 
   return (

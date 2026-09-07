@@ -2,18 +2,22 @@ import { describe, expect, it, vi } from "vitest";
 
 const {
   finalizeExpired,
+  listSaved,
   markAllAsRead,
   removeSubscription,
   retryFeed,
+  setBookmark,
   setItemReadState,
   transaction,
   undoReadState,
   updateSubscription,
 } = vi.hoisted(() => ({
   finalizeExpired: vi.fn().mockResolvedValue(null),
+  listSaved: vi.fn(),
   markAllAsRead: vi.fn(),
   removeSubscription: vi.fn(),
   retryFeed: vi.fn(),
+  setBookmark: vi.fn(),
   setItemReadState: vi.fn(),
   transaction: vi.fn(),
   undoReadState: vi.fn(),
@@ -23,8 +27,12 @@ const {
 vi.mock("@feedline-monorepo/db", async () => {
   const pagination = await import("@feedline-monorepo/db/item-pagination");
   const search = await import("@feedline-monorepo/db/item-search");
+  const bookmarks = await import("@feedline-monorepo/db/bookmark-pagination");
 
   return {
+    bookmarkRepository: { listSaved, setBookmark },
+    savedItemsInputSchema: bookmarks.savedItemsInputSchema,
+    setBookmarkInputSchema: bookmarks.setBookmarkInputSchema,
     categoryRepository: { finalizeExpired },
     db: { transaction },
     reindexCategories: vi.fn(),
@@ -194,6 +202,40 @@ describe("guest feed management authorization", () => {
       ownerId: "guest-a",
       itemId,
       isRead: true,
+    });
+  });
+
+  // A guest's saved list is their own row set, carried over if they sign up and
+  // purged with them if they do not, so saving is a reading action, not management.
+  it("allows a guest to build and read their saved list", async () => {
+    setBookmark.mockResolvedValueOnce({
+      itemId,
+      bookmarked: true,
+      savedAt: new Date("2026-09-07T12:00:00.000Z"),
+      savedCount: 1,
+    });
+    listSaved.mockResolvedValueOnce({
+      items: [],
+      nextCursor: null,
+      savedCount: 1,
+      matchCount: 1,
+    });
+
+    await expect(
+      guest.ingestion.setBookmark({ itemId, bookmarked: true }),
+    ).resolves.toMatchObject({ bookmarked: true, savedCount: 1 });
+    await expect(guest.ingestion.savedItems({})).resolves.toMatchObject({
+      savedCount: 1,
+    });
+
+    expect(setBookmark).toHaveBeenCalledWith({
+      ownerId: "guest-a",
+      itemId,
+      bookmarked: true,
+    });
+    expect(listSaved).toHaveBeenCalledWith("guest-a", {
+      sort: "saved",
+      limit: 25,
     });
   });
 

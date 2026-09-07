@@ -4,7 +4,9 @@ const {
   getItem,
   getItemNavigation,
   listItems,
+  listSaved,
   searchItems,
+  setBookmark,
   setItemReadState,
   markAllAsRead,
   undoReadState,
@@ -12,7 +14,9 @@ const {
   getItem: vi.fn(),
   getItemNavigation: vi.fn(),
   listItems: vi.fn(),
+  listSaved: vi.fn(),
   searchItems: vi.fn(),
+  setBookmark: vi.fn(),
   setItemReadState: vi.fn(),
   markAllAsRead: vi.fn(),
   undoReadState: vi.fn(),
@@ -22,7 +26,13 @@ vi.mock("@feedline-monorepo/db", async () => {
   const { itemPageInputSchema } = await import(
     "@feedline-monorepo/db/item-pagination"
   );
+  const bookmarkPagination = await import(
+    "@feedline-monorepo/db/bookmark-pagination"
+  );
   return {
+    bookmarkRepository: { listSaved, setBookmark },
+    savedItemsInputSchema: bookmarkPagination.savedItemsInputSchema,
+    setBookmarkInputSchema: bookmarkPagination.setBookmarkInputSchema,
     feedRepository: {
       getItem,
       getItemNavigation,
@@ -325,6 +335,78 @@ describe("ingestion items router", () => {
     expect(undoReadState).toHaveBeenCalledWith({
       ownerId: "owner-a",
       operationId: "00000000-0000-4000-8000-000000000005",
+    });
+  });
+});
+
+describe("saved items router", () => {
+  it("passes the whole saved page request through to the repository", async () => {
+    listSaved.mockResolvedValueOnce({
+      items: [],
+      nextCursor: null,
+      savedCount: 0,
+      matchCount: 0,
+    });
+
+    await caller.ingestion.savedItems({ sort: "published", query: "postgres" });
+
+    expect(listSaved).toHaveBeenCalledWith("owner-a", {
+      sort: "published",
+      query: "postgres",
+      limit: 25,
+    });
+  });
+
+  it("tells a reader to reload the list when the cursor no longer fits", async () => {
+    listSaved.mockRejectedValueOnce(new Error("Invalid saved cursor"));
+
+    await expect(
+      caller.ingestion.savedItems({ cursor: "stale" }),
+    ).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+      message: "The saved list cursor is invalid. Load the list again.",
+    });
+  });
+
+  it("does not disguise an unexpected failure as a bad request", async () => {
+    listSaved.mockRejectedValueOnce(new Error("connection terminated"));
+
+    await expect(caller.ingestion.savedItems({})).rejects.toMatchObject({
+      message: "connection terminated",
+    });
+  });
+
+  it("saves an item for the owner the session identifies", async () => {
+    setBookmark.mockResolvedValueOnce({
+      itemId: "00000000-0000-4000-8000-000000000009",
+      bookmarked: true,
+      savedAt: new Date("2026-09-07T12:00:00.000Z"),
+      savedCount: 1,
+    });
+
+    await caller.ingestion.setBookmark({
+      itemId: "00000000-0000-4000-8000-000000000009",
+      bookmarked: true,
+    });
+
+    expect(setBookmark).toHaveBeenCalledWith({
+      ownerId: "owner-a",
+      itemId: "00000000-0000-4000-8000-000000000009",
+      bookmarked: true,
+    });
+  });
+
+  it("maps saving an item the reader does not follow to NOT_FOUND", async () => {
+    setBookmark.mockRejectedValueOnce(new Error("Feed item was not found"));
+
+    await expect(
+      caller.ingestion.setBookmark({
+        itemId: "00000000-0000-4000-8000-000000000010",
+        bookmarked: true,
+      }),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      message: "Feed item was not found",
     });
   });
 });

@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import type { inferRouterOutputs } from "@trpc/server";
 import { ArrowUpRight, Globe2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { BookmarkButton } from "@/components/feed-item-row";
 import {
   getArticleBody,
   getArticleDate,
@@ -18,6 +19,7 @@ export function ArticleReader({
   item,
   navigation,
   navigationError,
+  onBookmarkChange,
   onRetryNavigation,
   search,
 }: {
@@ -29,6 +31,7 @@ export function ArticleReader({
       }
     | undefined;
   navigationError: boolean;
+  onBookmarkChange: (isBookmarked: boolean) => void;
   onRetryNavigation: () => void;
   search: ArticleSearch;
 }) {
@@ -97,17 +100,34 @@ export function ArticleReader({
         </dl>
       </header>
 
-      {item.itemUrl ? (
-        <a
-          className="mt-6 inline-flex min-h-11 items-center gap-2 rounded-md border px-4 font-medium text-sm hover:bg-muted"
-          href={item.itemUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Read original article
-          <ArrowUpRight aria-hidden="true" size={16} />
-        </a>
-      ) : null}
+      <div className="mt-6 flex flex-wrap items-center gap-3">
+        {item.itemUrl ? (
+          <a
+            className="inline-flex min-h-11 items-center gap-2 rounded-md border px-4 font-medium text-sm hover:bg-muted"
+            href={item.itemUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Read original article
+            <ArrowUpRight aria-hidden="true" size={16} />
+          </a>
+        ) : null}
+        <span className="inline-flex items-center gap-2">
+          <BookmarkButton
+            className={`inline-flex min-h-11 items-center gap-2 rounded-md border px-4 font-medium text-sm hover:bg-muted ${
+              item.isBookmarked ? "border-primary text-primary" : ""
+            }`}
+            isBookmarked={item.isBookmarked}
+            onChange={onBookmarkChange}
+            showLabel
+            title={item.title}
+          />
+          {/* A sighted-reader hint; the button carries its own accessible name. */}
+          <kbd className="hidden rounded border bg-muted px-1.5 py-0.5 font-mono text-[0.6875rem] text-muted-foreground sm:block">
+            s
+          </kbd>
+        </span>
+      </div>
 
       {!navigationError ? (
         <ArticleNavigation

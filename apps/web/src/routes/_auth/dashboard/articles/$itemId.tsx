@@ -1,7 +1,10 @@
 import { Skeleton } from "@feedline-monorepo/ui/components/skeleton";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { ArticleReader } from "@/components/article-reader";
+import { shouldToggleBookmark } from "@/lib/bookmark-hotkey";
+import { useBookmarkMutation } from "@/lib/use-bookmark-mutation";
 import { useResolvedLayout } from "@/lib/use-layout-preference";
 import { trpc } from "@/utils/trpc";
 
@@ -26,6 +29,24 @@ function ArticleRoute() {
       { enabled: itemQuery.isSuccess, retry: false },
     ),
   );
+  const [actionMessage, setActionMessage] = useState("");
+  const bookmark = useBookmarkMutation({ onAnnounce: setActionMessage });
+
+  const article = itemQuery.data;
+  const isBookmarked = article?.isBookmarked ?? false;
+
+  // `s` acts on the article that is open, which is unambiguous here and covers the
+  // split pane too, because this route renders in both. List selection is PER-48.
+  useEffect(() => {
+    if (!article) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!shouldToggleBookmark(event)) return;
+      event.preventDefault();
+      bookmark.toggle(article.id, !isBookmarked);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [article, isBookmarked, bookmark.toggle]);
 
   return (
     <div className="mx-auto w-full max-w-(--content-max-width) px-4 py-6 sm:px-6 sm:py-8">
@@ -40,7 +61,7 @@ function ArticleRoute() {
       )}
 
       <p className="sr-only" aria-live="polite" role="status">
-        {itemQuery.isPending ? "Loading article…" : ""}
+        {itemQuery.isPending ? "Loading article…" : actionMessage}
       </p>
 
       {itemQuery.isPending ? <ArticleSkeleton /> : null}
@@ -75,11 +96,12 @@ function ArticleRoute() {
         </section>
       ) : null}
 
-      {itemQuery.data ? (
+      {article ? (
         <ArticleReader
-          item={itemQuery.data}
+          item={article}
           navigation={navigationQuery.data}
           navigationError={navigationQuery.isError}
+          onBookmarkChange={(next) => bookmark.toggle(article.id, next)}
           onRetryNavigation={() => void navigationQuery.refetch()}
           search={search}
         />

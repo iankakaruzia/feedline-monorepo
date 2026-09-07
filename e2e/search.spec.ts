@@ -98,6 +98,7 @@ const navigationData = {
   ],
   uncategorized: { feeds: [], unreadCount: 0 },
   total: { unreadCount: 2 },
+  saved: { count: 0 },
 };
 
 /**

@@ -14,7 +14,11 @@ const { findSubscribedCanonicalUrls, resolveCategoriesByName, upsertFeed } =
 // the same shape ingestion-router.test.ts uses.
 vi.mock("@feedline-monorepo/db", async () => {
   const pagination = await import("@feedline-monorepo/db/item-pagination");
+  const bookmarks = await import("@feedline-monorepo/db/bookmark-pagination");
   return {
+    bookmarkRepository: { listSaved: vi.fn(), setBookmark: vi.fn() },
+    savedItemsInputSchema: bookmarks.savedItemsInputSchema,
+    setBookmarkInputSchema: bookmarks.setBookmarkInputSchema,
     feedRepository: { findSubscribedCanonicalUrls, upsertFeed },
     categoryRepository: { resolveCategoriesByName },
     navigationRepository: {

@@ -36,17 +36,19 @@ import {
   decodeSearchCursor,
   encodeSearchCursor,
   fingerprintSearchScope,
-  HIGHLIGHT_START,
-  HIGHLIGHT_STOP,
   resolveSearchRange,
-  SEARCH_CONFIG,
   SEARCH_RESULT_WINDOW,
-  type SearchTerms,
   searchItemsInputSchema,
-  toPrefixTsQuery,
 } from "./item-search";
+import {
+  buildExcerptHeadline,
+  buildHighlightSource,
+  buildSearchQuerySql,
+  buildWholeHeadline,
+} from "./item-search-sql";
 import type * as schema from "./schema";
 import {
+  bookmark,
   category,
   feed,
   feedFetchAttempt,
@@ -353,6 +355,7 @@ export function createFeedRepository(database: Database) {
             iconUrl: feed.iconUrl,
             hasContent: sql<boolean>`${feedItem.contentHtml} is not null`,
             isRead: sql<boolean>`coalesce(${itemReadState.isRead}, false)`,
+            isBookmarked: isBookmarkedColumn,
           })
           .from(subscription)
           .innerJoin(feed, eq(subscription.feedId, feed.id))
@@ -364,6 +367,7 @@ export function createFeedRepository(database: Database) {
               eq(itemReadState.ownerId, ownerId),
             ),
           )
+          .leftJoin(bookmark, buildOwnedBookmarkJoin(ownerId))
           .where(and(scope, buildItemCursorPredicate(cursor)))
           .orderBy(
             asc(
@@ -469,6 +473,7 @@ export function createFeedRepository(database: Database) {
             iconUrl: feed.iconUrl,
             hasContent: sql<boolean>`${feedItem.contentHtml} is not null`,
             isRead: sql<boolean>`coalesce(${itemReadState.isRead}, false)`,
+            isBookmarked: isBookmarkedColumn,
           })
           .from(subscription)
           .innerJoin(feed, eq(subscription.feedId, feed.id))
@@ -480,6 +485,7 @@ export function createFeedRepository(database: Database) {
               eq(itemReadState.ownerId, ownerId),
             ),
           )
+          .leftJoin(bookmark, buildOwnedBookmarkJoin(ownerId))
           .where(scope)
           .orderBy(
             ...(page.sort === "relevance" ? [desc(rank)] : []),
@@ -514,6 +520,8 @@ export function createFeedRepository(database: Database) {
       };
     },
     async getItem(ownerId: string, itemId: string) {
+      // A saved article stays readable after its feed is unsubscribed — the removal
+      // dialog promises exactly that — so a bookmark row grants access on its own.
       const [item] = await database
         .select({
           id: feedItem.id,
@@ -526,11 +534,24 @@ export function createFeedRepository(database: Database) {
           sourceTitle: sql<string>`coalesce(${subscription.customTitle}, ${feed.title})`,
           sourceUrl: feed.canonicalUrl,
           iconUrl: feed.iconUrl,
+          isBookmarked: isBookmarkedColumn,
         })
-        .from(subscription)
-        .innerJoin(feed, eq(subscription.feedId, feed.id))
-        .innerJoin(feedItem, eq(feedItem.feedId, feed.id))
-        .where(and(eq(subscription.ownerId, ownerId), eq(feedItem.id, itemId)))
+        .from(feedItem)
+        .innerJoin(feed, eq(feedItem.feedId, feed.id))
+        .leftJoin(
+          subscription,
+          and(
+            eq(subscription.feedId, feed.id),
+            eq(subscription.ownerId, ownerId),
+          ),
+        )
+        .leftJoin(bookmark, buildOwnedBookmarkJoin(ownerId))
+        .where(
+          and(
+            eq(feedItem.id, itemId),
+            or(isNotNull(subscription.id), isNotNull(bookmark.itemId)),
+          ),
+        )
         .limit(1);
       if (!item) return null;
       return {
@@ -1208,66 +1229,18 @@ function normalizedTimestamp(
   return sql`date_trunc('milliseconds', ${column})`;
 }
 
+/** Joins the owner's own bookmark for the item under consideration, if there is one. */
+function buildOwnedBookmarkJoin(ownerId: string) {
+  return and(
+    eq(bookmark.itemId, feedItem.id),
+    eq(bookmark.ownerId, ownerId),
+  ) as SQL;
+}
+
+const isBookmarkedColumn = sql<boolean>`${bookmark.itemId} is not null`;
+
 /** The instant an item is filed under when it carries no publication date. */
 const itemInstant = sql`coalesce(${feedItem.publishedAt}, ${feedItem.receivedAt})`;
-
-/**
- * The tsquery for typed text, or null when there is nothing to match. Composed from
- * a committed part and an optional prefix term; `to_tsquery` raises on an empty
- * lexeme, so an absent prefix is omitted rather than passed as an empty string.
- */
-function buildSearchQuerySql(terms: SearchTerms) {
-  const committed = terms.committed
-    ? sql`websearch_to_tsquery(${SEARCH_CONFIG}::regconfig, ${terms.committed})`
-    : null;
-  const prefix = terms.prefix
-    ? sql`to_tsquery(${SEARCH_CONFIG}::regconfig, ${toPrefixTsQuery(terms.prefix)})`
-    : null;
-
-  if (committed && prefix) return sql`(${committed} && ${prefix})`;
-  return committed ?? prefix;
-}
-
-/**
- * Text prepared for ts_headline: sentinels stripped so feed content cannot forge a
- * highlight, then the same tag and entity normalization the list applies client-side,
- * so the browser only has to split on sentinels.
- */
-function buildHighlightSource(
-  column: typeof feedItem.title | typeof feedItem.summary,
-) {
-  const withoutSentinels = sql`replace(replace(coalesce(${column}, ''), ${HIGHLIGHT_START}, ''), ${HIGHLIGHT_STOP}, '')`;
-  const withoutTags = sql`regexp_replace(${withoutSentinels}, '<[^>]*>', ' ', 'g')`;
-  const decoded = sql`replace(replace(replace(replace(${withoutTags}, '&nbsp;', ' '), '&amp;', '&'), '&lt;', '<'), '&gt;', '>')`;
-  return sql`btrim(regexp_replace(${decoded}, '\\s+', ' ', 'g'))`;
-}
-
-/** Text long enough that a reader needs the excerpt centred on the match. */
-const FRAGMENT_THRESHOLD = 400;
-
-function headlineOptions(options: string) {
-  return `StartSel=${HIGHLIGHT_START}, StopSel=${HIGHLIGHT_STOP}, ${options}`;
-}
-
-/** The whole value with every match delimited. */
-function buildWholeHeadline(source: SQL, query: SQL) {
-  return sql<string>`ts_headline(${SEARCH_CONFIG}::regconfig, ${source}, ${query}, ${headlineOptions("HighlightAll=true")})`;
-}
-
-/**
- * A value with its matches delimited. Short text is returned whole, because
- * fragmenting trims words off either end and a complete sentence reads better.
- * Long text is reduced to one window around the match, so a term buried deep in a
- * description is still visible, and it opens with an ellipsis to show it was cut.
- */
-function buildExcerptHeadline(
-  column: typeof feedItem.title | typeof feedItem.summary,
-  query: SQL,
-) {
-  const source = buildHighlightSource(column);
-  const fragment = sql<string>`'…' || ts_headline(${SEARCH_CONFIG}::regconfig, ${source}, ${query}, ${headlineOptions("MaxWords=45, MinWords=25, MaxFragments=1")})`;
-  return sql<string>`case when length(${source}) > ${FRAGMENT_THRESHOLD} then ${fragment} else ${buildWholeHeadline(source, query)} end`;
-}
 
 function buildSearchRangePredicate({
   from,

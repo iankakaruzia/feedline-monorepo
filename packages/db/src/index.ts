@@ -1,11 +1,24 @@
 import { env } from "@feedline-monorepo/env/server";
 import { drizzle } from "drizzle-orm/node-postgres";
+import { createBookmarkRepository } from "./bookmark-repository";
 import { createCategoryRepository } from "./category-repository";
 import { createFeedRepository } from "./feed-repository";
 import { createNavigationRepository } from "./navigation-repository";
 import { createRefreshRepository } from "./refresh-repository";
 import * as schema from "./schema";
 
+export {
+  decodeSavedCursor,
+  encodeSavedCursor,
+  fingerprintSavedScope,
+  resolveSavedAt,
+  type SavedItemsInput,
+  type SavedSort,
+  type SetBookmarkInput,
+  savedItemsInputSchema,
+  setBookmarkInputSchema,
+} from "./bookmark-pagination";
+export { createBookmarkRepository } from "./bookmark-repository";
 export {
   CATEGORY_NAME_MAX_LENGTH,
   createCategoryRepository,
@@ -54,3 +67,4 @@ export const feedRepository = createFeedRepository(db);
 export const navigationRepository = createNavigationRepository(db);
 export const refreshRepository = createRefreshRepository(db);
 export const categoryRepository = createCategoryRepository(db);
+export const bookmarkRepository = createBookmarkRepository(db);

@@ -3,6 +3,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import type * as schema from "./schema";
 import {
+  bookmark,
   category,
   feed,
   feedItem,
@@ -48,6 +49,7 @@ export type NavigationSnapshot = {
     feeds: NavigationFeed[];
   };
   total: { itemCount: number; unreadCount: number };
+  saved: { count: number };
 };
 
 export class NavigationResourceNotFoundError extends Error {
@@ -67,6 +69,7 @@ export function formatCount(count: number) {
 export function buildNavigationSnapshot(
   categories: NavigationCategory[],
   feeds: NavigationFeed[],
+  savedCount: number,
 ): NavigationSnapshot {
   const byCategory = new Map<string, NavigationFeed[]>();
   const uncategorized: NavigationFeed[] = [];
@@ -111,6 +114,7 @@ export function buildNavigationSnapshot(
         0,
       ),
     },
+    saved: { count: savedCount },
   };
 }
 
@@ -165,7 +169,7 @@ export function createNavigationRepository(database: Database) {
 }
 
 async function readSnapshot(database: Database | Transaction, ownerId: string) {
-  const [categoryRows, feedRows] = await Promise.all([
+  const [categoryRows, feedRows, savedRows] = await Promise.all([
     database
       .select({
         id: category.id,
@@ -208,6 +212,10 @@ async function readSnapshot(database: Database | Transaction, ownerId: string) {
         subscription.categoryId,
       )
       .orderBy(asc(subscription.createdAt), asc(subscription.id)),
+    database
+      .select({ total: sql<number>`count(*)` })
+      .from(bookmark)
+      .where(eq(bookmark.ownerId, ownerId)),
   ]);
 
   return buildNavigationSnapshot(
@@ -217,5 +225,6 @@ async function readSnapshot(database: Database | Transaction, ownerId: string) {
       itemCount: Number(row.itemCount),
       unreadCount: Number(row.unreadCount),
     })),
+    Number(savedRows[0]?.total ?? 0),
   );
 }

@@ -10,6 +10,7 @@ import { EmptyState } from "@/components/empty-state";
 import { FeedItemRow, ROW_INTRINSIC_SIZE } from "@/components/feed-item-row";
 import { useGuestConversion } from "@/components/guest-conversion-provider";
 import { LayoutSwitcher } from "@/components/layout-switcher";
+import { subscribeToBookmarkChanges } from "@/lib/bookmark-channel";
 import {
   appendUniqueItems,
   type FeedItemDestination,
@@ -20,6 +21,7 @@ import {
   recordIndividualReadSuccessIntent,
   updateReadStateData,
 } from "@/lib/read-state";
+import { useBookmarkMutation } from "@/lib/use-bookmark-mutation";
 import { useLayoutPreference } from "@/lib/use-layout-preference";
 import { usePreservedScroll } from "@/lib/use-preserved-scroll";
 import { countNavigationFeeds } from "@/lib/welcome";
@@ -126,6 +128,18 @@ export function FeedItemList({
     channel.postMessage({ changedAt: Date.now() });
     channel.close();
   };
+
+  useEffect(
+    () =>
+      subscribeToBookmarkChanges(() => {
+        void queryClient.invalidateQueries({
+          queryKey: trpc.ingestion.items.pathKey(),
+        });
+      }),
+    [],
+  );
+
+  const bookmark = useBookmarkMutation({ onAnnounce: setActionMessage });
 
   const setReadStateMutation = useMutation({
     ...trpc.ingestion.setItemReadState.mutationOptions(),
@@ -400,6 +414,9 @@ export function FeedItemList({
                   next.add(item.id);
                   return next;
                 })
+              }
+              onBookmarkChange={(isBookmarked) =>
+                bookmark.toggle(item.id, isBookmarked)
               }
               onReadStateChange={(isRead) =>
                 setReadStateMutation.mutate({ itemId: item.id, isRead })

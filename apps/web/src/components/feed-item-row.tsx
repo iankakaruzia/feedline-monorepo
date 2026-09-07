@@ -1,7 +1,9 @@
 import type { AppRouter } from "@feedline-monorepo/api/routers/index";
 import { Link } from "@tanstack/react-router";
 import type { inferRouterOutputs } from "@trpc/server";
-import { Check, Globe2, Undo2 } from "lucide-react";
+import { Bookmark, Check, Globe2, Undo2 } from "lucide-react";
+import { HighlightedText } from "@/components/highlighted-text";
+import { getBookmarkLabel } from "@/lib/bookmarks";
 import {
   type FeedItemDestination,
   formatFeedDate,
@@ -19,6 +21,16 @@ export const ROW_INTRINSIC_SIZE: Record<FeedRowVariant, string> = {
   compact: "0 56px",
 };
 
+/**
+ * Server-delimited text with matched terms marked. Present on search results and on
+ * saved items while a search is active; absent on the plain item list, which falls
+ * back to the item's own title and summary.
+ */
+export type RowHighlight = {
+  titleHighlight: string;
+  summaryHighlight: string;
+};
+
 export type FeedItemRowProps = {
   item: FeedItem;
   destination: FeedItemDestination;
@@ -26,8 +38,10 @@ export type FeedItemRowProps = {
   variant: FeedRowVariant;
   isSelected?: boolean;
   iconFailed: boolean;
+  highlight?: RowHighlight;
   onIconError: () => void;
   onReadStateChange: (isRead: boolean) => void;
+  onBookmarkChange: (isBookmarked: boolean) => void;
 };
 
 export function FeedItemRow(props: FeedItemRowProps) {
@@ -84,6 +98,53 @@ export function SourceIcon({
 }
 
 /**
+ * The save toggle. A pressed toggle button rather than two swapped buttons, so a
+ * screen reader hears the state change on the control the reader just activated
+ * instead of having to find a replacement.
+ */
+export function BookmarkButton({
+  title,
+  isBookmarked,
+  onChange,
+  className = "",
+  showLabel = false,
+  size = 16,
+}: {
+  title: string;
+  isBookmarked: boolean;
+  onChange: (isBookmarked: boolean) => void;
+  className?: string;
+  showLabel?: boolean;
+  size?: number;
+}) {
+  return (
+    <button
+      aria-label={getBookmarkLabel(title, isBookmarked, {
+        hasVisibleText: showLabel,
+      })}
+      aria-pressed={isBookmarked}
+      className={
+        className ||
+        `inline-flex size-11 shrink-0 items-center justify-center rounded-md hover:bg-muted ${
+          isBookmarked
+            ? "text-primary"
+            : "text-muted-foreground hover:text-foreground"
+        }`
+      }
+      onClick={() => onChange(!isBookmarked)}
+      type="button"
+    >
+      <Bookmark
+        aria-hidden="true"
+        className={isBookmarked ? "fill-current" : undefined}
+        size={size}
+      />
+      {showLabel ? <span>{isBookmarked ? "Saved" : "Save"}</span> : null}
+    </button>
+  );
+}
+
+/**
  * The item's title as a link to wherever the item can be read. `children` replaces
  * the plain title text when the caller has richer content to render, such as a search
  * result's highlighted terms.
@@ -129,8 +190,8 @@ export function ItemTitle({
       <a
         className={className}
         href={itemLink.href}
-        onClick={markRead}
         rel="noopener noreferrer"
+        onClick={markRead}
         target="_blank"
       >
         {title}
@@ -149,17 +210,27 @@ function readStateLabel(item: FeedItem) {
 export const LINK_CLASSES =
   "underline decoration-transparent underline-offset-4 transition-[color,text-decoration-color] hover:text-primary hover:decoration-current";
 
+/** The title node: marked terms while searching, plain text otherwise. */
+function titleContent(item: FeedItem, highlight: RowHighlight | undefined) {
+  const fallback = item.title || "Untitled item";
+  if (!highlight) return fallback;
+  return <HighlightedText value={highlight.titleHighlight || fallback} />;
+}
+
 function StandardRow({
   item,
   destination,
   index,
   isSelected = false,
   iconFailed,
+  highlight,
   onIconError,
   onReadStateChange,
+  onBookmarkChange,
 }: FeedItemRowProps) {
   const date = formatFeedDate(item.publishedAt ?? item.receivedAt);
   const sourceTitle = getSourceTitle(null, item.sourceTitle);
+  const excerpt = highlight ? highlight.summaryHighlight : null;
 
   return (
     <li
@@ -191,20 +262,40 @@ function StandardRow({
             isSelected={isSelected}
             item={item}
             onReadStateChange={onReadStateChange}
-          />
+          >
+            {titleContent(item, highlight)}
+          </ItemTitle>
         </h2>
-        <p className="mt-2 line-clamp-2 text-sm leading-relaxed">
-          {getExcerpt(item.summary)}
-        </p>
+        {highlight ? (
+          excerpt ? (
+            <p className="mt-2 line-clamp-2 text-sm leading-relaxed">
+              <HighlightedText value={excerpt} />
+            </p>
+          ) : null
+        ) : (
+          <p className="mt-2 line-clamp-2 text-sm leading-relaxed">
+            {getExcerpt(item.summary)}
+          </p>
+        )}
         <span className="sr-only">{item.isRead ? "Read" : "Unread"}</span>
-        <button
-          aria-label={readStateLabel(item)}
-          className="mt-3 inline-flex min-h-11 items-center rounded-md border px-3 font-medium text-xs hover:bg-muted"
-          onClick={() => onReadStateChange(!item.isRead)}
-          type="button"
-        >
-          {item.isRead ? "Mark unread" : "Mark read"}
-        </button>
+        <span className="sr-only">
+          {item.isBookmarked ? "Saved" : "Not saved"}
+        </span>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button
+            aria-label={readStateLabel(item)}
+            className="inline-flex min-h-11 items-center rounded-md border px-3 font-medium text-xs hover:bg-muted"
+            onClick={() => onReadStateChange(!item.isRead)}
+            type="button"
+          >
+            {item.isRead ? "Mark unread" : "Mark read"}
+          </button>
+          <BookmarkButton
+            isBookmarked={item.isBookmarked}
+            onChange={onBookmarkChange}
+            title={item.title}
+          />
+        </div>
       </div>
       <time
         className="col-start-3 text-muted-foreground text-xs tabular-nums sm:col-start-auto sm:pt-1 sm:text-right"
@@ -224,8 +315,10 @@ function CompactRow({
   index,
   isSelected = false,
   iconFailed,
+  highlight,
   onIconError,
   onReadStateChange,
+  onBookmarkChange,
 }: FeedItemRowProps) {
   const date = formatFeedDate(item.publishedAt ?? item.receivedAt);
   const sourceTitle = getSourceTitle(null, item.sourceTitle);
@@ -266,9 +359,14 @@ function CompactRow({
             isSelected={isSelected}
             item={item}
             onReadStateChange={onReadStateChange}
-          />
+          >
+            {titleContent(item, highlight)}
+          </ItemTitle>
         </h2>
         <span className="sr-only">{item.isRead ? "Read" : "Unread"}</span>
+        <span className="sr-only">
+          {item.isBookmarked ? "Saved" : "Not saved"}
+        </span>
       </div>
       <time
         className="shrink-0 @lg:pt-0 pt-1.5 text-muted-foreground text-xs tabular-nums"
@@ -278,6 +376,11 @@ function CompactRow({
         <span className="sr-only">{date.full}</span>
         {date.relative}
       </time>
+      <BookmarkButton
+        isBookmarked={item.isBookmarked}
+        onChange={onBookmarkChange}
+        title={item.title}
+      />
       <button
         aria-label={readStateLabel(item)}
         className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
