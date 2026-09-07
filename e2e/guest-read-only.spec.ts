@@ -10,9 +10,11 @@ process.env.RESEND_FROM_EMAIL ??= "Feedline <auth@ikro.app>";
 
 const someId = "00000000-0000-4000-8000-0000000000aa";
 
+// Refreshing is deliberately absent: a guest owns the curated subscriptions and
+// may refresh them, which apps/server/src/app.integration.test.ts covers. Only
+// feed *management* and the durable preferences stay behind an account.
 const forbiddenMutations = [
   ["ingestion.subscribe", { url: "https://example.com/feed.xml" }],
-  ["ingestion.retry", { subscriptionId: someId }],
   ["ingestion.assignCategory", { subscriptionId: someId, categoryId: null }],
   [
     "ingestion.updateSubscription",
