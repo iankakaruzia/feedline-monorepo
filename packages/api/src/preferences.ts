@@ -1,8 +1,9 @@
+import { DEFAULT_REFRESH_INTERVAL_SECONDS } from "@feedline-monorepo/feed-ingestion";
 import { z } from "zod";
 
 export const DEFAULT_PREFERENCES = {
   layout: "standard",
-  refreshInterval: 1800,
+  refreshInterval: DEFAULT_REFRESH_INTERVAL_SECONDS,
   timezone: "UTC",
 } as const;
 

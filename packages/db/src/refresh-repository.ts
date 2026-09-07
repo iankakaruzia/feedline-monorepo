@@ -1,12 +1,43 @@
-import { and, asc, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import {
+  DEFAULT_REFRESH_INTERVAL_SECONDS,
+  getRefreshDemand as demandFromIntervals,
+} from "@feedline-monorepo/feed-ingestion";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  lte,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { deriveFeedHealth } from "./feed-health";
 import type * as schema from "./schema";
-import { feed, feedFetchAttempt, subscription } from "./schema";
+import {
+  feed,
+  feedFetchAttempt,
+  feedItem,
+  subscription,
+  userPreference,
+} from "./schema";
 
 type Database = NodePgDatabase<typeof schema>;
 
+/** Anything that can run raw SQL: the pool, or a transaction the caller owns. */
+type Executor = Pick<Database, "execute">;
+
 export type ClaimedFeed = typeof feed.$inferSelect & { leaseToken: string };
+
+export type OwnedFeed = { subscriptionId: string; feedId: string };
+
+export type RefreshScope = {
+  categoryId?: string | null;
+  feedId?: string | null;
+};
 
 export function createRefreshRepository(database: Database) {
   return {
@@ -60,56 +91,47 @@ export function createRefreshRepository(database: Database) {
       });
     },
 
-    async markDue(feedId: string, now: Date): Promise<void> {
-      await database
-        .update(feed)
-        .set({ nextFetchAt: now, retryAt: null, updatedAt: now })
-        .where(eq(feed.id, feedId));
-    },
-
-    async retryFeed(input: {
+    /**
+     * Marks the owner's copies of these feeds due for an immediate fetch and
+     * returns the ones they actually subscribe to. `retryAt` is cleared on
+     * purpose: a feed sitting in a 24-hour permanent-failure backoff is exactly
+     * the one someone presses refresh on.
+     */
+    async markFeedsDue(input: {
       ownerId: string;
-      subscriptionId: string;
+      feedIds: string[];
       now: Date;
-    }): Promise<false | "queued" | "in_progress"> {
-      const [ownedFeed] = await database
+    }): Promise<OwnedFeed[]> {
+      if (input.feedIds.length === 0) return [];
+      const owned = await database
         .select({
+          subscriptionId: subscription.id,
           feedId: subscription.feedId,
-          leaseExpiresAt: feed.leaseExpiresAt,
         })
         .from(subscription)
-        .innerJoin(feed, eq(subscription.feedId, feed.id))
         .where(
           and(
-            eq(subscription.id, input.subscriptionId),
             eq(subscription.ownerId, input.ownerId),
+            inArray(subscription.feedId, input.feedIds),
           ),
-        )
-        .limit(1);
-      if (!ownedFeed) return false;
-      const [updated] = await database
+        );
+      if (owned.length === 0) return [];
+      await database
         .update(feed)
         .set({ nextFetchAt: input.now, retryAt: null, updatedAt: input.now })
         .where(
           and(
-            eq(feed.id, ownedFeed.feedId),
+            inArray(
+              feed.id,
+              owned.map((row) => row.feedId),
+            ),
             or(
               isNull(feed.leaseExpiresAt),
               lte(feed.leaseExpiresAt, input.now),
             ),
           ),
-        )
-        .returning({ id: feed.id });
-      // A currently leased refresh already represents the requested retry.
-      if (updated) return "queued";
-      const [current] = await database
-        .select({ leaseExpiresAt: feed.leaseExpiresAt })
-        .from(feed)
-        .where(eq(feed.id, ownedFeed.feedId))
-        .limit(1);
-      return current?.leaseExpiresAt && current.leaseExpiresAt > input.now
-        ? "in_progress"
-        : false;
+        );
+      return owned;
     },
 
     async renewLease(input: {
@@ -136,15 +158,127 @@ export function createRefreshRepository(database: Database) {
       return row?.ownerId ?? null;
     },
 
+    /**
+     * Seconds until this feed is next due, or null when nobody wants it
+     * fetched automatically. A canonical feed is shared, so demand is the
+     * shortest automatic interval among its subscribers. The interval comes
+     * from each reader's own preference; a reader who has never opened
+     * settings has no row yet and counts as the default.
+     */
     async getRefreshDemand(feedId: string): Promise<number | null> {
       const rows = await database
-        .select({ refreshInterval: subscription.refreshInterval })
+        .select({ refreshInterval: userPreference.refreshInterval })
         .from(subscription)
+        .leftJoin(
+          userPreference,
+          eq(userPreference.ownerId, subscription.ownerId),
+        )
         .where(eq(subscription.feedId, feedId));
-      const automatic = rows
-        .map((row) => row.refreshInterval)
-        .filter((interval) => interval > 0);
-      return automatic.length === 0 ? null : Math.min(...automatic);
+      return demandFromIntervals(
+        rows.map(
+          (row) => row.refreshInterval ?? DEFAULT_REFRESH_INTERVAL_SECONDS,
+        ),
+      );
+    },
+
+    /**
+     * Applies a changed interval to feeds the reader already follows, instead
+     * of leaving them on the old cadence until their next fetch recomputes it.
+     *
+     * Feeds in a retry backoff are left alone: choosing "every 15 minutes" is
+     * not a request to hit a failing server four times an hour, and the
+     * failure path owns `retry_at`.
+     */
+    async rescheduleOwnerFeeds(
+      input: { ownerId: string; now: Date },
+      executor: Executor = database,
+    ): Promise<void> {
+      await executor.execute(sql`
+        update ${feed} as f
+        set next_fetch_at = case
+              when d.demand is null then null
+              else greatest(
+                ${input.now}::timestamptz,
+                coalesce(f.last_checked_at, ${input.now}::timestamptz)
+                  + make_interval(secs => d.demand)
+              )
+            end,
+            updated_at = ${input.now}::timestamptz
+        from (
+          select s.feed_id,
+                 min(nullif(
+                   coalesce(p.refresh_interval, ${DEFAULT_REFRESH_INTERVAL_SECONDS}),
+                   0
+                 )) as demand
+          from ${subscription} s
+          left join ${userPreference} p on p.owner_id = s.owner_id
+          where s.feed_id in (
+            select feed_id from ${subscription} where owner_id = ${input.ownerId}
+          )
+          group by s.feed_id
+        ) as d
+        where f.id = d.feed_id and f.retry_at is null
+      `);
+    },
+
+    /**
+     * The two answers the reading list needs about freshness, from one query:
+     * when its feeds were last reached, and how much has arrived since the
+     * list was loaded. `feedIds` is what a scoped refresh acts on, so the
+     * control and the status can never describe different feeds.
+     */
+    async refreshStatus(input: {
+      ownerId: string;
+      scope?: RefreshScope;
+      since?: Date | null;
+    }): Promise<{
+      feedIds: string[];
+      lastUpdatedAt: Date | null;
+      newItemCount: number;
+    }> {
+      const scope = and(
+        eq(subscription.ownerId, input.ownerId),
+        input.scope?.feedId
+          ? eq(subscription.feedId, input.scope.feedId)
+          : input.scope?.categoryId
+            ? eq(subscription.categoryId, input.scope.categoryId)
+            : undefined,
+      );
+      const rows = await database
+        .select({
+          feedId: subscription.feedId,
+          lastSuccessfulFetchAt: feed.lastSuccessfulFetchAt,
+        })
+        .from(subscription)
+        .innerJoin(feed, eq(feed.id, subscription.feedId))
+        .where(scope);
+
+      const lastUpdatedAt = rows.reduce<Date | null>((latest, row) => {
+        if (!row.lastSuccessfulFetchAt) return latest;
+        return latest && latest >= row.lastSuccessfulFetchAt
+          ? latest
+          : row.lastSuccessfulFetchAt;
+      }, null);
+
+      if (!input.since || rows.length === 0) {
+        return {
+          feedIds: rows.map((row) => row.feedId),
+          lastUpdatedAt,
+          newItemCount: 0,
+        };
+      }
+
+      const [counted] = await database
+        .select({ newItemCount: sql<number>`count(${feedItem.id})` })
+        .from(subscription)
+        .innerJoin(feedItem, eq(feedItem.feedId, subscription.feedId))
+        .where(and(scope, gt(feedItem.receivedAt, input.since)));
+
+      return {
+        feedIds: rows.map((row) => row.feedId),
+        lastUpdatedAt,
+        newItemCount: Number(counted?.newItemCount ?? 0),
+      };
     },
 
     async recordAttempt(input: typeof feedFetchAttempt.$inferInsert) {

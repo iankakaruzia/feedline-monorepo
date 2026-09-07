@@ -1,5 +1,9 @@
 import type { FetchFailureCode } from "./fetch-contract.js";
 
+/** Cadence a reader is on until they choose otherwise. Mirrored by the
+ * `user_preference.refresh_interval` column default. */
+export const DEFAULT_REFRESH_INTERVAL_SECONDS = 1800;
+
 const MAX_RETRY_DELAY_MS = 24 * 60 * 60 * 1000;
 const BASE_RETRY_DELAY_MS = 60 * 1000;
 

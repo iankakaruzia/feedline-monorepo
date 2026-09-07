@@ -22,6 +22,7 @@ import {
   assignCategoryInputSchema,
   navigationResourceError,
 } from "../navigation";
+import { refreshInputSchema, refreshStatusInputSchema } from "../refresh";
 import {
   createSubscriptionService,
   removeSubscriptionInputSchema,
@@ -165,25 +166,40 @@ export const ingestionRouter = router({
   navigation: protectedProcedure.query(({ ctx }) =>
     navigationRepository.getSnapshot(ctx.ownerId),
   ),
-  retry: registeredProcedure
-    .input(z.object({ subscriptionId: z.string().uuid() }))
+  // A guest owns the curated nineteen and their fetches coalesce through the
+  // same lease as anyone else's, so refreshing is theirs too. Only the interval
+  // preference stays behind an account.
+  refresh: protectedProcedure
+    .input(refreshInputSchema)
     .mutation(async ({ ctx, input }) => {
-      const queued = await refreshRepository.retryFeed({
-        ownerId: ctx.ownerId,
-        subscriptionId: input.subscriptionId,
-        now: new Date(),
-      });
-      if (!queued) {
+      if (!ctx.refreshFeeds) {
         throw new TRPCError({
-          code: "NOT_FOUND",
-          message: "Subscription was not found",
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Feed refreshing is not configured",
         });
       }
-      return {
-        queued: queued === "queued",
-        inProgress: queued === "in_progress",
-      };
+      const owned = await refreshRepository.markFeedsDue({
+        ownerId: ctx.ownerId,
+        feedIds: input.feedIds,
+        now: new Date(),
+      });
+      if (owned.length === 0) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Those feeds were not found",
+        });
+      }
+      return ctx.refreshFeeds(owned.map((row) => row.feedId));
     }),
+  refreshStatus: protectedProcedure
+    .input(refreshStatusInputSchema)
+    .query(({ ctx, input }) =>
+      refreshRepository.refreshStatus({
+        ownerId: ctx.ownerId,
+        scope: { categoryId: input.categoryId, feedId: input.feedId },
+        since: input.since ? new Date(input.since) : null,
+      }),
+    ),
   assignCategory: registeredProcedure
     .input(assignCategoryInputSchema)
     .mutation(async ({ ctx, input }) => {

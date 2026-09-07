@@ -393,7 +393,6 @@ describe("feed repository", () => {
       sourceUrl,
       parsedFeed: first,
       customTitle: "My feed",
-      refreshInterval: 123,
     });
     const [firstItem] = await db
       .select()
@@ -414,7 +413,6 @@ describe("feed repository", () => {
       sourceUrl: "https://example.test/feeds/main.xml",
       parsedFeed: second,
       customTitle: "Must not replace this",
-      refreshInterval: 999,
     });
 
     expect(secondResult).toMatchObject({
@@ -444,10 +442,7 @@ describe("feed repository", () => {
       title: "Updated title",
       itemUrl: "https://example.test/article?id=1",
     });
-    expect(savedSubscription).toMatchObject({
-      customTitle: "My feed",
-      refreshInterval: 123,
-    });
+    expect(savedSubscription).toMatchObject({ customTitle: "My feed" });
     await expect(
       db
         .select()

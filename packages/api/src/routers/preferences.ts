@@ -1,6 +1,7 @@
 import {
   categoryRepository,
   db,
+  refreshRepository,
   reindexCategories,
 } from "@feedline-monorepo/db";
 import {
@@ -337,6 +338,7 @@ export const preferencesRouter = router({
             );
           }
 
+          const now = new Date();
           await tx
             .update(userPreference)
             .set({
@@ -346,9 +348,19 @@ export const preferencesRouter = router({
                 : {}),
               ...(input.timezone ? { timezone: input.timezone } : {}),
               revision: sql`${userPreference.revision} + 1`,
-              updatedAt: new Date(),
+              updatedAt: now,
             })
             .where(eq(userPreference.ownerId, ctx.ownerId));
+
+          // Feeds already carry a due time computed from the old cadence.
+          // Without this, a reader who switches to every 15 minutes waits out
+          // the old interval once before the new one takes effect.
+          if (input.refreshInterval !== undefined) {
+            await refreshRepository.rescheduleOwnerFeeds(
+              { ownerId: ctx.ownerId, now },
+              tx,
+            );
+          }
 
           const [updated] = await tx
             .select()

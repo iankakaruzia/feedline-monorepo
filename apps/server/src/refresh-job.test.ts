@@ -47,7 +47,12 @@ describe("refresh job", () => {
       }),
     });
 
-    expect(result).toEqual({ claimed: 1, completed: 1, failed: 0 });
+    expect(result).toEqual({
+      claimed: 1,
+      completed: 1,
+      failed: 0,
+      results: [{ feedId: "feed-1", outcome: "updated", newItemCount: 1 }],
+    });
     expect(attempts[0]).toMatchObject({
       outcome: "success",
       parsedCount: 1,
@@ -342,7 +347,13 @@ describe("refresh job", () => {
         }),
       },
     });
-    expect(result).toMatchObject({ claimed: 1, completed: 0, failed: 1 });
+    expect(result).toMatchObject({
+      claimed: 1,
+      completed: 0,
+      failed: 1,
+      // The write lost the lease race, so this run no longer speaks for the feed.
+      results: [{ feedId: "feed-1", outcome: "in_progress" }],
+    });
   });
 
   it("isolates an attempt persistence failure from another feed", async () => {
@@ -380,5 +391,156 @@ describe("refresh job", () => {
       },
     });
     expect(result).toMatchObject({ claimed: 2, completed: 1, failed: 1 });
+  });
+});
+
+describe("refresh job results", () => {
+  function claimable(id: string) {
+    return {
+      id,
+      canonicalUrl: `https://example.test/${id}.xml`,
+      leaseToken: `lease-${id}`,
+      etag: null,
+      lastModified: null,
+      failureCount: 0,
+    };
+  }
+
+  function repositoryFor(claimed: ReturnType<typeof claimable>[]) {
+    return {
+      claimDueFeeds: async () => claimed,
+      findOwner: async () => "owner-1",
+      getRefreshDemand: async () => 900,
+      recordAttempt: async () => undefined,
+      complete: async () => true,
+    };
+  }
+
+  const notModified = {
+    fetch: async () => ({
+      ok: true as const,
+      kind: "not_modified" as const,
+      status: 304 as const,
+      finalUrl: "https://example.test/feed.xml",
+      canonicalUrl: null,
+      etag: null,
+      lastModified: null,
+    }),
+  };
+
+  it("reports an unchanged feed for a 304", async () => {
+    const result = await runRefreshJob({
+      repository: repositoryFor([claimable("feed-1")]),
+      gateway: notModified,
+    });
+
+    expect(result.results).toEqual([
+      { feedId: "feed-1", outcome: "unchanged" },
+    ]);
+  });
+
+  it("reports a requested feed that another run already holds", async () => {
+    const result = await runRefreshJob({
+      // The caller marked both due, so a feed missing from the claim is leased.
+      feedIds: ["feed-1", "feed-2"],
+      repository: repositoryFor([claimable("feed-1")]),
+      gateway: notModified,
+    });
+
+    expect(result.results).toEqual([
+      { feedId: "feed-1", outcome: "unchanged" },
+      { feedId: "feed-2", outcome: "in_progress" },
+    ]);
+  });
+
+  it("calls a fetch that parsed but added nothing unchanged, not updated", async () => {
+    const result = await runRefreshJob({
+      repository: repositoryFor([claimable("feed-1")]),
+      gateway: {
+        fetch: async () => ({
+          ok: true as const,
+          kind: "content" as const,
+          status: 200,
+          finalUrl: "https://example.test/feed-1.xml",
+          canonicalUrl: null,
+          body: new Uint8Array([1]),
+          contentType: "application/rss+xml",
+          etag: null,
+          lastModified: null,
+          retryAfterMs: null,
+        }),
+      },
+      parse: (() => ({ entries: [{ id: 1 }] })) as never,
+      ingest: async () => ({
+        parsedCount: 1,
+        insertedCount: 0,
+        updatedCount: 1,
+      }),
+    });
+
+    expect(result.results).toEqual([
+      { feedId: "feed-1", outcome: "unchanged" },
+    ]);
+  });
+
+  it("keeps a busy fetch gateway apart from a broken feed", async () => {
+    const result = await runRefreshJob({
+      repository: repositoryFor([claimable("feed-1")]),
+      gateway: {
+        fetch: async () => ({
+          ok: false as const,
+          code: "rate_limited" as const,
+          url: "https://example.test/feed-1.xml",
+          status: 429,
+          retryAfterMs: 1000,
+        }),
+      },
+    });
+
+    expect(result.results).toEqual([{ feedId: "feed-1", outcome: "busy" }]);
+  });
+
+  it("reports a permanent failure with the category the reader is shown", async () => {
+    const result = await runRefreshJob({
+      repository: repositoryFor([claimable("feed-1")]),
+      gateway: {
+        fetch: async () => ({
+          ok: false as const,
+          code: "not_found" as const,
+          url: "https://example.test/feed-1.xml",
+          status: 404,
+        }),
+      },
+    });
+
+    expect(result.results).toEqual([
+      {
+        feedId: "feed-1",
+        outcome: "failed",
+        errorCategory: "not_found",
+        permanent: true,
+      },
+    ]);
+  });
+
+  it("does not report a feed whose failure could not be persisted", async () => {
+    const result = await runRefreshJob({
+      repository: {
+        ...repositoryFor([claimable("feed-1")]),
+        complete: async () => false,
+      },
+      gateway: {
+        fetch: async () => ({
+          ok: false as const,
+          code: "not_found" as const,
+          url: "https://example.test/feed-1.xml",
+          status: 404,
+        }),
+      },
+    });
+
+    expect(result.results).toEqual([
+      { feedId: "feed-1", outcome: "in_progress" },
+    ]);
   });
 });

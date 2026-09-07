@@ -77,6 +77,7 @@ const caller = appRouter.createCaller({
   authorization: { ownerId: "owner-a", isGuest: false },
   session: {} as never,
   feedFetchGateway: undefined,
+  refreshFeeds: undefined,
 });
 
 describe("ingestion items router", () => {
@@ -278,6 +279,7 @@ describe("ingestion items router", () => {
       authorization: null,
       session: null,
       feedFetchGateway: undefined,
+      refreshFeeds: undefined,
     } as never);
 
     await expect(

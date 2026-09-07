@@ -96,6 +96,7 @@ function callerFor(
     },
     session: {} as never,
     feedFetchGateway: options.gateway as never,
+    refreshFeeds: undefined,
   });
 }
 
@@ -379,6 +380,7 @@ describe("opml.export", () => {
           authorization: null,
           session: null,
           feedFetchGateway: undefined as never,
+          refreshFeeds: undefined,
         })
         .opml.export(),
     ).rejects.toMatchObject({ code: "UNAUTHORIZED" });

@@ -91,7 +91,6 @@ export type UpsertFeedInput = {
   parsedFeed: ParsedFeed;
   categoryId?: string | null;
   customTitle?: string | null;
-  refreshInterval?: number;
 };
 
 export type UpsertFeedResult = {
@@ -942,7 +941,6 @@ export function createFeedRepository(database: Database) {
             feedId: savedFeed.id,
             categoryId: input.categoryId ?? null,
             customTitle: input.customTitle ?? null,
-            refreshInterval: input.refreshInterval,
           })
           .onConflictDoNothing({
             target: [subscription.ownerId, subscription.feedId],
