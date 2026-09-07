@@ -48,7 +48,7 @@ export function ExportOpmlButton({
         file, categories included.
       </p>
       <button
-        className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border px-3 text-sm hover:bg-muted disabled:opacity-60"
+        className="inline-flex min-h-11 min-w-11 touch-manipulation items-center justify-center rounded-md border px-3 text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60"
         disabled={exportMutation.isPending}
         onClick={() => exportMutation.mutate()}
         type="button"
