@@ -209,6 +209,28 @@ Short descriptions are returned whole. Only text past 400 characters is reduced 
 
 Every search joins `subscription` before `feed_item` and filters on `owner_id`, so a reader only ever matches items from feeds they subscribe to. Guests are anonymous Better Auth users, so they reach search through the same procedure and the same predicate as a signed-in reader, with no separate path.
 
+## Saved items
+
+`/saved` is the read-later list: save from the feed list, from search results, or from the reader, then sort by date saved or date published and search within what you kept. The sidebar carries the count. `s` saves or unsaves the article you are reading; inside a text field it stays an ordinary letter.
+
+Saving needs no migration — PER-24 shipped the `bookmark` table and the `(owner_id, created_at DESC, item_id DESC)` index this list pages on, and the guest account transfer already carried bookmark rows across sign-up. Guests therefore save exactly like anyone else: the rows are theirs, they come along if the guest creates an account, and they are purged with the guest if not.
+
+### Saved articles outlive unsubscribing
+
+Removing a feed already promises that "articles, read state, and bookmarks stay available", and the retention rules never prune a bookmarked item. So the saved list is scoped by the bookmark rather than by a live subscription, joining `subscription` only to prefer a custom source title where one still exists. `feedRepository.getItem` was widened the same way, or a saved article from a dropped feed would have been a 404 from its own list.
+
+The one asymmetry: **saving** an item requires a live subscription — the same ownership probe read state runs, so you can only save what your own feeds delivered — while **reading and removing** need only the bookmark row. An item saved before you unsubscribed stays yours to read and to discard.
+
+### Paging and searching
+
+Both sorts page by strict keyset, not by offset. Search pages by offset because relevance rank cannot be indexed; ordering here is always by date, so that reason does not apply. The cursor carries a fingerprint of the sort and the search term, so a page boundary taken under one can never be replayed against the other.
+
+Searching within saved items reuses the `feedline_search` index described above, so `cafe` finds `café` and `index` finds `indexing`, with the same `<mark>` highlighting and the same guarantee that no feed markup crosses the wire. It filters without reordering: relevance ranking is not offered, because a read-later list is walked through in order rather than ranked.
+
+### Removing is reversible in the one place it needs to be
+
+Everywhere an item stays on screen, the toggle is its own undo and a live region says what happened. On `/saved` the row disappears, so removal returns the instant it was saved under and Undo passes that back — the row returns to where you last saw it, not to the top of the list. Saving is idempotent on both sides, so a double click can neither create a second row nor leave the page disagreeing with the server.
+
 ## OPML import
 
 `/feeds/import` takes an OPML file from another reader, shows what is in it, and saves only what you choose. Importing needs an account: guests read the curated collection and own no feed configuration, so the procedures are `registeredProcedure` and the route shows a notice instead of a picker.

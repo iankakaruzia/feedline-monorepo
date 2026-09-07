@@ -64,6 +64,7 @@ const navigationData = {
   ],
   uncategorized: { feeds: [], unreadCount: 0 },
   total: { unreadCount: 1 },
+  saved: { count: 0 },
 };
 
 async function mockDashboard(page: Page, layout = "standard") {

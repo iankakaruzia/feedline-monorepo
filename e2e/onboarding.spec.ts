@@ -23,6 +23,7 @@ function navigationSnapshot(feedCount: number) {
     categories: [],
     uncategorized: { feeds, unreadCount: 0 },
     total: { unreadCount: 0 },
+    saved: { count: 0 },
   };
 }
 

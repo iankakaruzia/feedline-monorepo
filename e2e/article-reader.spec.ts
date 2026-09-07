@@ -44,6 +44,7 @@ async function authenticate(page: Page) {
               categories: [],
               uncategorized: { feeds: [], unreadCount: 0 },
               total: { unreadCount: 0 },
+              saved: { count: 0 },
             },
           },
         },
@@ -72,7 +73,10 @@ async function mockItem(
       return;
     }
     const responses = procedures.map((procedure) => {
-      if (procedure === "ingestion.item") return { result: { data: item } };
+      if (procedure === "ingestion.item") {
+        // Fixtures here are about reading, not saving, so default the saved flag.
+        return { result: { data: { isBookmarked: false, ...item } } };
+      }
       if (procedure === "ingestion.itemNavigation") {
         return navigationError
           ? { error: { json: { message: "Navigation unavailable" } } }
@@ -85,6 +89,7 @@ async function mockItem(
               categories: [],
               uncategorized: { feeds: [], unreadCount: 0 },
               total: { unreadCount: 0 },
+              saved: { count: 0 },
             },
           },
         };
@@ -127,6 +132,7 @@ async function mockDelayedItem(page: Page) {
             categories: [],
             uncategorized: { feeds: [], unreadCount: 0 },
             total: { unreadCount: 0 },
+            saved: { count: 0 },
           },
         },
       };
@@ -303,6 +309,10 @@ test("orders keyboard focus from back to source and article links", async ({
   await page.keyboard.press("Tab");
   await expect(
     page.getByRole("link", { name: "Read original article" }),
+  ).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("button", { name: "Save", exact: true }),
   ).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Inside link" })).toBeFocused();
