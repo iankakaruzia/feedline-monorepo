@@ -14,9 +14,9 @@ import { createSubscriptionService } from "./subscriptions";
  * single request has to outlive a slow feed. Eight is comfortably above the
  * import pool width and still finishes well inside a request timeout.
  */
-export const IMPORT_CHUNK_MAX_ENTRIES = 8;
+const IMPORT_CHUNK_MAX_ENTRIES = 8;
 
-export const bulkSubscribeEntrySchema = z.object({
+const bulkSubscribeEntrySchema = z.object({
   feedUrl: z.string().min(1).max(2048),
   categoryName: z.string().max(200).nullable(),
 });

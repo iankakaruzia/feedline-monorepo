@@ -4,7 +4,7 @@ import { STARTER_PACKS, type StarterPack } from "./starter-packs";
 /** Feeds sent per request; the server accepts up to eight. */
 export const ADD_CHUNK_SIZE = 4;
 
-export type PackEntry = { feedUrl: string; categoryName: string | null };
+type PackEntry = { feedUrl: string; categoryName: string | null };
 
 /**
  * Adapts packs to the shape the shared selection algebra works on. A pack's
