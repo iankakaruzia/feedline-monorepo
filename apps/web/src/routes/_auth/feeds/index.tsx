@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, useLocation } from "@tanstack/react-router";
+import { createFileRoute, Link, useLocation } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { FeedHealth, GuestFeedsView } from "@/components/guest-feeds-view";
@@ -34,7 +34,7 @@ const TIME_ZONE_OPTIONS = ["UTC", ...Intl.supportedValuesOf("timeZone")];
 
 import { trpc } from "@/utils/trpc";
 
-export const Route = createFileRoute("/_auth/feeds")({
+export const Route = createFileRoute("/_auth/feeds/")({
   component: RouteComponent,
 });
 
@@ -891,6 +891,13 @@ function RegisteredFeedsView() {
             {subscriptionMutation.isPending ? "Checking feed…" : "Add feed"}
           </button>
         </form>
+        <p className="text-muted-foreground text-sm">
+          Moving from another reader?{" "}
+          <Link className="underline underline-offset-4" to="/feeds/import">
+            Import an OPML file
+          </Link>
+          .
+        </p>
         {subscriptionError ? (
           <p id="feed-url-error" role="alert">
             {subscriptionError}

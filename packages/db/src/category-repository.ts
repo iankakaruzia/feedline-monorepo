@@ -27,6 +27,23 @@ export type FinalizeExpiredResult = {
   categoryCount: number;
 };
 
+/** Matches the `name` bound in the API's create-category schema. */
+export const CATEGORY_NAME_MAX_LENGTH = 80;
+
+/**
+ * Normalizes a category name arriving from an imported file, where the label
+ * is free text rather than a validated field. Callers that resolve a name to
+ * an id and callers that look the result up again must both go through this,
+ * or an over-long name is stored under a truncated key and found under none.
+ * Returns null when nothing is left after trimming.
+ */
+export function normalizeImportedCategoryName(
+  value: string,
+): { name: string; normalizedName: string } | null {
+  const name = value.trim().slice(0, CATEGORY_NAME_MAX_LENGTH);
+  return name ? { name, normalizedName: name.toLowerCase() } : null;
+}
+
 export function createCategoryRepository(database: Database) {
   return {
     create(ownerId: string, name: string, normalizedName: string) {
@@ -58,6 +75,120 @@ export function createCategoryRepository(database: Database) {
         if (!saved) throw new Error("Category insert returned no category");
         await incrementRevision(tx, ownerId);
         return saved;
+      });
+    },
+
+    /**
+     * Resolves each requested category name to an id, creating the ones this
+     * owner does not have yet. Used by OPML import, where a file names its
+     * categories rather than referencing ids.
+     *
+     * Matching is by normalized name and includes a category awaiting
+     * deletion, because the owner/name unique index does not exempt those, so
+     * the name cannot simply be recreated beside it. Such a match is restored
+     * instead of returned as-is: filing imported feeds into a row that
+     * finalizeExpired is about to delete would empty them again a moment
+     * later, and the FK's ON DELETE SET NULL makes that silent. Naming a
+     * category in an import is a clear intent to have it.
+     *
+     * The revision only moves when something is actually created or restored,
+     * so a re-import stays a no-op for the client's cache.
+     */
+    resolveCategoriesByName(input: { ownerId: string; names: string[] }) {
+      const requested = new Map<string, string>();
+      for (const rawName of input.names) {
+        const normalized = normalizeImportedCategoryName(rawName);
+        if (!normalized) continue;
+        if (!requested.has(normalized.normalizedName)) {
+          requested.set(normalized.normalizedName, normalized.name);
+        }
+      }
+      if (requested.size === 0) {
+        return Promise.resolve({
+          categoryIdsByName: {} as Record<string, string>,
+        });
+      }
+
+      return database.transaction(async (tx) => {
+        await lockPreference(tx, input.ownerId);
+        const ownerCategories = await tx
+          .select({
+            id: category.id,
+            normalizedName: category.normalizedName,
+            position: category.position,
+            pendingDeleteAt: category.pendingDeleteAt,
+          })
+          .from(category)
+          .where(eq(category.ownerId, input.ownerId))
+          .orderBy(asc(category.position), asc(category.id))
+          .for("update");
+
+        const categoryIdsByName: Record<string, string> = {};
+        const missing: Array<[string, string]> = [];
+        const restoring: string[] = [];
+        for (const [normalizedName, name] of requested) {
+          const existing = ownerCategories.find(
+            (item) => item.normalizedName === normalizedName,
+          );
+          if (!existing) {
+            missing.push([normalizedName, name]);
+            continue;
+          }
+          categoryIdsByName[normalizedName] = existing.id;
+          if (existing.pendingDeleteAt !== null) restoring.push(existing.id);
+        }
+        if (missing.length === 0 && restoring.length === 0) {
+          return { categoryIdsByName };
+        }
+
+        if (restoring.length > 0) {
+          await tx
+            .update(category)
+            .set({ pendingDeleteAt: null, updatedAt: new Date() })
+            .where(
+              and(
+                eq(category.ownerId, input.ownerId),
+                inArray(category.id, restoring),
+              ),
+            );
+          // Reindexing reads this list, not the table, so a restored category
+          // has to count as active here to be given an active position.
+          for (const item of ownerCategories) {
+            if (restoring.includes(item.id)) item.pendingDeleteAt = null;
+          }
+        }
+
+        const activeCount = ownerCategories.filter(
+          (item) => item.pendingDeleteAt === null,
+        ).length;
+        await reindexCategories(
+          tx,
+          input.ownerId,
+          ownerCategories,
+          undefined,
+          missing.length,
+        );
+        if (missing.length > 0) {
+          const saved = await tx
+            .insert(category)
+            .values(
+              missing.map(([normalizedName, name], offset) => ({
+                ownerId: input.ownerId,
+                name,
+                normalizedName,
+                position: activeCount + offset,
+              })),
+            )
+            .returning({
+              id: category.id,
+              normalizedName: category.normalizedName,
+            });
+          for (const row of saved) {
+            categoryIdsByName[row.normalizedName] = row.id;
+          }
+        }
+        await incrementRevision(tx, input.ownerId);
+        return { categoryIdsByName };
       });
     },
 

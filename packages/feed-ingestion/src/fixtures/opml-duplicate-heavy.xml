@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0">
+  <head><title>Duplicates</title></head>
+  <body>
+    <outline text="First">
+      <outline type="rss" text="Alpha" xmlUrl="https://alpha.example/feed.xml" />
+      <outline type="rss" text="Beta" xmlUrl="https://beta.example/feed.xml" />
+    </outline>
+    <outline text="Second">
+      <outline type="rss" text="Alpha again" xmlUrl="https://alpha.example/feed.xml#section" />
+      <outline type="rss" text="Alpha third" xmlUrl="https://alpha.example/feed.xml" />
+      <outline type="rss" text="Beta again" xmlurl="https://beta.example/feed.xml" />
+    </outline>
+  </body>
+</opml>

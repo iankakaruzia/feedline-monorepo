@@ -202,4 +202,46 @@ describe("subscription service", () => {
       message: "That URL does not contain an RSS or Atom feed.",
     });
   });
+
+  it("forwards a requested category to the feed upsert", async () => {
+    const saved: Array<Record<string, unknown>> = [];
+    const service = createSubscriptionService({
+      gateway: {
+        fetch: async () => ({
+          ok: true as const,
+          kind: "content" as const,
+          status: 200,
+          finalUrl: "https://example.com/feed.xml",
+          canonicalUrl: null,
+          body: new Uint8Array([1]),
+          contentType: "application/rss+xml",
+          etag: null,
+          lastModified: null,
+          retryAfterMs: null,
+        }),
+      },
+      parse: () => parsedFeed,
+      repository: {
+        upsertFeed: async (input) => {
+          saved.push(input);
+          return {
+            feedId: "feed-1",
+            insertedCount: 0,
+            updatedCount: 0,
+            subscriptionCreated: true,
+          };
+        },
+      },
+    });
+
+    await service.subscribe({
+      ownerId: "owner-1",
+      url: "https://example.com/feed",
+      categoryId: "11111111-1111-4111-8111-111111111111",
+    });
+
+    expect(saved[0]).toMatchObject({
+      categoryId: "11111111-1111-4111-8111-111111111111",
+    });
+  });
 });

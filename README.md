@@ -209,6 +209,36 @@ Short descriptions are returned whole. Only text past 400 characters is reduced 
 
 Every search joins `subscription` before `feed_item` and filters on `owner_id`, so a reader only ever matches items from feeds they subscribe to. Guests are anonymous Better Auth users, so they reach search through the same procedure and the same predicate as a signed-in reader, with no separate path.
 
+## OPML import
+
+`/feeds/import` takes an OPML file from another reader, shows what is in it, and saves only what you choose. Importing needs an account: guests read the curated collection and own no feed configuration, so the procedures are `registeredProcedure` and the route shows a notice instead of a picker.
+
+### How a file becomes categories
+
+OPML lets an outline nest arbitrarily deep, but a Feedline feed belongs to exactly one category. **The nearest enclosing outline wins.** A feed inside `Nested Category > Subcategory` is filed under `Subcategory`, not `Nested Category` and not `Nested Category / Subcategory`; a feed sitting directly in `<body>` is Uncategorized. Nearest-ancestor keeps the name the file's author actually attached to that feed, and keeps sidebar names short — a joined path would put `Nested Category / Subcategory` in a column sized for one word.
+
+An outline counts as a feed when it has an `xmlUrl`, whatever its case, and `type` is never consulted — real exports omit it. An outline that carries both a URL and children is a feed *and* its children's category. Titles fall back `title → text → the URL itself`. Category names match existing categories case-insensitively, so a second import of `BACKEND & DEVOPS` reuses the `Backend & DevOps` you already have rather than creating a twin.
+
+### Why feeds are validated on commit, not in preview
+
+Validating a feed is a live fetch with a 10-second timeout. Doing that for a 20-feed file before showing anything would mean staring at a spinner for half a minute, and throwing the work away if you cancelled. So the preview is pure parsing — instant, and honest that it has not talked to any server yet — and the fetch happens once, when you confirm. The cost is that a dead feed is not visible until the report; the benefit is that the review step, which is the part that needs your attention, appears immediately.
+
+Duplicates do not need the network to be found. A URL repeated inside the file is flagged from the parse, and a URL you already subscribe to is matched against `feed.canonical_url` in one query. Both start unchecked, and a category header selects or clears its whole group if you disagree.
+
+### Why the commit is chunked
+
+The browser sends four feeds per request and accumulates the results, rather than one request that runs until every feed is checked. That keeps each request short — the hosting profile is Render Free — and it is what makes the progress bar real rather than an animation. The server stays stateless between chunks: the entry list lives in the browser, and every chunk re-resolves its categories idempotently.
+
+The fetch gateway refuses rather than queues when its slots are full (`FEED_FETCH_GLOBAL_CONCURRENCY`, `FEED_FETCH_ORIGIN_CONCURRENCY`), so the importer runs a pool of three and never puts two feeds from the same origin in flight at once. A refusal is retried once and, if it persists, reported as busy rather than dead — "we could not check this" and "this feed is gone" are different answers and the report keeps them apart.
+
+### What the report distinguishes
+
+`added` is a subscription that did not exist. `duplicate` is one that did — which can still happen at commit for a URL the preview thought was new, because a permanent redirect can canonicalize two spellings onto one feed. `failed` carries the reason the ingestion pipeline gave, so the report says "The feed URL could not be found." rather than a stack trace.
+
+Re-importing the same file is therefore safe: `feed.canonical_url` is globally unique and `subscription` is unique per `(owner_id, feed_id)`, so a second run adds nothing, keeps the categories and custom titles you set, and reports every entry as a duplicate. This is the persistence contract in [`docs/database/per-29-deduplication-and-upserts.md`](docs/database/per-29-deduplication-and-upserts.md), not new behavior.
+
+The supplied `data/sample-feeds.opml` holds 25 feed outlines across 20 distinct URLs. It imports as 19 added, 5 duplicates, and 1 dead feed, which `packages/api/src/routers/opml.integration.test.ts` asserts against the real file.
+
 ## UI Customization
 
 React web apps in this stack share shadcn/ui primitives through `packages/ui`.
