@@ -285,7 +285,11 @@ Following nothing yields no download. `/feeds` already answers that case with st
 
 Attribute values escape `&`, `<`, `>`, `"` and `'`. Text outside ASCII is written as UTF-8 under the declared encoding rather than entity-encoded, so `Café ☕` stays readable in the file itself.
 
+Tab, line feed and carriage return get written as `&#9;`, `&#10;` and `&#13;` rather than left as themselves. XML turns literal whitespace inside an attribute into a plain space before a parser hands the value back, so a description with a line break in it would otherwise come out one line shorter than it went in. A character reference is exempt from that rule and survives.
+
 Control characters XML cannot represent are dropped rather than escaped, because there is no legal escape to write them as — `&#7;` is exactly as illegal as a raw bell. The parser already encoded that rule; the serializer shares it rather than keeping a second copy.
+
+`dateCreated` is RFC 822 (`Mon, 07 Sep 2026 12:30:00 GMT`), which is what OPML 2.0 asks for. `data/sample-feeds.opml` happens to use ISO 8601, but that file is a hand-authored fixture, not a statement about what Feedline emits.
 
 ### The one asymmetry
 

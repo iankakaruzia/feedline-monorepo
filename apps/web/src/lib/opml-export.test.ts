@@ -11,7 +11,7 @@ describe("exportedFileMessage", () => {
         categoryCount: 5,
       }),
     ).toBe(
-      "Downloaded feedline-subscriptions-2026-09-07.opml with 25 feeds across 5 categories.",
+      "Download started for feedline-subscriptions-2026-09-07.opml with 25 feeds across 5 categories.",
     );
   });
 
@@ -22,7 +22,7 @@ describe("exportedFileMessage", () => {
         feedCount: 1,
         categoryCount: 1,
       }),
-    ).toBe("Downloaded one.opml with 1 feed across 1 category.");
+    ).toBe("Download started for one.opml with 1 feed across 1 category.");
   });
 
   it("says nothing about categories when no feed is filed under one", () => {
@@ -32,6 +32,6 @@ describe("exportedFileMessage", () => {
         feedCount: 3,
         categoryCount: 0,
       }),
-    ).toBe("Downloaded loose.opml with 3 feeds.");
+    ).toBe("Download started for loose.opml with 3 feeds.");
   });
 });

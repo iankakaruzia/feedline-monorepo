@@ -38,8 +38,10 @@ describe("serializeOpml", () => {
     expect(xml).toContain('<?xml version="1.0" encoding="UTF-8"?>');
     expect(xml).toContain('<opml version="2.0">');
     expect(xml).toContain("<title>Feedline Subscriptions</title>");
+    // OPML 2.0: "All date-times conform to the Date and Time Specification
+    // of RFC 822", whose shape is `Wed, 01 Mar 2006 14:29:09 GMT`.
     expect(xml).toContain(
-      "<dateCreated>2026-09-07T12:30:00.000Z</dateCreated>",
+      "<dateCreated>Mon, 07 Sep 2026 12:30:00 GMT</dateCreated>",
     );
     expect(xml).toContain("<docs>https://opml.org/spec2.opml</docs>");
     expect(xml).toContain("<body>");
@@ -163,6 +165,39 @@ describe("serializeOpml", () => {
 
     expect(xml).toContain('text="Bell and null"');
     expect(() => parseOpml(xml)).not.toThrow();
+  });
+
+  it("survives a tab, a line break, and a carriage return in a title", () => {
+    // XML normalizes literal whitespace inside an attribute value to a space
+    // before a parser hands it back, so these have to be written as numeric
+    // character references or the text does not round-trip.
+    const tab = String.fromCharCode(9);
+    const lineFeed = String.fromCharCode(10);
+    const carriageReturn = String.fromCharCode(13);
+    const title = `One${lineFeed}Two${tab}Three${carriageReturn}Four`;
+
+    const xml = serializeOpml(
+      document([{ name: `Cat${lineFeed}Two`, feeds: [feed({ title })] }]),
+    );
+
+    expect(xml).toContain("&#10;");
+    expect(xml).toContain("&#9;");
+    expect(xml).toContain("&#13;");
+    expect(parseOpml(xml).entries[0]).toMatchObject({
+      title,
+      categoryName: `Cat${lineFeed}Two`,
+    });
+  });
+
+  it("keeps a description's line breaks intact", () => {
+    const lineFeed = String.fromCharCode(10);
+    const description = `First line.${lineFeed}Second line.`;
+
+    const xml = serializeOpml(
+      document([{ name: null, feeds: [feed({ description })] }]),
+    );
+
+    expect(xml).toContain('description="First line.&#10;Second line."');
   });
 
   it("round-trips a document through the parser unchanged", () => {

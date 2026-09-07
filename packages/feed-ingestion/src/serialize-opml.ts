@@ -55,8 +55,22 @@ function escapeXml(value: string): string {
   );
 }
 
+/**
+ * Attribute values need more than the five significant characters. XML
+ * normalizes a literal tab, line feed or carriage return inside an attribute
+ * to a space before a parser hands the value back, so a title written with a
+ * line break in it would come out with a space instead. A numeric character
+ * reference is exempt from that normalization and survives intact.
+ */
+function escapeXmlAttribute(value: string): string {
+  return escapeXml(value).replace(
+    /[\t\n\r]/g,
+    (character) => `&#${character.charCodeAt(0)};`,
+  );
+}
+
 function attribute(name: string, value: string): string {
-  return `${name}="${escapeXml(value)}"`;
+  return `${name}="${escapeXmlAttribute(value)}"`;
 }
 
 function feedOutline(feed: OpmlExportFeed, indent: string): string {
@@ -90,7 +104,9 @@ export function serializeOpml(document: OpmlExportDocument): string {
     '<opml version="2.0">',
     "  <head>",
     `    <title>${escapeXml(document.title)}</title>`,
-    `    <dateCreated>${document.dateCreated.toISOString()}</dateCreated>`,
+    // RFC 822, not ISO 8601: OPML 2.0 states that all of its date-times
+    // conform to RFC 822, and `toUTCString` is exactly that shape.
+    `    <dateCreated>${document.dateCreated.toUTCString()}</dateCreated>`,
     `    <docs>${OPML_DOCS_URL}</docs>`,
     "  </head>",
     "  <body>",
@@ -106,7 +122,7 @@ export function serializeOpml(document: OpmlExportDocument): string {
       continue;
     }
 
-    const label = escapeXml(category.name);
+    const label = escapeXmlAttribute(category.name);
     lines.push(`    <outline text="${label}" title="${label}">`);
     for (const feed of category.feeds) {
       lines.push(feedOutline(feed, "      "));

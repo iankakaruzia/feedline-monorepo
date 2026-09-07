@@ -12,16 +12,20 @@ function plural(count: number, singular: string, pluralForm: string): string {
 }
 
 /**
- * Announced in a live region after the download, so a reader who cannot see
- * the browser's download shelf still learns the file arrived and what is in it.
+ * Announced in a live region once the file has been handed to the browser, so
+ * a reader who cannot see the download shelf still learns what is on its way.
+ *
+ * It says "started", not "downloaded": nothing on the page observes whether
+ * the browser finished writing the file, and a reader who cancels a Save As
+ * dialog must not be told the download completed.
  */
 export function exportedFileMessage(summary: OpmlExportSummary): string {
   const feeds = plural(summary.feedCount, "feed", "feeds");
   if (summary.categoryCount === 0) {
-    return `Downloaded ${summary.filename} with ${feeds}.`;
+    return `Download started for ${summary.filename} with ${feeds}.`;
   }
   const categories = plural(summary.categoryCount, "category", "categories");
-  return `Downloaded ${summary.filename} with ${feeds} across ${categories}.`;
+  return `Download started for ${summary.filename} with ${feeds} across ${categories}.`;
 }
 
 /**

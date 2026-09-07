@@ -137,7 +137,7 @@ test.describe("OPML export", () => {
     expect(download.suggestedFilename()).toBe(exportedFile.filename);
     await expect(
       page.getByRole("status").filter({
-        hasText: `Downloaded ${exportedFile.filename} with 2 feeds across 1 category.`,
+        hasText: `Download started for ${exportedFile.filename} with 2 feeds across 1 category.`,
       }),
     ).toBeVisible();
   });

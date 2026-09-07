@@ -58,7 +58,11 @@ A feed is exported under `customTitle ?? title` — the name the reader gave it,
 
 Attribute values escape the five significant characters (`& < > " '`). Non-ASCII text is written as UTF-8 under the declared encoding rather than entity-encoded, so `Café ☕` stays legible in the file.
 
+Tab, line feed and carriage return are written as numeric character references rather than left literal. XML normalizes literal whitespace inside an attribute value to a space before a parser returns it, so a description written with a line break in it would come back with a space instead; a character reference is exempt from that normalization. Element text is unaffected, so the `<head>` uses the plain escaper.
+
 Control characters XML cannot represent are dropped rather than escaped, because there is no legal escape to write them as — `&#7;` is exactly as illegal as a raw bell. `isValidXmlCodePoint` in `xml.ts` already encoded that rule for the parser and is now shared rather than duplicated.
+
+`dateCreated` is RFC 822, not ISO 8601: OPML 2.0 states that all of its date-times conform to RFC 822, and `toUTCString()` is exactly that shape. `data/sample-feeds.opml` uses ISO 8601, but it is a hand-authored fixture governed by its Linear document, not a statement about what Feedline should emit.
 
 ### Delivery is a tRPC query, not an HTTP endpoint
 
@@ -72,7 +76,7 @@ So `opml.export` is an ordinary query and the browser turns the response into a 
 
 ## Accessibility
 
-The control is a real `<button>` with one name that never changes: renaming it to "Preparing…" would change its accessible name mid-interaction. Progress and completion are announced instead in an adjacent `role="status"` live region, which names the file and says how many feeds and categories are in it — a reader who cannot see the browser's download shelf still learns what arrived. Failures land in a `role="alert"` paragraph carrying the server's own message. The button carries a hover state, a `focus-visible` ring, and a 44px minimum hit target.
+The control is a real `<button>` with one name that never changes: renaming it to "Preparing…" would change its accessible name mid-interaction. Progress and outcome are announced instead in an adjacent `role="status"` live region, which names the file and says how many feeds and categories are in it — a reader who cannot see the browser's download shelf still learns what is on its way. It says the download *started*, because nothing on the page observes whether the browser finished writing the file and a reader who cancels a Save As dialog must not be told it completed. Failures land in a `role="alert"` paragraph carrying the server's own message. The button carries a hover state, a `focus-visible` ring, and a 44px minimum hit target.
 
 ## Verification
 
