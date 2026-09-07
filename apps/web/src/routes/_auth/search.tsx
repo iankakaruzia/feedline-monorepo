@@ -1,17 +1,15 @@
+import type { AppRouter } from "@feedline-monorepo/api/routers/index";
 import { Skeleton } from "@feedline-monorepo/ui/components/skeleton";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import type { inferRouterOutputs } from "@trpc/server";
 import { LoaderCircle, Search, SearchX, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { EmptyState } from "@/components/empty-state";
+import { FeedItemRow, ROW_INTRINSIC_SIZE } from "@/components/feed-item-row";
 import { useGuestConversion } from "@/components/guest-conversion-provider";
 import { SearchFilterBar } from "@/components/search-filter-bar";
-import {
-  SEARCH_ROW_INTRINSIC_SIZE,
-  type SearchResult,
-  SearchResultRow,
-} from "@/components/search-result-row";
 import { appendUniqueItems } from "@/lib/feed-items";
 import { recordIndividualReadSuccessIntent } from "@/lib/read-state";
 import {
@@ -19,7 +17,11 @@ import {
   resolveDateRange,
   type SearchFilters,
 } from "@/lib/search-filters";
+import { useBookmarkMutation } from "@/lib/use-bookmark-mutation";
 import { queryClient, trpc } from "@/utils/trpc";
+
+type SearchResult =
+  inferRouterOutputs<AppRouter>["ingestion"]["searchItems"]["items"][number];
 
 const PAGE_SIZE = 25;
 const QUERY_DEBOUNCE_MS = 200;
@@ -139,6 +141,8 @@ function SearchRoute() {
 
   const clearFilters = () =>
     navigate({ search: ({ q, sort }) => ({ q, sort }) });
+
+  const bookmark = useBookmarkMutation({ onAnnounce: setActionMessage });
 
   const setReadStateMutation = useMutation({
     ...trpc.ingestion.setItemReadState.mutationOptions(),
@@ -411,17 +415,26 @@ function SearchRoute() {
           className="divide-y divide-border border-b"
         >
           {items.map((item, index) => (
-            <SearchResultRow
+            <FeedItemRow
+              destination={{}}
+              highlight={{
+                titleHighlight: item.titleHighlight,
+                summaryHighlight: item.summaryHighlight,
+              }}
               iconFailed={failedIcons.has(item.id)}
               index={index}
-              item={item}
+              item={{ ...item, summary: null }}
               key={item.id}
+              onBookmarkChange={(isBookmarked) =>
+                bookmark.toggle(item.id, isBookmarked)
+              }
               onIconError={() =>
                 setFailedIcons((current) => new Set(current).add(item.id))
               }
               onReadStateChange={(isRead) =>
                 setReadStateMutation.mutate({ itemId: item.id, isRead })
               }
+              variant="standard"
             />
           ))}
         </ul>
@@ -481,7 +494,7 @@ function SearchSkeleton() {
         <li
           className="grid grid-cols-[0.5rem_1.75rem_minmax(0,1fr)] gap-3 py-5 sm:grid-cols-[0.5rem_7rem_minmax(0,1fr)_auto] sm:gap-5"
           key={index}
-          style={{ containIntrinsicSize: SEARCH_ROW_INTRINSIC_SIZE }}
+          style={{ containIntrinsicSize: ROW_INTRINSIC_SIZE.standard }}
         >
           <Skeleton className="size-2 rounded-full" />
           <Skeleton className="size-5 rounded" />
