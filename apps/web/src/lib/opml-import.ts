@@ -4,19 +4,22 @@ import type {
   OpmlPreviewGroup,
 } from "@feedline-monorepo/api/opml-import";
 
+import { entryKey } from "./feed-selection";
+
+// The group/entry checkbox algebra is shared with onboarding's starter packs.
+// It is re-exported here so this module stays the single import for the OPML
+// screen.
+export {
+  chunkEntries,
+  entryKey,
+  groupSelectionState,
+  toggleEntry,
+  toggleGroup,
+} from "./feed-selection";
 export type { OpmlImportOutcome, OpmlPreviewEntry, OpmlPreviewGroup };
 
 /** Feeds sent per import request; the server accepts up to eight. */
 export const IMPORT_CHUNK_SIZE = 4;
-
-/**
- * A row's identity is its position in the preview, not its URL: the same URL
- * legitimately appears more than once in a file, and each occurrence is its
- * own checkbox.
- */
-export function entryKey(groupIndex: number, entryIndex: number): string {
-  return `${groupIndex}:${entryIndex}`;
-}
 
 export function initialSelection(groups: OpmlPreviewGroup[]): Set<string> {
   const selection = new Set<string>();
@@ -27,42 +30,6 @@ export function initialSelection(groups: OpmlPreviewGroup[]): Set<string> {
     });
   });
   return selection;
-}
-
-export function toggleEntry(
-  selection: ReadonlySet<string>,
-  key: string,
-): Set<string> {
-  const next = new Set(selection);
-  if (!next.delete(key)) next.add(key);
-  return next;
-}
-
-export function toggleGroup(
-  selection: ReadonlySet<string>,
-  groups: OpmlPreviewGroup[],
-  groupIndex: number,
-): Set<string> {
-  const next = new Set(selection);
-  const keys = groupKeys(groups, groupIndex);
-  const selectAll =
-    groupSelectionState(selection, groups, groupIndex) !== "all";
-  for (const key of keys) {
-    if (selectAll) next.add(key);
-    else next.delete(key);
-  }
-  return next;
-}
-
-export function groupSelectionState(
-  selection: ReadonlySet<string>,
-  groups: OpmlPreviewGroup[],
-  groupIndex: number,
-): "all" | "some" | "none" {
-  const keys = groupKeys(groups, groupIndex);
-  const selected = keys.filter((key) => selection.has(key)).length;
-  if (selected === 0) return "none";
-  return selected === keys.length ? "all" : "some";
 }
 
 export function selectedEntries(
@@ -80,14 +47,6 @@ export function selectedEntries(
     });
   });
   return entries;
-}
-
-export function chunkEntries<T>(entries: readonly T[], size: number): T[][] {
-  const chunks: T[][] = [];
-  for (let index = 0; index < entries.length; index += size) {
-    chunks.push(entries.slice(index, index + size));
-  }
-  return chunks;
 }
 
 export type OpmlImportReport = {
@@ -130,10 +89,4 @@ export function importProgressMessage(
   return completed >= total
     ? `Finished importing ${total} feeds`
     : `Imported ${completed} of ${total} feeds`;
-}
-
-function groupKeys(groups: OpmlPreviewGroup[], groupIndex: number): string[] {
-  return (groups[groupIndex]?.entries ?? []).map((_entry, entryIndex) =>
-    entryKey(groupIndex, entryIndex),
-  );
 }

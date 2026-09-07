@@ -2,6 +2,15 @@ import { normalizeCanonicalUrl } from "@feedline-monorepo/feed-ingestion";
 
 import sampleFeeds from "../../../data/sample-feeds.json";
 
+/**
+ * The curated manifest is read twice: here, to seed a guest dashboard, and by
+ * the web app's starter packs during onboarding. These constants state that
+ * coupling so a change to the manifest fails loudly in one place instead of
+ * quietly giving the two readers different collections.
+ */
+export const CURATED_CATEGORY_COUNT = 5;
+export const CURATED_FEED_COUNT = 19;
+
 export type GuestSeedFeed = {
   title: string;
   feedUrl: string;
@@ -29,8 +38,13 @@ type GuestSeedManifest = {
 
 export function getCuratedGuestSeed(manifest: unknown): GuestSeed {
   const source = manifest as GuestSeedManifest;
-  if (!Array.isArray(source.categories) || source.categories.length !== 5) {
-    throw new Error("Guest feed manifest must contain five categories");
+  if (
+    !Array.isArray(source.categories) ||
+    source.categories.length !== CURATED_CATEGORY_COUNT
+  ) {
+    throw new Error(
+      `Guest feed manifest must contain ${CURATED_CATEGORY_COUNT} categories`,
+    );
   }
 
   const categories: Array<{ name: string }> = [];
@@ -67,8 +81,10 @@ export function getCuratedGuestSeed(manifest: unknown): GuestSeed {
     }
   }
 
-  if (feeds.length !== 19) {
-    throw new Error("Guest feed manifest must contain 19 unique feeds");
+  if (feeds.length !== CURATED_FEED_COUNT) {
+    throw new Error(
+      `Guest feed manifest must contain ${CURATED_FEED_COUNT} unique feeds`,
+    );
   }
   return { categories, feeds };
 }
