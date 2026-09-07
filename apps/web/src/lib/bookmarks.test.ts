@@ -149,7 +149,33 @@ describe("the save control's label", () => {
     );
   });
 
+  it("still names the item when the control shows a word of its own", () => {
+    expect(
+      getBookmarkLabel("Tuning Postgres", false, { hasVisibleText: true }),
+    ).toBe("Save Tuning Postgres");
+    expect(
+      getBookmarkLabel("Tuning Postgres", true, { hasVisibleText: true }),
+    ).toBe("Saved Tuning Postgres");
+  });
+
+  it.each([
+    ["Save", false],
+    ["Saved", true],
+  ] as const)(
+    "opens with the visible word %s, so speech input can reach the control",
+    (visible, isBookmarked) => {
+      const label = getBookmarkLabel("Tuning Postgres", isBookmarked, {
+        hasVisibleText: true,
+      });
+
+      expect(label.startsWith(visible)).toBe(true);
+    },
+  );
+
   it("falls back to a name for an item that has none", () => {
     expect(getBookmarkLabel("   ", false)).toBe("Save Untitled item");
+    expect(getBookmarkLabel("   ", true, { hasVisibleText: true })).toBe(
+      "Saved Untitled item",
+    );
   });
 });

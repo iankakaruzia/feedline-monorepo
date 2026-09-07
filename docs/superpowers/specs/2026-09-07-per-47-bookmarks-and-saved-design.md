@@ -134,6 +134,14 @@ the row was saved under, and undo passes it back so the row returns to the place
 reader last saw it rather than to the top. This is the split the mark-all-as-read flow
 already uses — toast carries the affordance, the live region carries the announcement.
 
+**Naming the save control.** Every save control names the article it acts on, so
+the split pane does not offer a row of "Save <article>" buttons beside one bare
+"Save". The wording differs by whether the control shows a word of its own: an
+icon-only row button takes the clearer "Remove <article> from saved", while the
+reader's labelled button must open its name with the word it displays, or speech
+input cannot reach it by what it says (WCAG 2.5.3 Label in Name). There the name is
+"Saved <article>" and `aria-pressed` carries the direction.
+
 **Idempotence.** The insert is `onConflictDoNothing` and the delete is unconditional,
 and the optimistic cache write is a set rather than a toggle. A double click therefore
 cannot produce two rows or leave the UI disagreeing with the server.

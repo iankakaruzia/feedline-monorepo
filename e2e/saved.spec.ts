@@ -492,7 +492,10 @@ test("the reader saves the article it is showing, by button or by s", async ({
   const state = await mockSaved(page);
   await page.goto(`/dashboard/articles/${unsavedItemId}`);
 
-  const button = page.getByRole("button", { name: /^Saved?$/ });
+  // The reader's control shows a word and still names the article it acts on.
+  const button = page.getByRole("button", {
+    name: /^Saved? Nothing saved about this one$/,
+  });
   await expect(button).toHaveAttribute("aria-pressed", "false");
 
   // aria-pressed flips optimistically, so the write is polled rather than read once.
@@ -520,7 +523,9 @@ test("a saved article stays reachable and the sidebar count follows it", async (
 
   await expect(page.getByRole("link", { name: /^Saved/ })).toContainText("2");
 
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Save Nothing saved about this one" })
+    .click();
 
   await expect(page.getByRole("link", { name: /^Saved/ })).toContainText("3");
 });

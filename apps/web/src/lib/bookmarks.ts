@@ -122,8 +122,22 @@ export function getSavedScopeDetails({
   };
 }
 
-/** The label a save control announces, which has to name the item it acts on. */
-export function getBookmarkLabel(title: string, isBookmarked: boolean) {
+/**
+ * The label a save control announces, which has to name the item it acts on —
+ * otherwise the split pane offers a row of "Save <article>" buttons beside one
+ * bare "Save" and no way to tell what the last one saves.
+ *
+ * A control that shows a word has to open its name with that same word, or speech
+ * input cannot reach it by what it says (WCAG 2.5.3 Label in Name). That rules out
+ * the more actionable removal phrasing there, so direction is left to aria-pressed.
+ * An icon-only control carries no visible word and takes the clearer wording.
+ */
+export function getBookmarkLabel(
+  title: string,
+  isBookmarked: boolean,
+  { hasVisibleText = false }: { hasVisibleText?: boolean } = {},
+) {
   const name = title.trim() || "Untitled item";
+  if (hasVisibleText) return isBookmarked ? `Saved ${name}` : `Save ${name}`;
   return isBookmarked ? `Remove ${name} from saved` : `Save ${name}`;
 }

@@ -312,7 +312,7 @@ test("orders keyboard focus from back to source and article links", async ({
   ).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(
-    page.getByRole("button", { name: "Save", exact: true }),
+    page.getByRole("button", { name: "Save Keyboard article" }),
   ).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Inside link" })).toBeFocused();

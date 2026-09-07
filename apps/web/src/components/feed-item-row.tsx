@@ -119,7 +119,9 @@ export function BookmarkButton({
 }) {
   return (
     <button
-      aria-label={showLabel ? undefined : getBookmarkLabel(title, isBookmarked)}
+      aria-label={getBookmarkLabel(title, isBookmarked, {
+        hasVisibleText: showLabel,
+      })}
       aria-pressed={isBookmarked}
       className={
         className ||
