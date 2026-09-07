@@ -3,6 +3,7 @@ import { createFileRoute, Link, useLocation } from "@tanstack/react-router";
 import { RefreshCw, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { EmptyState } from "@/components/empty-state";
+import { ExportOpmlButton } from "@/components/export-opml-button";
 import { FeedHealth, GuestFeedsView } from "@/components/guest-feeds-view";
 import { getGuestPresentation } from "@/lib/guest-presentation";
 import type { FeedLayout } from "@/lib/layout-preference";
@@ -899,6 +900,7 @@ function RegisteredFeedsView() {
           </Link>
           .
         </p>
+        <ExportOpmlButton subscriptionCount={subscriptions.data?.length} />
         {subscriptionError ? (
           <p id="feed-url-error" role="alert">
             {subscriptionError}
