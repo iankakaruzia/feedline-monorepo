@@ -350,6 +350,52 @@ After onboarding, the shell carries three next steps: follow some sites, group t
 
 It waits until you have at least one feed — before that the empty states are already saying what to do — and stays off `/welcome`, where onboarding is giving its own guidance. Two sets of next steps on one screen is one too many.
 
+## Refresh
+
+Feedline checks your feeds on its own every 15 minutes, 30 minutes, or hour — or never, if you set the interval to manual only. The Refresh button in the reading list header checks them right now and tells you what it found. The header carries when your feeds were last reached, and articles that arrive while you are reading wait behind a banner rather than moving the list.
+
+### The interval used to do nothing
+
+`user_preference.refresh_interval` has been written by the settings dropdown since PER-31, but scheduling read `subscription.refresh_interval`, which nothing ever wrote. Every feed ran on that column's `1800` default no matter what you chose. Demand now comes from the preference, the second column is dropped, and changing the interval recomputes `feed.next_fetch_at` for your feeds instead of leaving them a cycle behind.
+
+A canonical feed is shared between readers, so its cadence is the shortest automatic interval among the people who follow it — the rule the [refresh ADR](https://linear.app/ikro-personal/document/adr-feed-refresh-caching-observability-and-hosting-caf54aea754b) always specified. A reader who has never opened settings has no preference row yet and counts as the default.
+
+Feeds in a retry backoff are left alone by that recomputation. Choosing "every 15 minutes" is not a request to hit a failing server four times an hour, and the failure path owns `retry_at`.
+
+### Refresh fetches; it does not queue
+
+The old per-feed retry marked a feed due and answered "the feed will be checked in the background" — the fetch then happened on the next five-minute QStash tick. That is a truthful sentence about a useless control, and it misses the under-five-second budget for an individual feed.
+
+`ingestion.refresh` marks the named feeds due and runs the ingestion job on them inside the request. It is the same job the schedule runs, with `feedIds` set, so conditional requests, leases, backoff and the `feed_fetch_attempt` record all behave identically. Marking due clears `retry_at` on purpose: a feed in a 24-hour permanent-failure backoff is exactly the one you press refresh on.
+
+### Four at a time
+
+One request that refreshed nineteen feeds would run for most of a minute against the Render Free profile, and its progress bar could only be an animation. So the browser sends four per request and accumulates, sharing `chunkEntries` with OPML import and onboarding. The progress bar counts real work, and the server keeps no state between chunks.
+
+### Five outcomes, because they mean different things
+
+`updated` carries a count. `unchanged` covers a 304 *and* a fetch that parsed but added nothing — both mean nothing new to read. `in_progress` is the coalescing answer: the feeds were marked due immediately before the run, so the only thing that can hold one back is a live lease, and reporting that beats either blocking or pretending. `busy` is the fetch gateway turning us away, which is not the feed being broken and must not read like it. `failed` carries the same sentence the health badge shows, so "The feed URL could not be found." reaches you instead of a code.
+
+Clicking twice is safe in both directions: the button disables itself while a run is in flight, and a feed the schedule is already fetching comes back `in_progress` rather than being fetched twice.
+
+### Arrivals wait; a refresh you asked for does not
+
+`↑ 7 new articles — Show` is pinned above the list and nothing moves until you press it, so your scroll position, your place in a long list, and the row under your cursor all survive. Pressing Show moves the marker, so an article is counted as new exactly once.
+
+A refresh you pressed is the opposite case. Those articles land in the list directly and the result is announced, because you are already looking at the answer and a banner restating it would be a second notification for one action.
+
+### One query answers both questions
+
+`ingestion.refreshStatus` returns the newest successful fetch in the current scope, how much has arrived since the list loaded, and the feed ids a scoped refresh would act on. "Updated 3 minutes ago", the banner, and the button's target are three readings of one cheap query, so the control and the status can never describe different feeds.
+
+It polls at the cadence you chose, and not at all on manual only — a hidden faster cadence would make "Every hour" untrue. Returning to a backgrounded tab refetches it regardless, so coming back shows what arrived while you were away.
+
+### Guests refresh; guests do not configure
+
+A guest owns the curated nineteen and their fetches coalesce through the same lease as anyone else's, so `refresh` and `refreshStatus` are `protectedProcedure` — the same reasoning OPML export records. Someone evaluating Feedline who will never create an account still sees the feature work.
+
+The interval stays account-only. It is a durable choice about background work on an identity that dies with the browser session, so guests run on the 30-minute default and the account invitation says what signing up adds.
+
 ## UI Customization
 
 React web apps in this stack share shadcn/ui primitives through `packages/ui`.
