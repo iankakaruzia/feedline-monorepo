@@ -6,6 +6,7 @@ type Options = {
   feedCount?: number;
   onboardingCompletedAt?: string | null;
   holdAdd?: boolean;
+  failNavigation?: boolean;
   failEverything?: boolean;
 };
 
@@ -26,6 +27,12 @@ function navigationSnapshot(feedCount: number) {
 }
 
 async function mockOnboarding(page: Page, options: Options = {}) {
+  // The server is the only thing that makes a skip stick across visits, so the
+  // mock has to behave like one: completing onboarding changes what a later
+  // preferences.get returns. A mock that always answered null would let a
+  // client that never called the mutation pass.
+  let completedAt = options.onboardingCompletedAt ?? null;
+
   await page.route("**/api/auth/get-session", async (route) => {
     await route.fulfill({
       contentType: "application/json",
@@ -62,18 +69,34 @@ async function mockOnboarding(page: Page, options: Options = {}) {
               refreshInterval: 1800,
               timezone: "UTC",
               revision: 0,
-              onboardingCompletedAt: options.onboardingCompletedAt ?? null,
+              onboardingCompletedAt: completedAt,
               categories: [],
             },
           },
         };
       }
       if (procedure === "ingestion.navigation") {
+        // Procedures in one batch succeed or fail independently, so navigation
+        // really can fail while the items query beside it returns.
+        return options.failNavigation
+          ? {
+              error: {
+                message: "Navigation unavailable",
+                code: -32603,
+                data: { code: "INTERNAL_SERVER_ERROR", httpStatus: 500 },
+              },
+            }
+          : { result: { data: navigationSnapshot(options.feedCount ?? 0) } };
+      }
+      if (procedure === "ingestion.items") {
         return {
-          result: { data: navigationSnapshot(options.feedCount ?? 0) },
+          result: {
+            data: { items: [], nextCursor: null, itemCount: 0, unreadCount: 0 },
+          },
         };
       }
       if (procedure === "preferences.completeOnboarding") {
+        completedAt = completedAt ?? "2026-09-06T00:00:00.000Z";
         return {
           result: {
             data: {
@@ -81,7 +104,7 @@ async function mockOnboarding(page: Page, options: Options = {}) {
               refreshInterval: 1800,
               timezone: "UTC",
               revision: 0,
-              onboardingCompletedAt: "2026-09-06T00:00:00.000Z",
+              onboardingCompletedAt: completedAt,
               categories: [],
             },
           },
@@ -319,6 +342,17 @@ test.describe("onboarding", () => {
 
     await page.getByRole("button", { name: "Skip for now" }).click();
     await expect(page).toHaveURL(/\/dashboard$/);
+
+    // Navigating away is not proof the skip was recorded: finish() deliberately
+    // leaves rather than trapping the reader, even when the mutation fails. Drop
+    // the session-only guard and reload, so the only thing that can keep the
+    // dashboard on screen is the completion the server now reports.
+    await page.evaluate(() => sessionStorage.clear());
+    await page.reload();
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(
+      page.getByRole("heading", { name: "All Items" }),
+    ).toBeVisible();
   });
 
   test("keeps back and forward working across the flow", async ({ page }) => {
@@ -359,6 +393,38 @@ test.describe("onboarding", () => {
         name: /reading line is ready|Nothing was added/,
       }),
     ).toBeVisible();
+  });
+
+  test("does not tell a reader they follow nothing when it cannot tell", async ({
+    page,
+  }) => {
+    await mockOnboarding(page, {
+      feedCount: 19,
+      onboardingCompletedAt: "2026-09-06T00:00:00.000Z",
+      failNavigation: true,
+    });
+
+    // The guard has already offered onboarding this session, so it returns
+    // before reading anything and the dashboard renders on whatever the shell
+    // managed to load. Navigation failed; the reader's subscriptions did not.
+    await page.addInitScript(() => {
+      sessionStorage.setItem(
+        "feedline:onboarding-offered:v1:user-onboarding",
+        "1",
+      );
+    });
+    await page.goto("/dashboard");
+
+    await expect(page).toHaveURL(/\/dashboard$/);
+    // Positively: the reader is told their feeds have not arrived, which is
+    // true either way, rather than that they follow nothing, which may not be.
+    await expect(
+      page.getByRole("heading", { name: "Nothing has arrived yet" }),
+    ).toBeVisible();
+    await expect(page.getByText("Your reading desk is quiet")).toHaveCount(0);
+    await expect(
+      page.getByRole("link", { name: "Choose starter feeds" }),
+    ).toHaveCount(0);
   });
 
   test("tells a guest there is nothing to set up", async ({ page }) => {

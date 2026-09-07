@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { db } from "@feedline-monorepo/db";
 import {
   category,
+  feed,
   subscription,
   user,
   userPreference,
@@ -11,7 +12,7 @@ import {
   createGateway,
   response,
 } from "@feedline-monorepo/feed-ingestion/fetch-gateway.test-helpers";
-import { eq } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import { appRouter } from "./index";
@@ -74,6 +75,11 @@ afterAll(async () => {
   for (const id of owners) {
     await db.delete(user).where(eq(user.id, id));
   }
+  // `feed` rows are global and outlive their subscribers, so deleting the test
+  // users leaves them behind in a database other suites share. Every URL this
+  // file creates carries the run id, which makes them safe to remove once the
+  // owners are gone; items and fetch attempts cascade with them.
+  await db.delete(feed).where(like(feed.canonicalUrl, `%${run}%`));
   await db.$client.end();
 });
 

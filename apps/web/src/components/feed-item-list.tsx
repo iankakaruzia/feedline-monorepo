@@ -68,13 +68,27 @@ export function FeedItemList({
     ? "Unable to load more items. Try again."
     : null;
   const nextCursor = itemsQuery.hasNextPage;
-  const hasSubscriptions = countNavigationFeeds(navigation.data) > 0;
+  // Telling a reader they follow nothing is the one empty state that is wrong to
+  // guess at, so it is claimed only from a loaded snapshot. If navigation failed,
+  // assume they have feeds: "nothing has arrived yet" is harmless to an actual
+  // newcomer, while "you follow nothing" is alarming to someone who does.
+  // Telling a reader they follow nothing is the one empty state that is wrong to
+  // guess at, and navigation can fail while the items query succeeds — they are
+  // separate entries in the same batch. Without a snapshot, assume they have
+  // feeds: "nothing has arrived yet" is harmless to an actual newcomer, while
+  // "you follow nothing" is alarming to someone who does.
+  const hasSubscriptions = navigation.data
+    ? countNavigationFeeds(navigation.data) > 0
+    : true;
   const scope = getScopeDetails(destination, navigation.data, hasSubscriptions);
   const firstPage = itemsQuery.data?.pages[0];
   const itemCount = firstPage?.itemCount ?? 0;
   const unreadCount = firstPage?.unreadCount ?? 0;
 
   const rowVariant = layout.rowVariant;
+  // Navigation counts too: it decides which empty state renders, and the
+  // dashboard guard stops warming its cache once onboarding has been offered,
+  // so the items query really can resolve first.
   const isLoadingList = itemsQuery.isPending || layout.isPending;
 
   const getScrollContainer = useCallback(
