@@ -15,6 +15,7 @@ import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as AuthDashboardRouteImport } from './routes/_auth/dashboard'
+import { Route as AuthSavedRouteImport } from './routes/_auth/saved'
 import { Route as AuthSearchRouteImport } from './routes/_auth/search'
 import { Route as AuthWelcomeRouteImport } from './routes/_auth/welcome'
 import { Route as AuthDashboardIndexRouteImport } from './routes/_auth/dashboard/index'
@@ -49,6 +50,11 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
 const AuthDashboardRoute = AuthDashboardRouteImport.update({
   id: '/dashboard',
   path: '/dashboard',
+  getParentRoute: () => AuthRouteRoute,
+} as any)
+const AuthSavedRoute = AuthSavedRouteImport.update({
+  id: '/saved',
+  path: '/saved',
   getParentRoute: () => AuthRouteRoute,
 } as any)
 const AuthSearchRoute = AuthSearchRouteImport.update({
@@ -89,6 +95,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
   '/dashboard': typeof AuthDashboardRouteWithChildren
+  '/saved': typeof AuthSavedRoute
   '/search': typeof AuthSearchRoute
   '/welcome': typeof AuthWelcomeRoute
   '/feeds/import': typeof AuthFeedsImportRoute
@@ -101,6 +108,7 @@ export interface FileRoutesByTo {
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/saved': typeof AuthSavedRoute
   '/search': typeof AuthSearchRoute
   '/welcome': typeof AuthWelcomeRoute
   '/feeds/import': typeof AuthFeedsImportRoute
@@ -116,6 +124,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
   '/_auth/dashboard': typeof AuthDashboardRouteWithChildren
+  '/_auth/saved': typeof AuthSavedRoute
   '/_auth/search': typeof AuthSearchRoute
   '/_auth/welcome': typeof AuthWelcomeRoute
   '/_auth/feeds/import': typeof AuthFeedsImportRoute
@@ -131,6 +140,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/reset-password'
     | '/dashboard'
+    | '/saved'
     | '/search'
     | '/welcome'
     | '/feeds/import'
@@ -143,6 +153,7 @@ export interface FileRouteTypes {
     | '/forgot-password'
     | '/login'
     | '/reset-password'
+    | '/saved'
     | '/search'
     | '/welcome'
     | '/feeds/import'
@@ -157,6 +168,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/reset-password'
     | '/_auth/dashboard'
+    | '/_auth/saved'
     | '/_auth/search'
     | '/_auth/welcome'
     | '/_auth/feeds/import'
@@ -215,6 +227,13 @@ declare module '@tanstack/react-router' {
       path: '/dashboard'
       fullPath: '/dashboard'
       preLoaderRoute: typeof AuthDashboardRouteImport
+      parentRoute: typeof AuthRouteRoute
+    }
+    '/_auth/saved': {
+      id: '/_auth/saved'
+      path: '/saved'
+      fullPath: '/saved'
+      preLoaderRoute: typeof AuthSavedRouteImport
       parentRoute: typeof AuthRouteRoute
     }
     '/_auth/search': {
@@ -278,6 +297,7 @@ const AuthDashboardRouteWithChildren = AuthDashboardRoute._addFileChildren(
 
 interface AuthRouteRouteChildren {
   AuthDashboardRoute: typeof AuthDashboardRouteWithChildren
+  AuthSavedRoute: typeof AuthSavedRoute
   AuthSearchRoute: typeof AuthSearchRoute
   AuthWelcomeRoute: typeof AuthWelcomeRoute
   AuthFeedsImportRoute: typeof AuthFeedsImportRoute
@@ -286,6 +306,7 @@ interface AuthRouteRouteChildren {
 
 const AuthRouteRouteChildren: AuthRouteRouteChildren = {
   AuthDashboardRoute: AuthDashboardRouteWithChildren,
+  AuthSavedRoute: AuthSavedRoute,
   AuthSearchRoute: AuthSearchRoute,
   AuthWelcomeRoute: AuthWelcomeRoute,
   AuthFeedsImportRoute: AuthFeedsImportRoute,

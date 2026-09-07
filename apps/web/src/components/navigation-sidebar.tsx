@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import {
+  Bookmark,
   ChevronDown,
   ChevronRight,
   LayoutDashboard,
@@ -29,6 +30,7 @@ type NavigationSnapshot = {
     feeds: NavigationFeed[];
   };
   total: { unreadCount: number };
+  saved: { count: number };
 };
 
 export function NavigationSidebar({
@@ -104,6 +106,30 @@ export function NavigationSidebar({
                 >
                   All Items
                 </span>
+              </Link>
+            </li>
+            <li>
+              <Link
+                className="flex min-h-11 items-center gap-3 rounded-md px-3 font-medium text-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[status=active]:bg-sidebar-accent data-[status=active]:text-sidebar-accent-foreground data-[status=active]:shadow-sm"
+                activeProps={{ "aria-current": "page" }}
+                to="/saved"
+                search={{}}
+                onClick={onNavigate}
+              >
+                <Bookmark aria-hidden="true" size={18} />
+                <span
+                  className="min-w-0 flex-1 truncate data-[collapsed=true]:lg:sr-only"
+                  data-collapsed={collapsed}
+                >
+                  Saved
+                </span>
+                {navigation ? (
+                  <CountLabel
+                    collapsed={collapsed}
+                    count={navigation.saved.count}
+                    label="Saved items"
+                  />
+                ) : null}
               </Link>
             </li>
             <li>
