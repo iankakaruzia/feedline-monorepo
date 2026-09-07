@@ -36,7 +36,7 @@ describe("navigation snapshot", () => {
       { id: "category-empty", name: "Empty", position: 1 },
     ];
 
-    expect(buildNavigationSnapshot(categories, feeds)).toEqual({
+    expect(buildNavigationSnapshot(categories, feeds, 7)).toEqual({
       categories: [
         {
           id: "category-a",
@@ -61,7 +61,13 @@ describe("navigation snapshot", () => {
         feeds: [feeds[1]],
       },
       total: { itemCount: 122, unreadCount: 101 },
+      saved: { count: 7 },
     });
+  });
+
+  it("carries the saved count independently of any feed or category", () => {
+    expect(buildNavigationSnapshot([], [], 0).saved).toEqual({ count: 0 });
+    expect(buildNavigationSnapshot([], [], 143).saved).toEqual({ count: 143 });
   });
 
   it("formats only the visible count while keeping exact values available", () => {
@@ -84,7 +90,7 @@ describe("navigation snapshot", () => {
       unreadCount: 2,
     };
 
-    expect(buildNavigationSnapshot([], [feed]).uncategorized).toEqual({
+    expect(buildNavigationSnapshot([], [feed], 0).uncategorized).toEqual({
       itemCount: 4,
       unreadCount: 2,
       feeds: [feed],
