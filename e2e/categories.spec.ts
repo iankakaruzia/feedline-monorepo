@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { signUpAndSkipOnboarding } from "./support/accounts";
 
 test("manages categories with keyboard-accessible controls", async ({
   page,
@@ -6,14 +7,10 @@ test("manages categories with keyboard-accessible controls", async ({
   const email = `categories-${Date.now()}@example.com`;
 
   await page.goto("/login");
-  await page.getByRole("button", { name: "Need an account? Sign Up" }).click();
-  await page.getByLabel("Name").fill("Category User");
-  await page.getByLabel("Email").fill(email);
-  await page
-    .getByLabel("Password", { exact: true })
-    .fill("correct horse battery staple");
-  await page.getByRole("button", { name: "Sign Up" }).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await signUpAndSkipOnboarding(page, {
+    name: "Category User",
+    email,
+  });
   await page.goto("/feeds");
 
   await expect(page.getByLabel("New category name")).toHaveAttribute(

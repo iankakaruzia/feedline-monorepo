@@ -1,7 +1,18 @@
-import { createFileRoute, Outlet, useParams } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Outlet,
+  redirect,
+  useParams,
+} from "@tanstack/react-router";
 import { z } from "zod";
 import { FeedItemList } from "@/components/feed-item-list";
+import { getGuestPresentation } from "@/lib/guest-presentation";
+import {
+  markOnboardingOffered,
+  wasOnboardingOffered,
+} from "@/lib/onboarding-visit";
 import { useResolvedLayout } from "@/lib/use-layout-preference";
+import { countNavigationFeeds, shouldStartOnboarding } from "@/lib/welcome";
 
 export const Route = createFileRoute("/_auth/dashboard")({
   validateSearch: z
@@ -12,6 +23,47 @@ export const Route = createFileRoute("/_auth/dashboard")({
     .refine(({ category, feed }) => !(category && feed), {
       message: "Choose a category or feed, not both",
     }),
+  // A reader with nothing to read is sent to onboarding once. Both queries are
+  // ones the shell loads anyway, so ensureQueryData warms the cache rather than
+  // adding a request. The guard lives here and not in the _auth layout, whose
+  // beforeLoad runs on every authenticated navigation and stays a session check.
+  beforeLoad: async ({ context }) => {
+    const user = context.session?.data?.user;
+    if (!user) return;
+    // Offered at most once per session, so a failed or not-yet-visible
+    // completion can never bounce a reader back into onboarding they left.
+    if (wasOnboardingOffered(user.id)) return;
+
+    let onboardingCompletedAt: string | null;
+    let feedCount: number;
+    try {
+      const [preferences, navigation] = await Promise.all([
+        context.queryClient.ensureQueryData(
+          context.trpc.preferences.get.queryOptions(),
+        ),
+        context.queryClient.ensureQueryData(
+          context.trpc.ingestion.navigation.queryOptions(),
+        ),
+      ]);
+      onboardingCompletedAt = preferences.onboardingCompletedAt;
+      feedCount = countNavigationFeeds(navigation);
+    } catch {
+      // Unreachable server: let the dashboard render its own error state rather
+      // than sending someone to onboarding on the strength of a failed request.
+      return;
+    }
+
+    if (
+      shouldStartOnboarding({
+        isGuest: getGuestPresentation(user).isGuest,
+        feedCount,
+        onboardingCompletedAt,
+      })
+    ) {
+      markOnboardingOffered(user.id);
+      throw redirect({ to: "/welcome" });
+    }
+  },
   component: DashboardLayoutRoute,
 });
 

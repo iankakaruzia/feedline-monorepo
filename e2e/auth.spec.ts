@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { signUpAndSkipOnboarding, TEST_PASSWORD } from "./support/accounts";
 
 async function guestOwnerId(page: Page) {
   return page.evaluate(async () => {
@@ -48,15 +49,10 @@ test("protected routes preserve a safe return destination after sign-up", async 
 
   await page.goto("/dashboard");
   await expect(page).toHaveURL(/\/login\?returnTo=%2Fdashboard$/);
-  await page.getByRole("button", { name: "Need an account? Sign Up" }).click();
-  await page.getByLabel("Name").fill("Return User");
-  await page.getByLabel("Email").fill(email);
-  await page
-    .getByLabel("Password", { exact: true })
-    .fill("correct horse battery staple");
-  await page.getByRole("button", { name: "Sign Up" }).click();
-
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await signUpAndSkipOnboarding(page, {
+    name: "Return User",
+    email,
+  });
 });
 
 test("unsafe return destinations fall back to the dashboard", async ({
@@ -65,28 +61,21 @@ test("unsafe return destinations fall back to the dashboard", async ({
   const email = `safe-return-${Date.now()}@example.com`;
 
   await page.goto("/login?returnTo=https%3A%2F%2Fattacker.example");
-  await page.getByRole("button", { name: "Need an account? Sign Up" }).click();
-  await page.getByLabel("Name").fill("Safe Return User");
-  await page.getByLabel("Email").fill(email);
-  await page
-    .getByLabel("Password", { exact: true })
-    .fill("correct horse battery staple");
-  await page.getByRole("button", { name: "Sign Up" }).click();
-
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await signUpAndSkipOnboarding(page, {
+    name: "Safe Return User",
+    email,
+  });
 });
 
 test("sign-in preserves a safe return destination", async ({ page }) => {
   const email = `sign-in-return-${Date.now()}@example.com`;
-  const password = "correct horse battery staple";
+  const password = TEST_PASSWORD;
 
   await page.goto("/login");
-  await page.getByRole("button", { name: "Need an account? Sign Up" }).click();
-  await page.getByLabel("Name").fill("Sign In Return User");
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Sign Up" }).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await signUpAndSkipOnboarding(page, {
+    name: "Sign In Return User",
+    email,
+  });
 
   const userMenu = page.getByRole("button", { name: "Sign In Return User" });
   await userMenu.press("Enter");
@@ -120,15 +109,11 @@ test("sign-up persists the session through refresh and sign-out returns home", a
   const email = `browser-${Date.now()}@example.com`;
 
   await page.goto("/login");
-  await page.getByRole("button", { name: "Need an account? Sign Up" }).click();
-  await page.getByLabel("Name").fill("Browser User");
-  await page.getByLabel("Email").fill(email);
-  await page
-    .getByLabel("Password", { exact: true })
-    .fill("correct horse battery staple");
-  await page.getByRole("button", { name: "Sign Up" }).click();
+  await signUpAndSkipOnboarding(page, {
+    name: "Browser User",
+    email,
+  });
 
-  await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page.getByRole("heading", { name: "All Items" })).toBeVisible();
 
   await page.reload();
@@ -146,13 +131,10 @@ test("authenticated pages expose the application shell and active location", asy
   const email = `shell-${Date.now()}@example.com`;
 
   await page.goto("/login");
-  await page.getByRole("button", { name: "Need an account? Sign Up" }).click();
-  await page.getByLabel("Name").fill("Shell User");
-  await page.getByLabel("Email").fill(email);
-  await page
-    .getByLabel("Password", { exact: true })
-    .fill("correct horse battery staple");
-  await page.getByRole("button", { name: "Sign Up" }).click();
+  await signUpAndSkipOnboarding(page, {
+    name: "Shell User",
+    email,
+  });
 
   await expect(
     page.getByRole("complementary").getByText("Feedline", { exact: true }),
@@ -183,13 +165,10 @@ test("desktop sidebar can collapse without removing navigation", async ({
   const email = `shell-collapse-${Date.now()}@example.com`;
 
   await page.goto("/login");
-  await page.getByRole("button", { name: "Need an account? Sign Up" }).click();
-  await page.getByLabel("Name").fill("Collapse User");
-  await page.getByLabel("Email").fill(email);
-  await page
-    .getByLabel("Password", { exact: true })
-    .fill("correct horse battery staple");
-  await page.getByRole("button", { name: "Sign Up" }).click();
+  await signUpAndSkipOnboarding(page, {
+    name: "Collapse User",
+    email,
+  });
 
   const sidebar = page.getByRole("complementary");
   await expect(sidebar).toHaveAttribute("data-collapsed", "false");
@@ -213,13 +192,10 @@ test("mobile navigation is disclosed from a labeled menu button", async ({
   const email = `shell-mobile-${Date.now()}@example.com`;
 
   await page.goto("/login");
-  await page.getByRole("button", { name: "Need an account? Sign Up" }).click();
-  await page.getByLabel("Name").fill("Mobile User");
-  await page.getByLabel("Email").fill(email);
-  await page
-    .getByLabel("Password", { exact: true })
-    .fill("correct horse battery staple");
-  await page.getByRole("button", { name: "Sign Up" }).click();
+  await signUpAndSkipOnboarding(page, {
+    name: "Mobile User",
+    email,
+  });
 
   const menuButton = page.getByRole("button", { name: /navigation/ });
   await expect(menuButton).toHaveAttribute("aria-expanded", "false");
@@ -250,14 +226,10 @@ test("dashboard preferences persist through reload and announce success", async 
   const email = `dashboard-preferences-${Date.now()}@example.com`;
 
   await page.goto("/login");
-  await page.getByRole("button", { name: "Need an account? Sign Up" }).click();
-  await page.getByLabel("Name").fill("Preference Browser User");
-  await page.getByLabel("Email").fill(email);
-  await page
-    .getByLabel("Password", { exact: true })
-    .fill("correct horse battery staple");
-  await page.getByRole("button", { name: "Sign Up" }).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await signUpAndSkipOnboarding(page, {
+    name: "Preference Browser User",
+    email,
+  });
   await page.goto("/feeds");
 
   await page.getByLabel("Layout").selectOption("split");
@@ -276,14 +248,10 @@ test("dashboard preferences reconcile changes made in another tab", async ({
   const email = `dashboard-tabs-${Date.now()}@example.com`;
 
   await page.goto("/login");
-  await page.getByRole("button", { name: "Need an account? Sign Up" }).click();
-  await page.getByLabel("Name").fill("Preference Tabs User");
-  await page.getByLabel("Email").fill(email);
-  await page
-    .getByLabel("Password", { exact: true })
-    .fill("correct horse battery staple");
-  await page.getByRole("button", { name: "Sign Up" }).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await signUpAndSkipOnboarding(page, {
+    name: "Preference Tabs User",
+    email,
+  });
   await page.goto("/feeds");
 
   const secondTab = await page.context().newPage();
@@ -304,14 +272,10 @@ test("dashboard preferences roll back offline failures and support retry", async
   const email = `dashboard-offline-${Date.now()}@example.com`;
 
   await page.goto("/login");
-  await page.getByRole("button", { name: "Need an account? Sign Up" }).click();
-  await page.getByLabel("Name").fill("Preference Offline User");
-  await page.getByLabel("Email").fill(email);
-  await page
-    .getByLabel("Password", { exact: true })
-    .fill("correct horse battery staple");
-  await page.getByRole("button", { name: "Sign Up" }).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await signUpAndSkipOnboarding(page, {
+    name: "Preference Offline User",
+    email,
+  });
   await page.goto("/feeds");
 
   await page.route("**/trpc/preferences.update*", (route) => route.abort());
@@ -377,17 +341,11 @@ test("signing out in one tab invalidates another tab", async ({ browser }) => {
   const firstTab = await context.newPage();
   const secondTab = await context.newPage();
   const email = `multi-tab-${Date.now()}@example.com`;
-  const password = "correct horse battery staple";
-
   await firstTab.goto("/login");
-  await firstTab
-    .getByRole("button", { name: "Need an account? Sign Up" })
-    .click();
-  await firstTab.getByLabel("Name").fill("Multi Tab User");
-  await firstTab.getByLabel("Email").fill(email);
-  await firstTab.getByLabel("Password", { exact: true }).fill(password);
-  await firstTab.getByRole("button", { name: "Sign Up" }).click();
-  await expect(firstTab).toHaveURL(/\/dashboard$/);
+  await signUpAndSkipOnboarding(firstTab, {
+    name: "Multi Tab User",
+    email,
+  });
 
   await secondTab.goto("/dashboard");
   await expect(
@@ -407,14 +365,10 @@ test("duplicate sign-up shows a generic registration error", async ({
   const email = `duplicate-browser-${Date.now()}@example.com`;
 
   await page.goto("/login");
-  await page.getByRole("button", { name: "Need an account? Sign Up" }).click();
-  await page.getByLabel("Name").fill("First Browser User");
-  await page.getByLabel("Email").fill(email);
-  await page
-    .getByLabel("Password", { exact: true })
-    .fill("correct horse battery staple");
-  await page.getByRole("button", { name: "Sign Up" }).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await signUpAndSkipOnboarding(page, {
+    name: "First Browser User",
+    email,
+  });
 
   await page.getByRole("button", { name: "First Browser User" }).click();
   await page.getByRole("menuitem", { name: "Sign Out" }).click();

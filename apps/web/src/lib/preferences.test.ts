@@ -19,6 +19,7 @@ const snapshot = {
   refreshInterval: 1800 as const,
   timezone: "UTC",
   revision: 2,
+  onboardingCompletedAt: null,
   categories: [
     { id: "a", name: "A", position: 0 },
     { id: "b", name: "B", position: 1 },

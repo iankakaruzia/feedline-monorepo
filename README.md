@@ -239,6 +239,60 @@ Re-importing the same file is therefore safe: `feed.canonical_url` is globally u
 
 The supplied `data/sample-feeds.opml` holds 25 feed outlines across 20 distinct URLs. It imports as 19 added, 5 duplicates, and 1 dead feed, which `packages/api/src/routers/opml.integration.test.ts` asserts against the real file.
 
+## Onboarding and empty states
+
+A new account lands on `/welcome` before it lands on the dashboard. Two lanes share the screen: pick subjects to read about, or paste an address you already follow and go. Skipping is one click and leaves you on a dashboard that explains itself.
+
+Guests never see it. They already read the curated collection, and a guest who signs up brings those subscriptions with them, so the feed count keeps them out with no rule of its own.
+
+### Why a route and not a modal
+
+`/welcome` is a real route inside the authenticated layout. Skipping, going back, going forward and sharing a link are then ordinary navigation rather than bespoke state, and the auth guard, application shell, skip link and account menu all come for free.
+
+A modal was the obvious alternative and the wrong one: the UI/UX guidance rules modals out for routine actions, and one would have needed a Dialog primitive the design system does not ship. Expanding the dashboard's empty state in place was the closer call — it needs no new route — but it leaves nothing to navigate between and puts a five-pack picker in a column sized for a reading list.
+
+You are sent there from `/dashboard` when you are registered, follow nothing, and have not already finished or skipped. That guard reads two queries the shell loads anyway, so it costs no extra request, and it sits on the dashboard rather than the shared authenticated layout, whose check runs on every navigation and stays a session check.
+
+**Onboarding is offered at most once per browser session.** The server records a skip so it sticks across visits, but that cannot be the only guard: the redirect reads a cached snapshot, and if recording ever failed there would be nothing to stop the dashboard sending you straight back into onboarding you just left. `e2e/onboarding.spec.ts` covers both exits.
+
+### Why the starter packs are the guest collection
+
+The five packs are the five categories in `data/sample-feeds.json` — the same nineteen feeds a guest browses. Reusing the manifest means onboarding offers exactly what the guest experience already stands behind, needs no second source of feed definitions, and needs no new Linear document, which `REFERENCE.md` would otherwise require. `apps/server/src/guest-seed.ts` and `apps/web/src/lib/starter-packs.ts` both read it and assert the same five-and-nineteen shape, so a change to the manifest fails in both places rather than quietly giving them different collections.
+
+The manifest's `edgeCases` entries are ignored here. They exist to exercise OPML import and include a deliberately dead URL.
+
+Pack names become category names, so choosing Frontend and Design gives you those two categories in the sidebar rather than one undifferentiated list. Every site inside a pack has its own checkbox: the packs are a suggestion, not a decision.
+
+### Why starter feeds are checked rather than seeded
+
+Guest mode seeds in a single transaction with no network and lets the refresh job fill in later. Onboarding deliberately does not. Every selected feed goes through the same validated path a hand-typed URL takes, so titles are real, a curated feed that has gone dead is **reported rather than silently stored**, and the report can tell added from already-subscribed from failed.
+
+That costs seconds instead of milliseconds, spent against a real progress bar rather than an animation — the browser sends four feeds per request, exactly as OPML import does. The two share one implementation in `packages/api/src/bulk-subscribe.ts`; the work is identical once a source has been reduced to feed URLs and category names, and one implementation is what keeps their duplicate handling and error vocabulary from drifting apart.
+
+### What "intentionally empty" means
+
+Skipping is a real answer, so it is stored: `user_preference.onboarding_completed_at`, null until you finish or skip. It cannot be inferred from the feed count, because following nothing on purpose and following nothing yet look identical from there.
+
+It is the one write to that row that ignores the `revision` conflict protocol every other preference obeys. That protocol exists because two tabs reordering categories genuinely disagree; completion cannot, since both tabs want the same outcome. Bumping the revision would invalidate one an open tab is holding for an optimistic category update, for nothing.
+
+### Three reasons a screen is empty
+
+Every empty screen answers two questions — why there is nothing here, and what to do about it — through one component that makes both mandatory.
+
+The distinction that matters is **why**. An empty dashboard used to say "Add a feed to start collecting articles" whether or not you had feeds, which told a reader whose subscriptions simply had not been fetched yet to do something they had already done. Those are now separate:
+
+- **Following nothing** — offers the starter packs and adding a feed.
+- **Following things, nothing fetched** — explains that articles arrive as each site is checked.
+- **A filter matched nothing** — offers the way back to everything.
+
+`/feeds` gained an empty state where it previously rendered nothing at all, search dropped its own private copy of the same box, and its error says what failed instead of "something went wrong". `apps/web/src/lib/feed-items.test.ts` asserts the three reasons.
+
+### Why the next steps are a list and not a tour
+
+After onboarding, the shell carries three next steps: follow some sites, group them into categories, pick a reading layout. Each is derived from state the shell already holds, so the list ticks itself off as you work and can never claim you have not done something you have. It takes no focus, blocks nothing, is dismissible, and removes itself once complete.
+
+It waits until you have at least one feed — before that the empty states are already saying what to do — and stays off `/welcome`, where onboarding is giving its own guidance. Two sets of next steps on one screen is one too many.
+
 ## UI Customization
 
 React web apps in this stack share shadcn/ui primitives through `packages/ui`.

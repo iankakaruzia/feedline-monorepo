@@ -3,6 +3,7 @@ import {
   appendUniqueItems,
   formatFeedDate,
   getExcerpt,
+  getScopeDetails,
   getSourceTitle,
 } from "./feed-items";
 
@@ -28,5 +29,54 @@ describe("feed item presentation helpers", () => {
 
     expect(result.relative).toBe("1 hr. ago");
     expect(result.full).toContain("2026");
+  });
+});
+
+describe("empty scope details", () => {
+  const navigation = {
+    categories: [
+      {
+        id: "category-a",
+        name: "Frontend",
+        feeds: [{ feedId: "feed-a", customTitle: null, title: "CSS-Tricks" }],
+      },
+    ],
+    uncategorized: { feeds: [] },
+  };
+
+  it("invites a reader with no subscriptions to choose some", () => {
+    const scope = getScopeDetails({}, navigation, false);
+
+    expect(scope.emptyReason).toBe("no-subscriptions");
+    expect(scope.emptyTitle).toBe("Your reading desk is quiet");
+    expect(scope.emptyDescription).toContain("not following anything yet");
+  });
+
+  it("tells a reader whose feeds have not fetched yet to wait, not to subscribe", () => {
+    // The old copy told this reader to add a feed, which they had already done.
+    const scope = getScopeDetails({}, navigation, true);
+
+    expect(scope.emptyReason).toBe("awaiting-items");
+    expect(scope.emptyTitle).toBe("Nothing has arrived yet");
+    expect(scope.emptyDescription).not.toContain("not following anything");
+  });
+
+  it("explains an empty category as a filter, not as a missing subscription", () => {
+    const scope = getScopeDetails(
+      { categoryId: "category-a" },
+      navigation,
+      true,
+    );
+
+    expect(scope.emptyReason).toBe("filtered");
+    expect(scope.isFiltered).toBe(true);
+    expect(scope.emptyTitle).toBe("No items in Frontend yet");
+  });
+
+  it("says a destination is gone when it no longer exists", () => {
+    const scope = getScopeDetails({ feedId: "missing" }, navigation, true);
+
+    expect(scope.emptyReason).toBe("filtered");
+    expect(scope.emptyDescription).toContain("no longer available");
   });
 });

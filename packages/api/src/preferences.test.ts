@@ -18,6 +18,7 @@ describe("preferences", () => {
     expect(buildPreferenceSnapshot(null, [])).toEqual({
       ...DEFAULT_PREFERENCES,
       revision: 0,
+      onboardingCompletedAt: null,
       categories: [],
     });
   });
@@ -57,6 +58,7 @@ describe("preferences", () => {
           refreshInterval: 999,
           timezone: "Not/AZone",
           revision: 7,
+          onboardingCompletedAt: null,
         },
         [],
       ),

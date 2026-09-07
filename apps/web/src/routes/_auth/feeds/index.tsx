@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useLocation } from "@tanstack/react-router";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { EmptyState } from "@/components/empty-state";
 import { FeedHealth, GuestFeedsView } from "@/components/guest-feeds-view";
 import { getGuestPresentation } from "@/lib/guest-presentation";
 import type { FeedLayout } from "@/lib/layout-preference";
@@ -1047,6 +1048,32 @@ function RegisteredFeedsView() {
               </li>
             ))}
           </ul>
+        ) : null}
+        {!subscriptions.isPending &&
+        !subscriptions.isError &&
+        subscriptions.data?.length === 0 ? (
+          <EmptyState
+            actions={
+              <>
+                <Link
+                  className="inline-flex min-h-11 items-center rounded-md bg-primary px-4 font-medium text-primary-foreground text-sm hover:bg-primary/90"
+                  to="/welcome"
+                >
+                  Choose starter feeds
+                </Link>
+                <Link
+                  className="inline-flex min-h-11 items-center rounded-md border px-4 font-medium text-sm hover:bg-muted"
+                  to="/feeds/import"
+                >
+                  Import an OPML file
+                </Link>
+              </>
+            }
+            description="You are not following anything yet. Start from a few curated subjects, bring a list across from another reader, or add an address above."
+            headingLevel={3}
+            icon={Sparkles}
+            title="Your feed list is empty"
+          />
         ) : null}
         {assignmentError ? <p role="alert">{assignmentError}</p> : null}
         {subscriptionEditError ? (
