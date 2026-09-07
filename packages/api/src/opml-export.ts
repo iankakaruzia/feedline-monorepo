@@ -41,8 +41,6 @@ function feedTitle(row: OpmlExportRow): string {
 }
 
 /**
- * Turns the export rows into the OPML file the reader downloads.
- *
  * Grouping preserves the order the rows arrived in — the repository has
  * already sorted them by the owner's own category order with uncategorized
  * feeds last — so the file reads the way the sidebar does.

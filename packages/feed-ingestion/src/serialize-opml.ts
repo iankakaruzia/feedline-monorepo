@@ -1,6 +1,5 @@
 import { isValidXmlCodePoint } from "./xml.js";
 
-/** The URL of the OPML 2.0 spec, written into `<head><docs>`. */
 const OPML_DOCS_URL = "https://opml.org/spec2.opml";
 
 export type OpmlExportFeed = {
@@ -35,7 +34,7 @@ const escapes: Record<string, string> = {
 /**
  * Control characters that XML cannot represent are dropped rather than
  * escaped: `&#7;` is as illegal as a raw bell, so there is nothing to escape
- * them to. A feed title that carries one is otherwise kept intact.
+ * them to.
  */
 function stripInvalidCodePoints(value: string): string {
   let result = "";
@@ -51,7 +50,7 @@ function stripInvalidCodePoints(value: string): string {
 function escapeXml(value: string): string {
   return stripInvalidCodePoints(value).replace(
     /[&<>"']/g,
-    (character) => escapes[character] as string,
+    (character) => escapes[character] ?? character,
   );
 }
 

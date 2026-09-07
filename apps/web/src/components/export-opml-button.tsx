@@ -5,8 +5,6 @@ import { downloadOpml, exportedFileMessage } from "@/lib/opml-export";
 import { trpcClient } from "@/utils/trpc";
 
 /**
- * Downloads the reader's subscriptions as OPML.
- *
  * Renders nothing until there is something to export — an account following
  * no feeds is offered starter packs and import on the same screen, which is
  * a more useful answer than a file with an empty body.
@@ -55,12 +53,13 @@ export function ExportOpmlButton({
       >
         Export OPML
       </button>
-      {/* The button keeps one name so it is never renamed under the pointer
-          or the cursor; progress and completion are announced here instead. */}
+      {/* The button keeps one name rather than renaming itself mid-click,
+          which would change its accessible name. Progress and outcome are
+          announced here instead. */}
       <p aria-live="polite" className="text-sm" role="status">
         {exportMutation.isPending
           ? "Preparing your subscription file…"
-          : (message ?? "")}
+          : message}
       </p>
       {error ? (
         <p role="alert">Unable to export your subscriptions. {error}</p>
