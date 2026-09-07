@@ -823,6 +823,54 @@ export function createFeedRepository(database: Database) {
       }));
     },
     /**
+     * The subscription list an OPML export is allowed to see.
+     *
+     * Deliberately narrower than `listSubscriptions`: it selects only what
+     * belongs in a subscription list a reader hands to another product, so
+     * health, failure counts, read state and bookmarks cannot reach the file
+     * by accident. Adding a column here is a decision to publish it.
+     *
+     * A category awaiting deletion reads as no category, matching what the
+     * sidebar already shows the owner.
+     */
+    async listSubscriptionsForExport(ownerId: string) {
+      const categoryName = sql<
+        string | null
+      >`case when ${category.pendingDeleteAt} is null then ${category.name} end`;
+      const categoryPosition = sql<
+        number | null
+      >`case when ${category.pendingDeleteAt} is null then ${category.position} end`;
+      return (
+        database
+          .select({
+            title: feed.title,
+            customTitle: subscription.customTitle,
+            canonicalUrl: feed.canonicalUrl,
+            siteUrl: feed.siteUrl,
+            description: feed.description,
+            categoryName,
+            categoryPosition,
+          })
+          .from(subscription)
+          .innerJoin(feed, eq(subscription.feedId, feed.id))
+          .leftJoin(
+            category,
+            and(
+              eq(subscription.categoryId, category.id),
+              eq(category.ownerId, ownerId),
+            ),
+          )
+          .where(eq(subscription.ownerId, ownerId))
+          // Postgres sorts nulls last under ASC, so uncategorized feeds land
+          // after every named category without a second clause.
+          .orderBy(
+            asc(categoryPosition),
+            asc(subscription.createdAt),
+            asc(subscription.id),
+          )
+      );
+    },
+    /**
      * Of the given canonical URLs, the ones this owner already subscribes to.
      * OPML preview uses it to flag entries before any network work happens.
      */
