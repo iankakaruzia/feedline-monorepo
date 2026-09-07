@@ -372,6 +372,7 @@ function WelcomeView() {
                 }}
                 placeholder="https://example.com/feed.xml"
                 required
+                spellCheck={false}
                 type="url"
                 value={feedUrl}
               />

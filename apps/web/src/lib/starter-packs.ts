@@ -1,6 +1,11 @@
 import { normalizeCanonicalUrl } from "@feedline-monorepo/feed-ingestion/canonical-url";
 
-import sampleFeeds from "../../../../data/sample-feeds.json";
+// A named import, deliberately: the manifest also carries a `sourceOfTruth`
+// link to its Linear document, and challenge reference material must not ship
+// to the browser. Importing only `categories` lets the bundler drop the rest.
+// `pnpm dist:guard` fails the build if it ever comes back, so do not change
+// this to a default import.
+import { categories as sampleCategories } from "../../../../data/sample-feeds.json";
 
 export type StarterPackFeed = {
   title: string;
@@ -97,4 +102,4 @@ export function getStarterPacks(manifest: unknown): StarterPack[] {
   return packs;
 }
 
-export const STARTER_PACKS = getStarterPacks(sampleFeeds);
+export const STARTER_PACKS = getStarterPacks({ categories: sampleCategories });
