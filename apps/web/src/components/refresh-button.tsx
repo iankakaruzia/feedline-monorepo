@@ -12,14 +12,17 @@ import {
  * spinning icon alone.
  */
 export function RefreshButton({
+  compact = false,
   disabled = false,
   label,
   onRefresh,
   progress,
 }: {
+  /** Drops the visible word in the split pane, where the column is 22rem. */
+  compact?: boolean;
   disabled?: boolean;
-  /** Names the scope, e.g. "Refresh Frontend". Falls back to plain "Refresh". */
-  label?: string;
+  /** Names the scope, e.g. "Refresh Frontend". Required: compact shows no text. */
+  label: string;
   onRefresh: () => void;
   progress: RefreshProgress | null;
 }) {
@@ -30,19 +33,19 @@ export function RefreshButton({
       <button
         aria-busy={isRefreshing}
         aria-label={label}
-        className="inline-flex min-h-11 items-center gap-2 rounded-md border bg-background px-3 font-medium text-sm transition-colors hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-60"
+        className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-md border bg-background font-medium text-sm transition-colors hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-60 ${
+          compact ? "min-w-11" : "px-3"
+        }`}
         disabled={disabled || isRefreshing}
         onClick={onRefresh}
         type="button"
       >
         <RefreshCw
           aria-hidden="true"
-          className={
-            isRefreshing ? "motion-safe:animate-spin" : "motion-safe:transition"
-          }
+          className={isRefreshing ? "motion-safe:animate-spin" : undefined}
           size={16}
         />
-        Refresh
+        {compact ? null : "Refresh"}
       </button>
       {progress ? (
         <div className="mt-2">

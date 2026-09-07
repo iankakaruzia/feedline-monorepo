@@ -58,7 +58,7 @@ const scheduleGuestRefresh = createGuestRefreshScheduler(async (feedIds) => {
   // it. Same reason auth disables rate limiting under test.
   if (env.NODE_ENV === "test") return;
   try {
-    await runGuestRefresh({ feedIds, batchSize: feedIds.length });
+    await runGuestRefresh({ feedIds });
   } catch (error: unknown) {
     Sentry.captureException(sanitizeRefreshError(error), {
       tags: { job: "guest-refresh" },

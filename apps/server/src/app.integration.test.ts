@@ -1434,6 +1434,36 @@ describe("manual refresh", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  // The input schema accepts eight feeds per request, so the job has to claim
+  // every one of them. Claiming fewer would report the rest as "already
+  // refreshing", which is a lie the reader cannot check.
+  it("claims every feed in a full request", async () => {
+    const cookie = await registerReader();
+    const feedIds: string[] = [];
+    for (let index = 0; index < 5; index += 1) {
+      const url = `https://example.com/batch-${randomUUID()}.xml`;
+      feedIds.push(await subscribeTo(cookie, url, `Batch Feed ${index}`));
+    }
+    vi.spyOn(feedFetchGateway, "fetch").mockResolvedValue({
+      ok: true,
+      kind: "not_modified",
+      status: 304,
+      finalUrl: "https://example.com/batch.xml",
+      canonicalUrl: null,
+      etag: null,
+      lastModified: null,
+    });
+
+    const response = await refresh(cookie, feedIds);
+    const body = (await response.json()) as Array<{
+      result: { data: { results: Array<{ outcome: string }> } };
+    }>;
+
+    const outcomes = body[0]?.result.data.results ?? [];
+    expect(outcomes).toHaveLength(5);
+    expect(outcomes.every((entry) => entry.outcome === "unchanged")).toBe(true);
+  });
+
   it("refuses to refresh a feed the reader does not follow", async () => {
     const cookie = await registerReader();
     const strangerCookie = await registerReader();

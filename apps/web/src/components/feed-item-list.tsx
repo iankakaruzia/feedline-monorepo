@@ -335,6 +335,7 @@ export function FeedItemList({
           ) : null}
         </p>
         <RefreshButton
+          compact={isSplitPane}
           disabled={refresh.feedCount === 0}
           label={`Refresh ${scope.title}`}
           onRefresh={() => void refresh.refresh()}
