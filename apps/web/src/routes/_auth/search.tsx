@@ -1,9 +1,10 @@
 import { Skeleton } from "@feedline-monorepo/ui/components/skeleton";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { LoaderCircle, Search, X } from "lucide-react";
+import { LoaderCircle, Search, SearchX, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { z } from "zod";
+import { EmptyState } from "@/components/empty-state";
 import { useGuestConversion } from "@/components/guest-conversion-provider";
 import { SearchFilterBar } from "@/components/search-filter-bar";
 import {
@@ -326,20 +327,26 @@ function SearchRoute() {
       {isSearching ? <SearchSkeleton /> : null}
 
       {!hasQuery ? (
-        <EmptyState title="Start typing to search">
-          Feedline looks through every title and description it has stored for
-          you. Press{" "}
-          <kbd className="rounded border bg-muted px-1.5 py-0.5 font-mono text-[0.6875rem] text-foreground">
-            /
-          </kbd>{" "}
-          from anywhere to come back here.
-        </EmptyState>
+        <EmptyState
+          className="mt-8"
+          description={
+            <>
+              Feedline looks through every title and description it has stored
+              for you. Press{" "}
+              <kbd className="rounded border bg-muted px-1.5 py-0.5 font-mono text-[0.6875rem] text-foreground">
+                /
+              </kbd>{" "}
+              from anywhere to come back here.
+            </>
+          }
+          icon={Search}
+          title="Start typing to search"
+        />
       ) : null}
 
       {hasQuery && resultsQuery.isError ? (
-        <EmptyState title="The search could not run">
-          Something went wrong reaching your feeds.
-          <span className="mt-4 block">
+        <EmptyState
+          actions={
             <button
               className="inline-flex min-h-11 items-center rounded-md border px-4 font-medium text-sm hover:bg-muted"
               onClick={() => resultsQuery.refetch()}
@@ -347,43 +354,55 @@ function SearchRoute() {
             >
               Try again
             </button>
-          </span>
-        </EmptyState>
+          }
+          className="mt-8"
+          description="Your feeds could not be reached, so the index could not be queried. Your subscriptions are unaffected."
+          icon={SearchX}
+          title="The search could not run"
+        />
       ) : null}
 
       {hasQuery &&
       !isSearching &&
       !resultsQuery.isError &&
       items.length === 0 ? (
-        <EmptyState title={`No results for “${committedQuery}”`}>
-          Check the spelling, or try fewer and more general words.
-          {activeFilters.length > 0 ? (
-            <span className="mt-4 block">
-              You are also filtering by{" "}
-              {activeFilters.map((filter) => filter.label).join(", ")}.
-              <span className="mt-4 block">
-                <button
-                  className="inline-flex min-h-11 items-center rounded-md border px-4 font-medium text-sm hover:bg-muted"
-                  onClick={clearFilters}
-                  type="button"
-                >
-                  Search without filters
-                </button>
-              </span>
-            </span>
-          ) : (
-            <span className="mt-4 block">
-              Nothing in your feeds mentions it yet.{" "}
+        <EmptyState
+          actions={
+            activeFilters.length > 0 ? (
+              <button
+                className="inline-flex min-h-11 items-center rounded-md border px-4 font-medium text-sm hover:bg-muted"
+                onClick={clearFilters}
+                type="button"
+              >
+                Search without filters
+              </button>
+            ) : (
               <Link
-                className="underline underline-offset-4 hover:text-foreground"
+                className="inline-flex min-h-11 items-center rounded-md border px-4 font-medium text-sm hover:bg-muted"
                 to="/feeds"
               >
                 Add another feed
-              </Link>{" "}
-              to widen the net.
-            </span>
-          )}
-        </EmptyState>
+              </Link>
+            )
+          }
+          className="mt-8"
+          description={
+            activeFilters.length > 0 ? (
+              <>
+                Check the spelling, or try fewer and more general words. You are
+                also filtering by{" "}
+                {activeFilters.map((filter) => filter.label).join(", ")}.
+              </>
+            ) : (
+              <>
+                Check the spelling, or try fewer and more general words. Nothing
+                in your feeds mentions it yet.
+              </>
+            )
+          }
+          icon={SearchX}
+          title={`No results for “${committedQuery}”`}
+        />
       ) : null}
 
       {items.length > 0 ? (
@@ -452,25 +471,6 @@ function SearchRoute() {
         </p>
       ) : null}
     </section>
-  );
-}
-
-function EmptyState({
-  title,
-  children,
-}: {
-  title: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="mt-8 grid min-h-56 place-items-center rounded-lg border border-dashed p-6 text-center">
-      <div className="max-w-sm">
-        <h2 className="font-medium text-lg">{title}</h2>
-        <p className="mt-2 text-muted-foreground text-sm leading-relaxed">
-          {children}
-        </p>
-      </div>
-    </div>
   );
 }
 

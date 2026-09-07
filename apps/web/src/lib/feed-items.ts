@@ -37,19 +37,40 @@ type NavigationSnapshot = {
   };
 };
 
+/**
+ * Why a list is empty, which decides what to offer.
+ *
+ * "Nothing is subscribed" and "subscribed, nothing fetched yet" used to share
+ * one message that told a reader with feeds to go add some. They are different
+ * situations with different answers, so they are different reasons.
+ */
+export type EmptyReason = "no-subscriptions" | "awaiting-items" | "filtered";
+
 export function getScopeDetails(
   destination: FeedItemDestination,
   navigation: NavigationSnapshot | undefined,
+  hasSubscriptions = true,
 ) {
   if (!destination.categoryId && !destination.feedId) {
-    return {
-      title: "All Items",
-      description: "Everything from your feeds, newest first.",
-      emptyTitle: "Your reading desk is quiet",
-      emptyDescription:
-        "Add a feed to start collecting articles in one calm, chronological list.",
-      isFiltered: false,
-    };
+    return hasSubscriptions
+      ? {
+          title: "All Items",
+          description: "Everything from your feeds, newest first.",
+          emptyTitle: "Nothing has arrived yet",
+          emptyDescription:
+            "Your feeds are saved but have not been fetched yet. Articles appear here as each one is checked.",
+          emptyReason: "awaiting-items" as EmptyReason,
+          isFiltered: false,
+        }
+      : {
+          title: "All Items",
+          description: "Everything from your feeds, newest first.",
+          emptyTitle: "Your reading desk is quiet",
+          emptyDescription:
+            "You are not following anything yet. Pick a few subjects to start with, or add a feed you already read.",
+          emptyReason: "no-subscriptions" as EmptyReason,
+          isFiltered: false,
+        };
   }
 
   if (destination.categoryId) {
@@ -64,6 +85,7 @@ export function getScopeDetails(
       emptyDescription: category
         ? "New articles from this category will appear here after its feeds refresh."
         : "This category is no longer available. Choose another destination.",
+      emptyReason: "filtered" as EmptyReason,
       isFiltered: true,
     };
   }
@@ -80,6 +102,7 @@ export function getScopeDetails(
     emptyDescription: feed
       ? "New articles from this feed will appear here after it refreshes."
       : "This feed is no longer available. Choose another destination.",
+    emptyReason: "filtered" as EmptyReason,
     isFiltered: true,
   };
 }

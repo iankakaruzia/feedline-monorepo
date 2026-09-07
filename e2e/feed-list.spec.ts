@@ -13,8 +13,13 @@ test("dashboard is the all-items surface and links to feed management", async ({
   });
 
   await expect(page.getByRole("heading", { name: "All Items" })).toBeVisible();
+  // A reader with nothing subscribed is told why, and offered both paths out.
   await expect(page.getByText("Your reading desk is quiet")).toBeVisible();
-  await page.getByRole("link", { name: "Manage feeds" }).click();
+  await expect(page.getByText(/not following anything yet/)).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Choose starter feeds" }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Add a feed" }).click();
   await expect(page).toHaveURL(/\/feeds$/);
   await expect(
     page.getByRole("heading", { level: 1, name: "Feeds", exact: true }),

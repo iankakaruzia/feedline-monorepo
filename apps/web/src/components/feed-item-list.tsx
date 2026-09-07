@@ -3,9 +3,10 @@ import { Skeleton } from "@feedline-monorepo/ui/components/skeleton";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { inferRouterOutputs } from "@trpc/server";
-import { LoaderCircle } from "lucide-react";
+import { Inbox, LoaderCircle, RssIcon, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { EmptyState } from "@/components/empty-state";
 import { FeedItemRow, ROW_INTRINSIC_SIZE } from "@/components/feed-item-row";
 import { useGuestConversion } from "@/components/guest-conversion-provider";
 import { LayoutSwitcher } from "@/components/layout-switcher";
@@ -21,6 +22,7 @@ import {
 } from "@/lib/read-state";
 import { useLayoutPreference } from "@/lib/use-layout-preference";
 import { usePreservedScroll } from "@/lib/use-preserved-scroll";
+import { countNavigationFeeds } from "@/lib/welcome";
 import { queryClient, trpc } from "@/utils/trpc";
 
 const PAGE_SIZE = 25;
@@ -66,7 +68,8 @@ export function FeedItemList({
     ? "Unable to load more items. Try again."
     : null;
   const nextCursor = itemsQuery.hasNextPage;
-  const scope = getScopeDetails(destination, navigation.data);
+  const hasSubscriptions = countNavigationFeeds(navigation.data) > 0;
+  const scope = getScopeDetails(destination, navigation.data, hasSubscriptions);
   const firstPage = itemsQuery.data?.pages[0];
   const itemCount = firstPage?.itemCount ?? 0;
   const unreadCount = firstPage?.unreadCount ?? 0;
@@ -313,38 +316,55 @@ export function FeedItemList({
       {isLoadingList ? <FeedListSkeleton variant={rowVariant} /> : null}
 
       {!isLoadingList && itemsQuery.isError && items.length === 0 ? (
-        <div className="grid min-h-48 place-items-center rounded-lg border border-dashed p-6 text-center">
-          <div>
-            <h2 className="font-medium text-lg">The feed is unavailable</h2>
-            <p className="mt-2 text-muted-foreground text-sm">
-              Your saved items could not be loaded. Try again to reconnect.
-            </p>
+        <EmptyState
+          actions={
             <button
-              className="mt-4 inline-flex min-h-11 items-center rounded-md border px-4 font-medium text-sm hover:bg-muted"
+              className="inline-flex min-h-11 items-center rounded-md border px-4 font-medium text-sm hover:bg-muted"
               onClick={() => itemsQuery.refetch()}
               type="button"
             >
               Try again
             </button>
-          </div>
-        </div>
+          }
+          className="min-h-48"
+          description="Your saved items could not be loaded. Try again to reconnect."
+          icon={RssIcon}
+          title="The feed is unavailable"
+        />
       ) : null}
 
       {!isLoadingList && !itemsQuery.isError && items.length === 0 ? (
-        <div className="grid min-h-56 place-items-center rounded-lg border border-dashed p-6 text-center">
-          <div>
-            <h2 className="font-medium text-lg">{scope.emptyTitle}</h2>
-            <p className="mt-2 max-w-sm text-muted-foreground text-sm">
-              {scope.emptyDescription}
-            </p>
-            <Link
-              className="mt-4 inline-flex min-h-11 items-center rounded-md bg-primary px-4 font-medium text-primary-foreground text-sm hover:bg-primary/90"
-              to={scope.isFiltered ? "/dashboard" : "/feeds"}
-            >
-              {scope.isFiltered ? "View all items" : "Manage feeds"}
-            </Link>
-          </div>
-        </div>
+        <EmptyState
+          actions={
+            scope.emptyReason === "no-subscriptions" ? (
+              <>
+                <Link
+                  className="inline-flex min-h-11 items-center rounded-md bg-primary px-4 font-medium text-primary-foreground text-sm hover:bg-primary/90"
+                  to="/welcome"
+                >
+                  Choose starter feeds
+                </Link>
+                <Link
+                  className="inline-flex min-h-11 items-center rounded-md border px-4 font-medium text-sm hover:bg-muted"
+                  to="/feeds"
+                >
+                  Add a feed
+                </Link>
+              </>
+            ) : (
+              <Link
+                className="inline-flex min-h-11 items-center rounded-md bg-primary px-4 font-medium text-primary-foreground text-sm hover:bg-primary/90"
+                to={scope.isFiltered ? "/dashboard" : "/feeds"}
+              >
+                {scope.isFiltered ? "View all items" : "Manage feeds"}
+              </Link>
+            )
+          }
+          className="min-h-56"
+          description={scope.emptyDescription}
+          icon={scope.emptyReason === "no-subscriptions" ? Sparkles : Inbox}
+          title={scope.emptyTitle}
+        />
       ) : null}
 
       {items.length > 0 ? (
@@ -376,17 +396,21 @@ export function FeedItemList({
         </ul>
       ) : null}
 
-      <div className="mt-5 flex flex-wrap items-center gap-3">
-        <button
-          aria-busy={markAllMutation.isPending}
-          className="inline-flex min-h-11 items-center rounded-md border px-3 font-medium text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-          disabled={unreadCount === 0 || markAllMutation.isPending}
-          onClick={markAllAsRead}
-          type="button"
-        >
-          {markAllMutation.isPending ? "Marking…" : "Mark all as read"}
-        </button>
-      </div>
+      {/* A bulk action with nothing to act on is clutter under an empty state,
+          so it goes away with the list rather than sitting there disabled. */}
+      {items.length > 0 ? (
+        <div className="mt-5 flex flex-wrap items-center gap-3">
+          <button
+            aria-busy={markAllMutation.isPending}
+            className="inline-flex min-h-11 items-center rounded-md border px-3 font-medium text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={unreadCount === 0 || markAllMutation.isPending}
+            onClick={markAllAsRead}
+            type="button"
+          >
+            {markAllMutation.isPending ? "Marking…" : "Mark all as read"}
+          </button>
+        </div>
+      ) : null}
 
       <div aria-live="polite" className="sr-only" role="status">
         {actionMessage}
