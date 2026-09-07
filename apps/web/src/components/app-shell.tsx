@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Menu, Search, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { GettingStartedChecklist } from "@/components/getting-started-checklist";
 import { GuestConversionPrompt } from "@/components/guest-conversion-prompt";
 import { ModeToggle } from "@/components/mode-toggle";
 import { NavigationSidebar } from "@/components/navigation-sidebar";
@@ -90,6 +91,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
       <GuestConversionPrompt />
+      {/* Mutually exclusive with the prompt above: a guest cannot onboard. */}
+      <GettingStartedChecklist />
       <div className="flex min-h-0 flex-1 lg:flex-row">
         <NavigationSidebar
           navigation={navigation.data}
