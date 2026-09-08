@@ -368,9 +368,9 @@ async function finishFailure(
  * backoff ladder are left exactly as they were, because nothing was learned
  * about the feed.
  *
- * A short retry keeps it in the queue, except for a feed nobody wants fetched
- * automatically: `retry_at` alone would put it back in the sweep, and the
- * reader has already been told to try again themselves.
+ * A short retry keeps it in the queue, except for a feed with no automatic
+ * demand: `retry_at` alone would put it back in the sweep, and the reader has
+ * already been told to try again themselves.
  */
 async function finishUnattempted(
   feed: ClaimedFeed,

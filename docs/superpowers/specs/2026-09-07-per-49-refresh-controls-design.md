@@ -77,9 +77,9 @@ Marking due clears `retry_at`. A feed in a 24-hour permanent-failure backoff is 
 
 Rescheduling after an interval change is the opposite case and skips those rows. Recomputing `next_fetch_at` for a feed that is backing off would defeat the backoff, and a reader choosing "every 15 minutes" is not asking to hammer a dead server four times an hour.
 
-The same applies when our own gateway turns a fetch away: a `busy` result leaves no `retry_at` for a feed nobody wants fetched automatically, because the reader has already been told to try again themselves.
+The same applies when our own gateway turns a fetch away: a `busy` result sets no `retry_at` on a feed with no automatic demand — one no subscriber has put on a schedule — because the reader has already been told to try again themselves.
 
-What manual refresh does *not* do is turn "manual only" into a schedule by the back door. `retry_at` alone is enough to put a feed back in the sweep, so a manual-only reader whose feed failed would have been fetched automatically up the backoff ladder — the one thing that setting promises not to do. A failure on a feed nobody wants fetched automatically records its health and failure count but sets no `retry_at`; the reader's next press retries it.
+What manual refresh does *not* do is turn "manual only" into a schedule by the back door. `retry_at` alone is enough to put a feed back in the sweep, so a manual-only reader whose feed failed would have been fetched automatically up the backoff ladder — the one thing that setting promises not to do. A failure on a feed with no automatic demand records its health and failure count but sets no `retry_at`; the reader's next press retries it.
 
 Repeated presses are still unbounded, and deliberately out of scope here: see [PER-72](https://linear.app/ikro-personal/issue/PER-72/bound-repeated-manual-refreshes-so-they-cannot-defeat-backoff).
 
