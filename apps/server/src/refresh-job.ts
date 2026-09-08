@@ -37,6 +37,9 @@ type Repository = {
 
 type FeedRun = { result: RefreshFeedOutcome; persisted: boolean };
 
+/** How long a feed waits after our own gateway turned it away. */
+const UNATTEMPTED_RETRY_MS = 60_000;
+
 export type RefreshJobDependencies = {
   repository: Repository;
   gateway: {
@@ -298,18 +301,31 @@ async function finishFailure(
   code: FetchFailureCode | "malformed_feed",
   result?: { status?: number; retryAfterMs?: number | null },
 ): Promise<FeedRun> {
+  // `rate_limited` is our own gateway refusing a slot — an upstream 429 comes
+  // back as `http_status`. We never reached the publisher, so this says nothing
+  // about the feed, and `feed.health` is shared by every subscriber: marking it
+  // broken here would show them all an error for our own busy moment.
+  if (code === "rate_limited") {
+    return finishUnattempted(feed, deps, startedAt, correlationId);
+  }
+
   const failureClass =
     code === "malformed_feed"
       ? "retryable"
       : classifyFetchFailure({ code, status: result?.status });
   const failureCount = feed.failureCount + 1;
-  const retryAt = calculateRetryAt({
+  const backoffAt = calculateRetryAt({
     now: startedAt,
     failureCount,
     retryAfterMs: result?.retryAfterMs ?? undefined,
     permanent: failureClass === "permanent",
     random: deps.random,
   });
+  // A reader on "manual only" asked for nothing to be fetched on its own, and
+  // retry_at is enough on its own to put a feed back in the sweep. Honour the
+  // setting: the failure is still recorded, and their next press retries it.
+  const wanted = (await deps.repository.getRefreshDemand(feed.id)) !== null;
+  const retryAt = wanted ? backoffAt : null;
   const nextFetchAt = failureClass === "permanent" ? retryAt : null;
   const finishedAt = (deps.now ?? (() => new Date()))();
   await deps.repository.recordAttempt({
@@ -335,19 +351,50 @@ async function finishFailure(
     failureCount,
     likelyPermanentFailureAt: failureClass === "permanent" ? startedAt : null,
   });
-  // Being turned away by the fetch gateway is not the feed being broken, and
-  // the two deserve different words.
   return settle(
-    code === "rate_limited"
-      ? { feedId: feed.id, outcome: "busy" }
-      : {
-          feedId: feed.id,
-          outcome: "failed",
-          errorCategory: code,
-          permanent: failureClass === "permanent",
-        },
+    {
+      feedId: feed.id,
+      outcome: "failed",
+      errorCategory: code,
+      permanent: failureClass === "permanent",
+    },
     persisted,
   );
+}
+
+/**
+ * Releases the lease after a fetch we never got to make. The attempt is still
+ * recorded — a busy gateway is worth seeing — but health, failure count and the
+ * backoff ladder are left exactly as they were, because nothing was learned
+ * about the feed. A short retry keeps it in the queue.
+ */
+async function finishUnattempted(
+  feed: ClaimedFeed,
+  deps: RefreshJobDependencies,
+  startedAt: Date,
+  correlationId: string,
+): Promise<FeedRun> {
+  const finishedAt = (deps.now ?? (() => new Date()))();
+  const retryAt = new Date(finishedAt.getTime() + UNATTEMPTED_RETRY_MS);
+  await deps.repository.recordAttempt({
+    feedId: feed.id,
+    correlationId,
+    startedAt,
+    finishedAt,
+    outcome: "retryable_error",
+    durationMs: Math.max(0, finishedAt.getTime() - startedAt.getTime()),
+    retryAt,
+    nextFetchAt: null,
+    errorCategory: "rate_limited",
+  });
+  const persisted = await deps.repository.complete({
+    feedId: feed.id,
+    leaseToken: feed.leaseToken,
+    now: finishedAt,
+    nextFetchAt: null,
+    retryAt,
+  });
+  return settle({ feedId: feed.id, outcome: "busy" }, persisted);
 }
 
 export { getRefreshDemand };

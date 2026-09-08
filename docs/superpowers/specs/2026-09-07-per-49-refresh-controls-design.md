@@ -47,6 +47,8 @@ The chunk cap is eight, matching `IMPORT_CHUNK_MAX_ENTRIES`, and the client send
 
 `busy` and `failed` are kept apart for the reason OPML import keeps them apart: "we could not check this" and "this feed is broken" are different answers, and only one of them should worry the reader. `failed` carries the sentence `failureMessage()` already produces for feed health, so the vocabulary is not forked.
 
+The distinction has to reach the database, not just the sentence. `rate_limited` is produced only by our own gateway refusing a slot — an upstream 429 arrives as `http_status` — so a `busy` result means we never reached the publisher and learned nothing. It therefore leaves `health`, `failure_count` and the backoff ladder exactly as they were and only sets a short `retry_at`. Writing `health: "error"` there would be worse than untidy: `feed` rows are shared by every subscriber to that canonical URL, so one reader's busy moment would show everyone else a broken feed.
+
 ### Refresh is scoped to what is on screen
 
 The control sits in the item-list header beside the layout switcher and refreshes the list's own `destination` — every feed on All Items, one category's feeds when filtered to a category, one feed when filtered to a feed. It reads state the list already holds, so there is one control instead of three and it cannot disagree with what is being shown.
@@ -67,13 +69,17 @@ A refresh the reader pressed is the opposite case. They are looking at the answe
 
 It runs on the reader's chosen interval, and not at all on manual only. That is what the setting's own label promises; a hidden faster cadence would make "Every hour" untrue. `refetchIntervalInBackground` stays off, so a tab nobody is looking at costs nothing.
 
-`since` is the moment the current list was loaded. Pressing Show invalidates the list and moves the marker, so an item is counted as new exactly once.
+`since` is the moment the current list was loaded, and **the server issues it**. Arrivals are compared against `feed_item.received_at`, a server clock; a marker minted in the browser would drift against it, and a reader whose clock ran slow would be shown the same articles forever with no way to clear them. The client sends no marker on first load, stores the `asOf` that comes back, and echoes it thereafter. Pressing Show adopts the marker the count was computed against, so an item is counted as new exactly once.
 
 ### Manual refresh overrides backoff
 
 Marking due clears `retry_at`. A feed in a 24-hour permanent-failure backoff is precisely the feed someone presses refresh on, and "expose feed-specific recovery" is an acceptance criterion. The politeness budget is held elsewhere: a 10-second timeout, one request per origin at a time, and a global ceiling that refuses rather than queues.
 
 Rescheduling after an interval change is the opposite case and skips those rows. Recomputing `next_fetch_at` for a feed that is backing off would defeat the backoff, and a reader choosing "every 15 minutes" is not asking to hammer a dead server four times an hour.
+
+What manual refresh does *not* do is turn "manual only" into a schedule by the back door. `retry_at` alone is enough to put a feed back in the sweep, so a manual-only reader whose feed failed would have been fetched automatically up the backoff ladder — the one thing that setting promises not to do. A failure on a feed nobody wants fetched automatically records its health and failure count but sets no `retry_at`; the reader's next press retries it.
+
+Repeated presses are still unbounded, and deliberately out of scope here: see [PER-72](https://linear.app/ikro-personal/issue/PER-72/bound-repeated-manual-refreshes-so-they-cannot-defeat-backoff).
 
 ### Guests refresh; guests do not configure
 

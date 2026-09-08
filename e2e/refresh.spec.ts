@@ -20,6 +20,8 @@ type MockState = {
   /** Every `since` the client has asked about, in order. */
   markers: string[];
   refreshRequests: string[][];
+  /** Hands out a fresh, strictly increasing server marker per response. */
+  tick: number;
 };
 
 function subscription(feedId: string, title: string) {
@@ -102,12 +104,17 @@ async function mockRefreshRoutes(page: Page, state: MockState) {
       }
       if (procedure === "ingestion.refreshStatus") {
         if (typeof entry.since === "string") state.markers.push(entry.since);
+        state.tick += 1;
         return {
           result: {
             data: {
               feedIds,
               lastUpdatedAt: "2026-09-07T12:00:00.000Z",
-              newItemCount: state.newItemCount,
+              // The marker is the server's to issue, never the browser's.
+              asOf: new Date(
+                Date.UTC(2026, 8, 7, 12, 0, state.tick),
+              ).toISOString(),
+              newItemCount: entry.since === undefined ? 0 : state.newItemCount,
             },
           },
         };
@@ -189,6 +196,7 @@ function createState(overrides: Partial<MockState> = {}): MockState {
     refreshInterval: 1800,
     markers: [],
     refreshRequests: [],
+    tick: 0,
     ...overrides,
   };
 }
@@ -331,14 +339,14 @@ test.describe("new items", () => {
     state.newItemCount = 0;
     await banner.getByRole("button", { name: "Show" }).click();
 
-    await expect(banner).toBeHidden();
     // Taking the articles moves the marker, so they are counted exactly once.
-    const lastMarker = state.markers.at(-1);
+    // Waiting on the request rather than the repaint keeps this off the clock.
+    await expect.poll(() => state.markers.at(-1)).not.toBe(firstMarker);
     expect(firstMarker).toBeTruthy();
-    expect(lastMarker).toBeTruthy();
-    expect(new Date(lastMarker ?? 0).getTime()).toBeGreaterThan(
+    expect(new Date(state.markers.at(-1) ?? 0).getTime()).toBeGreaterThan(
       new Date(firstMarker ?? 0).getTime(),
     );
+    await expect(banner).toBeHidden();
   });
 
   // The dashboard re-renders the same list when the scope changes, so a marker

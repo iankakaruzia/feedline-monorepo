@@ -483,21 +483,67 @@ describe("refresh job results", () => {
     ]);
   });
 
-  it("keeps a busy fetch gateway apart from a broken feed", async () => {
+  // `rate_limited` is our own gateway refusing a slot, never the publisher, and
+  // feed.health is shared by every subscriber to that canonical feed.
+  it("does not mark a feed broken when our own gateway turned it away", async () => {
+    const completed: Record<string, unknown>[] = [];
+    const attempts: Record<string, unknown>[] = [];
     const result = await runRefreshJob({
-      repository: repositoryFor([claimable("feed-1")]),
+      repository: {
+        ...repositoryFor([claimable("feed-1")]),
+        recordAttempt: async (input) => void attempts.push(input),
+        complete: async (input) => {
+          completed.push(input);
+          return true;
+        },
+      },
       gateway: {
         fetch: async () => ({
           ok: false as const,
           code: "rate_limited" as const,
           url: "https://example.test/feed-1.xml",
-          status: 429,
-          retryAfterMs: 1000,
         }),
       },
     });
 
     expect(result.results).toEqual([{ feedId: "feed-1", outcome: "busy" }]);
+    // Health and the backoff ladder are untouched: nothing was learned.
+    expect(completed[0]).not.toHaveProperty("health");
+    expect(completed[0]).not.toHaveProperty("failureCount");
+    expect(completed[0]).toMatchObject({ retryAt: expect.any(Date) });
+    // Still visible to an operator.
+    expect(attempts[0]).toMatchObject({ errorCategory: "rate_limited" });
+  });
+
+  // "Manual only" means nothing is fetched unless the reader presses Refresh,
+  // and retry_at alone is enough to put a feed back in the scheduled sweep.
+  it("schedules no retry for a feed nobody wants fetched automatically", async () => {
+    const completed: Record<string, unknown>[] = [];
+    await runRefreshJob({
+      repository: {
+        ...repositoryFor([claimable("feed-1")]),
+        getRefreshDemand: async () => null,
+        complete: async (input) => {
+          completed.push(input);
+          return true;
+        },
+      },
+      gateway: {
+        fetch: async () => ({
+          ok: false as const,
+          code: "server_error" as const,
+          url: "https://example.test/feed-1.xml",
+          status: 500,
+        }),
+      },
+    });
+
+    expect(completed[0]).toMatchObject({
+      retryAt: null,
+      nextFetchAt: null,
+      health: "error",
+      failureCount: 1,
+    });
   });
 
   it("reports a permanent failure with the category the reader is shown", async () => {

@@ -1,6 +1,6 @@
 import type { RefreshFeedOutcome } from "@feedline-monorepo/api/refresh";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { queryClient, trpc } from "@/utils/trpc";
 import type { FeedItemDestination } from "./feed-items";
@@ -78,7 +78,11 @@ export function useFeedRefreshRunner() {
 export function useScopedRefresh(destination: FeedItemDestination) {
   const { run, progress } = useFeedRefreshRunner();
   const [announcement, setAnnouncement] = useState("");
-  const [since, setSince] = useState(() => new Date().toISOString());
+  // Null means "start counting from now"; the server answers with the marker
+  // to echo back. It is never generated here, because arrivals are compared
+  // against a server clock and a browser running slow would count the same
+  // articles forever.
+  const [since, setSince] = useState<string | null>(null);
 
   // Switching category re-renders this list rather than remounting it, so the
   // marker has to move with the scope. Left alone, opening a category would
@@ -87,17 +91,25 @@ export function useScopedRefresh(destination: FeedItemDestination) {
   const [scope, setScope] = useState(scopeKey);
   if (scope !== scopeKey) {
     setScope(scopeKey);
-    setSince(new Date().toISOString());
+    setSince(null);
   }
 
   const preferences = useQuery(trpc.preferences.get.queryOptions());
   const refreshInterval = preferences.data?.refreshInterval ?? 0;
 
   const status = useQuery({
-    ...trpc.ingestion.refreshStatus.queryOptions({ ...destination, since }),
+    ...trpc.ingestion.refreshStatus.queryOptions({
+      ...destination,
+      ...(since ? { since } : {}),
+    }),
     refetchInterval: refreshInterval > 0 ? refreshInterval * 1000 : false,
     refetchIntervalInBackground: false,
   });
+
+  const asOf = status.data?.asOf ?? null;
+  useEffect(() => {
+    if (since === null && asOf) setSince(asOf);
+  }, [asOf, since]);
 
   const feedIds = status.data?.feedIds ?? [];
   const newItemCount = status.data?.newItemCount ?? 0;
@@ -108,16 +120,18 @@ export function useScopedRefresh(destination: FeedItemDestination) {
     // A refresh the reader pressed puts its articles straight into the list;
     // they are already looking at the answer, so the banner would be a second
     // notification for one action.
-    setSince(new Date().toISOString());
+    setSince(null);
     setAnnouncement(refreshSummaryMessage(outcomes));
   }, [feedIds, run]);
 
   const showNewItems = useCallback(() => {
-    setSince(new Date().toISOString());
+    // The marker those items were counted against, so they are seen exactly
+    // once and nothing that arrived mid-request is skipped.
+    setSince(asOf);
     void queryClient.invalidateQueries({
       queryKey: trpc.ingestion.items.pathKey(),
     });
-  }, []);
+  }, [asOf]);
 
   return {
     announcement,

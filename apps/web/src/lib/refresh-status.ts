@@ -21,12 +21,15 @@ export function newItemsLabel(value: number) {
   return count(value, "new article");
 }
 
-/** Why a feed's last fetch failed. Shared with the feed health badge. */
+/**
+ * Why a feed's last fetch failed. Shared with the feed health badge, which can
+ * reach it with no category at all — a feed can be in error with no failing
+ * attempt row left to name — so every branch says something.
+ */
 export function feedFailureReason(
   errorCategory: string | null,
   permanent: boolean,
-): string | null {
-  if (!errorCategory) return null;
+): string {
   if (permanent) {
     return errorCategory === "not_found"
       ? "Permanent 404 failure. This feed may no longer be available."
@@ -59,10 +62,7 @@ export function feedRefreshMessage(outcome: RefreshFeedOutcome) {
     case "busy":
       return "Feedline was busy. Try this feed again in a moment.";
     default:
-      return (
-        feedFailureReason(outcome.errorCategory, outcome.permanent) ??
-        "This feed could not be reached."
-      );
+      return feedFailureReason(outcome.errorCategory, outcome.permanent);
   }
 }
 

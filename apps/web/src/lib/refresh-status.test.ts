@@ -142,8 +142,15 @@ describe("failure reasons", () => {
     expect(feedFailureReason(category, permanent)).toBe(expected);
   });
 
-  it("has nothing to say without a category", () => {
-    expect(feedFailureReason(null, false)).toBeNull();
+  // A feed can be in error with no failing attempt row left to name it, and
+  // "Error" with no explanation is worse than a general one.
+  it("still explains a failure with no category", () => {
+    expect(feedFailureReason(null, false)).toBe(
+      "Temporary feed failure. Automatic retry is scheduled.",
+    );
+    expect(feedFailureReason(null, true)).toBe(
+      "Permanent policy failure. Check the feed URL or access policy.",
+    );
   });
 });
 

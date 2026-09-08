@@ -374,7 +374,7 @@ One request that refreshed nineteen feeds would run for most of a minute against
 
 ### Five outcomes, because they mean different things
 
-`updated` carries a count. `unchanged` covers a 304 *and* a fetch that parsed but added nothing — both mean nothing new to read. `in_progress` is the coalescing answer: the feeds were marked due immediately before the run, so the only thing that can hold one back is a live lease, and reporting that beats either blocking or pretending. `busy` is the fetch gateway turning us away, which is not the feed being broken and must not read like it. `failed` carries the same sentence the health badge shows, so "The feed URL could not be found." reaches you instead of a code.
+`updated` carries a count. `unchanged` covers a 304 *and* a fetch that parsed but added nothing — both mean nothing new to read. `in_progress` is the coalescing answer: the feeds were marked due immediately before the run, so the only thing that can hold one back is a live lease, and reporting that beats either blocking or pretending. `busy` is the fetch gateway turning us away, which is not the feed being broken and must not read like it — so it leaves the feed's health and backoff untouched, since `feed` rows are shared and one reader's busy moment must not show everyone else an error. `failed` carries the same sentence the health badge shows, so "The feed URL could not be found." reaches you instead of a code.
 
 Clicking twice is safe in both directions: the button disables itself while a run is in flight, and a feed the schedule is already fetching comes back `in_progress` rather than being fetched twice.
 
@@ -389,6 +389,10 @@ A refresh you pressed is the opposite case. Those articles land in the list dire
 `ingestion.refreshStatus` returns the newest successful fetch in the current scope, how much has arrived since the list loaded, and the feed ids a scoped refresh would act on. "Updated 3 minutes ago", the banner, and the button's target are three readings of one cheap query, so the control and the status can never describe different feeds.
 
 It polls at the cadence you chose, and not at all on manual only — a hidden faster cadence would make "Every hour" untrue. Returning to a backgrounded tab refetches it regardless, so coming back shows what arrived while you were away.
+
+The marker it counts against is issued by the server, never the browser. Arrivals are compared against a server timestamp, so a browser clock running slow would show you the same articles forever with no way to clear them.
+
+"Manual only" is honoured on the failure path too: a feed nobody wants fetched automatically records its failure but is given no retry time, because a retry time alone is enough to put it back in the scheduled sweep.
 
 ### Guests refresh; guests do not configure
 

@@ -298,6 +298,31 @@ describe("refresh status", () => {
     });
   });
 
+  // Arrivals are compared against feed_item.received_at, a server clock, so the
+  // marker the reader echoes back has to come from the same clock. A browser
+  // running slow would otherwise count the same articles forever.
+  it("issues the marker itself rather than trusting the caller's clock", async () => {
+    const ownerId = await createOwner(1800);
+    await subscribe(ownerId, await createFeed());
+    const before = new Date();
+
+    const status = await repository.refreshStatus({ ownerId });
+
+    expect(status.asOf.getTime()).toBeGreaterThanOrEqual(before.getTime());
+    expect(status.asOf.getTime()).toBeLessThanOrEqual(Date.now());
+  });
+
+  it("counts nothing until the reader has a marker", async () => {
+    const ownerId = await createOwner(1800);
+    const feedId = await createFeed();
+    await subscribe(ownerId, feedId);
+    await addItem(feedId, new Date("2026-09-07T12:30:00.000Z"));
+
+    await expect(repository.refreshStatus({ ownerId })).resolves.toMatchObject({
+      newItemCount: 0,
+    });
+  });
+
   it("counts only what arrived after the marker", async () => {
     const ownerId = await createOwner(1800);
     const feedId = await createFeed();
@@ -348,6 +373,10 @@ describe("refresh status", () => {
 
     await expect(
       repository.refreshStatus({ ownerId, since: now }),
-    ).resolves.toEqual({ feedIds: [], lastUpdatedAt: null, newItemCount: 0 });
+    ).resolves.toMatchObject({
+      feedIds: [],
+      lastUpdatedAt: null,
+      newItemCount: 0,
+    });
   });
 });
