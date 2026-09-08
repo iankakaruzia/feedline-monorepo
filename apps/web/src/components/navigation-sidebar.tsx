@@ -8,6 +8,7 @@ import {
   PanelLeftOpen,
   Rss,
   Search,
+  Sparkles,
 } from "lucide-react";
 
 type NavigationFeed = {
@@ -90,6 +91,22 @@ export function NavigationSidebar({
             Library
           </h2>
           <ul className="grid gap-1">
+            <li>
+              <Link
+                className="flex min-h-11 items-center gap-3 rounded-md px-3 font-medium text-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[status=active]:bg-sidebar-accent data-[status=active]:text-sidebar-accent-foreground data-[status=active]:shadow-sm"
+                activeProps={{ "aria-current": "page" }}
+                to="/digest"
+                onClick={onNavigate}
+              >
+                <Sparkles aria-hidden="true" size={18} />
+                <span
+                  className="min-w-0 truncate data-[collapsed=true]:lg:sr-only"
+                  data-collapsed={collapsed}
+                >
+                  Digest
+                </span>
+              </Link>
+            </li>
             <li>
               <Link
                 className="flex min-h-11 items-center gap-3 rounded-md px-3 font-medium text-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[status=active]:bg-sidebar-accent data-[status=active]:text-sidebar-accent-foreground data-[status=active]:shadow-sm"
