@@ -83,6 +83,12 @@ export function useScopedRefresh(destination: FeedItemDestination) {
   // against a server clock and a browser running slow would count the same
   // articles forever.
   const [since, setSince] = useState<string | null>(null);
+  const [resetAt, setResetAt] = useState(() => Date.now());
+
+  const startCountingFromNow = useCallback(() => {
+    setSince(null);
+    setResetAt(Date.now());
+  }, []);
 
   // Switching category re-renders this list rather than remounting it, so the
   // marker has to move with the scope. Left alone, opening a category would
@@ -91,7 +97,7 @@ export function useScopedRefresh(destination: FeedItemDestination) {
   const [scope, setScope] = useState(scopeKey);
   if (scope !== scopeKey) {
     setScope(scopeKey);
-    setSince(null);
+    startCountingFromNow();
   }
 
   const preferences = useQuery(trpc.preferences.get.queryOptions());
@@ -106,10 +112,17 @@ export function useScopedRefresh(destination: FeedItemDestination) {
     refetchIntervalInBackground: false,
   });
 
+  // Resetting returns to the no-marker query, which still holds the answer it
+  // cached on arrival. Adopting that would restore a marker older than the
+  // refresh that just cleared it, and the articles it brought in would appear
+  // as a banner. Both of these are the browser's own clock, so comparing them
+  // is safe in a way comparing either to a server time would not be.
   const asOf = status.data?.asOf ?? null;
   useEffect(() => {
-    if (since === null && asOf) setSince(asOf);
-  }, [asOf, since]);
+    if (since === null && asOf && status.dataUpdatedAt >= resetAt) {
+      setSince(asOf);
+    }
+  }, [asOf, since, status.dataUpdatedAt, resetAt]);
 
   const feedIds = status.data?.feedIds ?? [];
   const newItemCount = status.data?.newItemCount ?? 0;
@@ -120,9 +133,9 @@ export function useScopedRefresh(destination: FeedItemDestination) {
     // A refresh the reader pressed puts its articles straight into the list;
     // they are already looking at the answer, so the banner would be a second
     // notification for one action.
-    setSince(null);
+    startCountingFromNow();
     setAnnouncement(refreshSummaryMessage(outcomes));
-  }, [feedIds, run]);
+  }, [feedIds, run, startCountingFromNow]);
 
   const showNewItems = useCallback(() => {
     // The marker those items were counted against, so they are seen exactly

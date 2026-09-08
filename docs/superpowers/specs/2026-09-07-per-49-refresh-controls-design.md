@@ -69,13 +69,15 @@ A refresh the reader pressed is the opposite case. They are looking at the answe
 
 It runs on the reader's chosen interval, and not at all on manual only. That is what the setting's own label promises; a hidden faster cadence would make "Every hour" untrue. `refetchIntervalInBackground` stays off, so a tab nobody is looking at costs nothing.
 
-`since` is the moment the current list was loaded, and **the server issues it**. Arrivals are compared against `feed_item.received_at`, a server clock; a marker minted in the browser would drift against it, and a reader whose clock ran slow would be shown the same articles forever with no way to clear them. The client sends no marker on first load, stores the `asOf` that comes back, and echoes it thereafter. Pressing Show adopts the marker the count was computed against, so an item is counted as new exactly once.
+`since` is the moment the current list was loaded, and **the server issues it**. Arrivals are compared against `feed_item.received_at`, a server clock; a marker minted in the browser would drift against it, and a reader whose clock ran slow would be shown the same articles forever with no way to clear them. The client sends no marker on first load, stores the `asOf` that comes back, and echoes it thereafter — adopting one only from a response fetched after the reset that cleared it, since returning to the no-marker query would otherwise restore the marker it cached on arrival. Pressing Show adopts the marker the count was computed against, so an item is counted as new exactly once.
 
 ### Manual refresh overrides backoff
 
 Marking due clears `retry_at`. A feed in a 24-hour permanent-failure backoff is precisely the feed someone presses refresh on, and "expose feed-specific recovery" is an acceptance criterion. The politeness budget is held elsewhere: a 10-second timeout, one request per origin at a time, and a global ceiling that refuses rather than queues.
 
 Rescheduling after an interval change is the opposite case and skips those rows. Recomputing `next_fetch_at` for a feed that is backing off would defeat the backoff, and a reader choosing "every 15 minutes" is not asking to hammer a dead server four times an hour.
+
+The same applies when our own gateway turns a fetch away: a `busy` result leaves no `retry_at` for a feed nobody wants fetched automatically, because the reader has already been told to try again themselves.
 
 What manual refresh does *not* do is turn "manual only" into a schedule by the back door. `retry_at` alone is enough to put a feed back in the sweep, so a manual-only reader whose feed failed would have been fetched automatically up the backoff ladder — the one thing that setting promises not to do. A failure on a feed nobody wants fetched automatically records its health and failure count but sets no `retry_at`; the reader's next press retries it.
 

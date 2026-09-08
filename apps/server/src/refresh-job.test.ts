@@ -515,6 +515,31 @@ describe("refresh job results", () => {
     expect(attempts[0]).toMatchObject({ errorCategory: "rate_limited" });
   });
 
+  // A busy gateway must not become a schedule either: the reader was told to
+  // try again themselves, and retry_at alone puts the feed back in the sweep.
+  it("schedules no busy retry for a manual-only feed", async () => {
+    const completed: Record<string, unknown>[] = [];
+    await runRefreshJob({
+      repository: {
+        ...repositoryFor([claimable("feed-1")]),
+        getRefreshDemand: async () => null,
+        complete: async (input) => {
+          completed.push(input);
+          return true;
+        },
+      },
+      gateway: {
+        fetch: async () => ({
+          ok: false as const,
+          code: "rate_limited" as const,
+          url: "https://example.test/feed-1.xml",
+        }),
+      },
+    });
+
+    expect(completed[0]).toMatchObject({ retryAt: null, nextFetchAt: null });
+  });
+
   // "Manual only" means nothing is fetched unless the reader presses Refresh,
   // and retry_at alone is enough to put a feed back in the scheduled sweep.
   it("schedules no retry for a feed nobody wants fetched automatically", async () => {

@@ -366,7 +366,11 @@ async function finishFailure(
  * Releases the lease after a fetch we never got to make. The attempt is still
  * recorded — a busy gateway is worth seeing — but health, failure count and the
  * backoff ladder are left exactly as they were, because nothing was learned
- * about the feed. A short retry keeps it in the queue.
+ * about the feed.
+ *
+ * A short retry keeps it in the queue, except for a feed nobody wants fetched
+ * automatically: `retry_at` alone would put it back in the sweep, and the
+ * reader has already been told to try again themselves.
  */
 async function finishUnattempted(
   feed: ClaimedFeed,
@@ -375,7 +379,10 @@ async function finishUnattempted(
   correlationId: string,
 ): Promise<FeedRun> {
   const finishedAt = (deps.now ?? (() => new Date()))();
-  const retryAt = new Date(finishedAt.getTime() + UNATTEMPTED_RETRY_MS);
+  const wanted = (await deps.repository.getRefreshDemand(feed.id)) !== null;
+  const retryAt = wanted
+    ? new Date(finishedAt.getTime() + UNATTEMPTED_RETRY_MS)
+    : null;
   await deps.repository.recordAttempt({
     feedId: feed.id,
     correlationId,

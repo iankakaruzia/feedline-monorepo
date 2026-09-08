@@ -371,6 +371,33 @@ test.describe("new items", () => {
     );
   });
 
+  // Resetting the marker returns to the no-marker query, which still holds the
+  // answer it cached on arrival. Adopting that cached marker would put the
+  // refresh's own articles behind a banner the reader never needed.
+  test("takes a fresh marker after a refresh, not the cached one", async ({
+    page,
+  }) => {
+    const state = createState();
+    await mockRefreshRoutes(page, state);
+    await page.goto("/dashboard");
+    await expect.poll(() => state.markers.length).toBeGreaterThan(0);
+    const beforeRefresh = state.markers.at(-1);
+
+    await page.getByRole("button", { name: "Refresh All Items" }).click();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Checked 6 feeds" }),
+    ).toBeVisible();
+
+    await expect
+      .poll(() =>
+        state.markers.some(
+          (marker) =>
+            new Date(marker).getTime() > new Date(beforeRefresh ?? 0).getTime(),
+        ),
+      )
+      .toBe(true);
+  });
+
   test("says nothing when nothing has arrived", async ({ page }) => {
     await mockRefreshRoutes(page, createState());
     await page.goto("/dashboard");

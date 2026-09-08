@@ -231,7 +231,6 @@ export function createRefreshRepository(database: Database) {
       ownerId: string;
       scope?: RefreshScope;
       since?: Date | null;
-      now?: Date;
     }): Promise<{
       feedIds: string[];
       lastUpdatedAt: Date | null;
@@ -242,7 +241,7 @@ export function createRefreshRepository(database: Database) {
       // against feed_item.received_at, a server clock, so the marker has to
       // come from the same clock — a browser running slow would otherwise
       // count the same articles forever.
-      const asOf = input.now ?? new Date();
+      const asOf = new Date();
       const scope = and(
         eq(subscription.ownerId, input.ownerId),
         input.scope?.feedId
