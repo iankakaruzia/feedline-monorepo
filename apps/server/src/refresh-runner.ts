@@ -58,7 +58,8 @@ export function createFeedRefreshRunner(input: {
       feedIds: options.feedIds,
       // Naming feeds asks for all of them. A smaller batch would claim a
       // subset and report the rest as "already refreshing", which they are not.
-      batchSize: options.batchSize ?? options.feedIds?.length ?? 4,
+      // A sweep with no named feeds sets its own size at the call site.
+      batchSize: options.batchSize ?? options.feedIds?.length,
       onError: (error, feedId, correlationId) => {
         Sentry.withScope((scope) => {
           scope.setTag("job", input.job);

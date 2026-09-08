@@ -277,6 +277,31 @@ test.describe("manual refresh", () => {
     ).toBeVisible();
   });
 
+  // subscriptionError drives aria-invalid on the add-feed URL input, so a
+  // refresh failure must never be reported through it.
+  test("does not blame the add-feed field for a refresh failure", async ({
+    page,
+  }) => {
+    const state = createState({
+      outcome: (feedId) => ({
+        feedId,
+        outcome: "failed",
+        errorCategory: "timeout",
+        permanent: false,
+      }),
+    });
+    await mockRefreshRoutes(page, state);
+    await page.goto("/feeds");
+
+    await page.getByRole("button", { name: "Refresh Feed 1" }).click();
+    await expect(page.getByRole("alert")).toContainText("Feed 1:");
+
+    await expect(page.getByLabel("Feed URL")).not.toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+  });
+
   test("refreshes one feed from the feed list", async ({ page }) => {
     const state = createState();
     await mockRefreshRoutes(page, state);
@@ -313,6 +338,28 @@ test.describe("new items", () => {
     expect(lastMarker).toBeTruthy();
     expect(new Date(lastMarker ?? 0).getTime()).toBeGreaterThan(
       new Date(firstMarker ?? 0).getTime(),
+    );
+  });
+
+  // The dashboard re-renders the same list when the scope changes, so a marker
+  // left behind would offer articles the new scope has just loaded.
+  test("starts counting again when the reader changes scope", async ({
+    page,
+  }) => {
+    const state = createState({ newItemCount: 3 });
+    await mockRefreshRoutes(page, state);
+    await page.goto("/dashboard");
+    await expect(
+      page.getByRole("status").filter({ hasText: "3 new articles" }),
+    ).toBeVisible();
+    const beforeScopeChange = state.markers.at(-1);
+
+    // Client-side navigation, so the list re-renders rather than remounting.
+    await page.locator(`a[href*="feed=${feedIds[0]}"]`).first().click();
+
+    await expect.poll(() => state.markers.at(-1)).not.toBe(beforeScopeChange);
+    expect(new Date(state.markers.at(-1) ?? 0).getTime()).toBeGreaterThan(
+      new Date(beforeScopeChange ?? 0).getTime(),
     );
   });
 

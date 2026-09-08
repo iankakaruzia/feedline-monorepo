@@ -70,7 +70,10 @@ export function GuestFeedsView({
   health: QueryResult<Health> & { refetch: () => Promise<unknown> };
   returnTo: string;
 }) {
-  const [refreshMessage, setRefreshMessage] = useState("");
+  const [refreshResult, setRefreshResult] = useState<{
+    message: string;
+    failed: boolean;
+  } | null>(null);
   const healthStatus = getGuestHealthStatus(health);
   const subscriptionsStatus = getGuestSubscriptionsStatus({
     isError: subscriptions.isError,
@@ -197,7 +200,9 @@ export function GuestFeedsView({
                   />
                   <FeedRefreshButton
                     feedId={feed.feedId}
-                    onResult={setRefreshMessage}
+                    onResult={(message, failed) =>
+                      setRefreshResult({ message, failed })
+                    }
                     title={feed.customTitle ?? feed.title}
                   />
                 </div>
@@ -205,9 +210,14 @@ export function GuestFeedsView({
             ))}
           </ul>
         ) : null}
-        <p aria-live="polite" className="sr-only" role="status">
-          {refreshMessage}
-        </p>
+        {refreshResult ? (
+          <p
+            className="text-sm"
+            role={refreshResult.failed ? "alert" : "status"}
+          >
+            {refreshResult.message}
+          </p>
+        ) : null}
         <ExportOpmlButton subscriptionCount={subscriptions.data?.length} />
       </section>
 

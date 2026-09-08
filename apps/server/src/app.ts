@@ -190,7 +190,11 @@ app.post("/internal/jobs/refresh", async (c) => {
   if (!valid) return c.text("Invalid signature", 401);
 
   try {
-    const { claimed, completed, failed } = await runScheduledRefresh();
+    // Four feeds per five-minute tick, as PER-25 tuned it for Render Free:
+    // a sweep that runs long enough to be killed loses its work.
+    const { claimed, completed, failed } = await runScheduledRefresh({
+      batchSize: 4,
+    });
     return c.json({ claimed, completed, failed });
   } catch (error) {
     Sentry.captureException(sanitizeRefreshError(error), {

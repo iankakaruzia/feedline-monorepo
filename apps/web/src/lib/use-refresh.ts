@@ -79,6 +79,17 @@ export function useScopedRefresh(destination: FeedItemDestination) {
   const { run, progress, isRefreshing } = useFeedRefreshRunner();
   const [announcement, setAnnouncement] = useState("");
   const [since, setSince] = useState(() => new Date().toISOString());
+
+  // Switching category re-renders this list rather than remounting it, so the
+  // marker has to move with the scope. Left alone, opening a category would
+  // offer to show articles that are already in the list it just loaded.
+  const scopeKey = `${destination.categoryId ?? ""}:${destination.feedId ?? ""}`;
+  const [scope, setScope] = useState(scopeKey);
+  if (scope !== scopeKey) {
+    setScope(scopeKey);
+    setSince(new Date().toISOString());
+  }
+
   const preferences = useQuery(trpc.preferences.get.queryOptions());
   const refreshInterval = preferences.data?.refreshInterval ?? 0;
 

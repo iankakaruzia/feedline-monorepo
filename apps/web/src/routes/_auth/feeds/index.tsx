@@ -77,6 +77,10 @@ function RegisteredFeedsView() {
   const [subscriptionMessage, setSubscriptionMessage] = useState<string | null>(
     null,
   );
+  const [refreshResult, setRefreshResult] = useState<{
+    message: string;
+    failed: boolean;
+  } | null>(null);
   const [assignmentError, setAssignmentError] = useState<string | null>(null);
   const [subscriptionEditError, setSubscriptionEditError] = useState<
     string | null
@@ -207,9 +211,11 @@ function RegisteredFeedsView() {
     },
   });
 
+  // Its own state, not the subscribe form's: subscriptionError drives
+  // aria-invalid on the feed URL input, and a feed failing to refresh says
+  // nothing about the address the reader typed there.
   function reportFeedRefresh(message: string, failed: boolean) {
-    setSubscriptionError(failed ? message : null);
-    setSubscriptionMessage(failed ? null : message);
+    setRefreshResult({ message, failed });
   }
 
   const updateSubscriptionOptions =
@@ -1015,6 +1021,14 @@ function RegisteredFeedsView() {
               </li>
             ))}
           </ul>
+        ) : null}
+        {refreshResult ? (
+          <p
+            className="text-sm"
+            role={refreshResult.failed ? "alert" : "status"}
+          >
+            {refreshResult.message}
+          </p>
         ) : null}
         {!subscriptions.isPending &&
         !subscriptions.isError &&
