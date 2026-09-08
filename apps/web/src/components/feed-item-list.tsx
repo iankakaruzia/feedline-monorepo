@@ -10,10 +10,13 @@ import { EmptyState } from "@/components/empty-state";
 import { FeedItemRow, ROW_INTRINSIC_SIZE } from "@/components/feed-item-row";
 import { useGuestConversion } from "@/components/guest-conversion-provider";
 import { LayoutSwitcher } from "@/components/layout-switcher";
+import { NewItemsBanner } from "@/components/new-items-banner";
+import { RefreshButton } from "@/components/refresh-button";
 import { subscribeToBookmarkChanges } from "@/lib/bookmark-channel";
 import {
   appendUniqueItems,
   type FeedItemDestination,
+  formatFeedDate,
   getScopeDetails,
 } from "@/lib/feed-items";
 import type { FeedRowVariant } from "@/lib/layout-preference";
@@ -21,9 +24,11 @@ import {
   recordIndividualReadSuccessIntent,
   updateReadStateData,
 } from "@/lib/read-state";
+import { refreshProgressLabel } from "@/lib/refresh-status";
 import { useBookmarkMutation } from "@/lib/use-bookmark-mutation";
 import { useLayoutPreference } from "@/lib/use-layout-preference";
 import { usePreservedScroll } from "@/lib/use-preserved-scroll";
+import { useScopedRefresh } from "@/lib/use-refresh";
 import { countNavigationFeeds } from "@/lib/welcome";
 import { queryClient, trpc } from "@/utils/trpc";
 
@@ -59,6 +64,7 @@ export function FeedItemList({
   const [failedIcons, setFailedIcons] = useState<Set<string>>(() => new Set());
   const [actionMessage, setActionMessage] = useState("");
   const paneRef = useRef<HTMLDivElement>(null);
+  const refresh = useScopedRefresh(destination);
 
   const items =
     itemsQuery.data?.pages.reduce<FeedItem[]>(
@@ -316,7 +322,25 @@ export function FeedItemList({
       >
         <p className="text-muted-foreground text-sm tabular-nums">
           {itemCount} items · {unreadCount} unread
+          {refresh.lastUpdatedAt ? (
+            <>
+              {" · updated "}
+              <time
+                dateTime={new Date(refresh.lastUpdatedAt).toISOString()}
+                title={formatFeedDate(refresh.lastUpdatedAt).full}
+              >
+                {formatFeedDate(refresh.lastUpdatedAt).relative}
+              </time>
+            </>
+          ) : null}
         </p>
+        <RefreshButton
+          compact={isSplitPane}
+          disabled={refresh.feedCount === 0}
+          label={`Refresh ${scope.title}`}
+          onRefresh={() => void refresh.refresh()}
+          progress={refresh.progress}
+        />
         <LayoutSwitcher
           disabled={layout.isPending}
           onChange={layout.setLayout}
@@ -340,6 +364,19 @@ export function FeedItemList({
       <div aria-live="polite" className="sr-only" role="status">
         {layout.isPending ? "" : layout.announcement}
       </div>
+
+      <div aria-live="polite" className="sr-only" role="status">
+        {refresh.progress
+          ? refreshProgressLabel(refresh.progress)
+          : refresh.announcement}
+      </div>
+
+      {isLoadingList ? null : (
+        <NewItemsBanner
+          count={refresh.newItemCount}
+          onShow={refresh.showNewItems}
+        />
+      )}
 
       {isLoadingList ? <FeedListSkeleton variant={rowVariant} /> : null}
 

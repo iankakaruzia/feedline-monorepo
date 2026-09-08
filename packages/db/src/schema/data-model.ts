@@ -1,3 +1,4 @@
+import { DEFAULT_REFRESH_INTERVAL_SECONDS } from "@feedline-monorepo/feed-ingestion";
 import { relations, sql } from "drizzle-orm";
 import {
   boolean,
@@ -185,7 +186,6 @@ export const subscription = pgTable(
       onDelete: "set null",
     }),
     customTitle: text("custom_title"),
-    refreshInterval: integer("refresh_interval").default(1800).notNull(),
     createdAt: instant("created_at").defaultNow().notNull(),
     updatedAt: instant("updated_at").defaultNow().notNull(),
   },
@@ -258,7 +258,9 @@ export const userPreference = pgTable("user_preference", {
     .primaryKey()
     .references(() => user.id, { onDelete: "cascade" }),
   layout: text("layout").default("standard").notNull(),
-  refreshInterval: integer("refresh_interval").default(1800).notNull(),
+  refreshInterval: integer("refresh_interval")
+    .default(DEFAULT_REFRESH_INTERVAL_SECONDS)
+    .notNull(),
   timezone: text("timezone").default("UTC").notNull(),
   revision: integer("revision").default(0).notNull(),
   onboardingCompletedAt: instant("onboarding_completed_at"),

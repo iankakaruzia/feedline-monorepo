@@ -123,52 +123,25 @@ describe("guest account transfer helpers", () => {
   it("gives non-null guest subscription metadata precedence", () => {
     expect(
       mergeSubscriptionValues(
-        {
-          categoryId: "target-category",
-          customTitle: "Target title",
-          refreshInterval: 3600,
-        },
-        {
-          categoryId: "guest-category",
-          customTitle: "Guest title",
-          refreshInterval: 900,
-        },
+        { categoryId: "target-category", customTitle: "Target title" },
+        { categoryId: "guest-category", customTitle: "Guest title" },
       ),
     ).toEqual({
       categoryId: "guest-category",
       customTitle: "Guest title",
-      refreshInterval: 900,
     });
   });
 
   it("preserves target subscription values when guest values are less specific", () => {
     expect(
       mergeSubscriptionValues(
-        {
-          categoryId: "target-category",
-          customTitle: "Target title",
-          refreshInterval: 900,
-        },
-        {
-          categoryId: null,
-          customTitle: null,
-          refreshInterval: 0,
-        },
+        { categoryId: "target-category", customTitle: "Target title" },
+        { categoryId: null, customTitle: null },
       ),
     ).toEqual({
       categoryId: "target-category",
       customTitle: "Target title",
-      refreshInterval: 900,
     });
-  });
-
-  it("uses an automatic guest interval when the target is manual", () => {
-    expect(
-      mergeSubscriptionValues(
-        { categoryId: null, customTitle: null, refreshInterval: 0 },
-        { categoryId: null, customTitle: null, refreshInterval: 1800 },
-      ).refreshInterval,
-    ).toBe(1800);
   });
 
   it("recognizes only fully default persisted preferences", () => {

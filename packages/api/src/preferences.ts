@@ -1,8 +1,12 @@
+// The narrow subpath, not the package barrel: the web app imports
+// DEFAULT_PREFERENCES, and the barrel would drag the Node-only fetch transport
+// into the browser bundle.
+import { DEFAULT_REFRESH_INTERVAL_SECONDS } from "@feedline-monorepo/feed-ingestion/refresh-policy";
 import { z } from "zod";
 
 export const DEFAULT_PREFERENCES = {
   layout: "standard",
-  refreshInterval: 1800,
+  refreshInterval: DEFAULT_REFRESH_INTERVAL_SECONDS,
   timezone: "UTC",
 } as const;
 

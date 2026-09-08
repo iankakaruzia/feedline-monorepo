@@ -1,3 +1,4 @@
+import { DEFAULT_REFRESH_INTERVAL_SECONDS } from "@feedline-monorepo/feed-ingestion";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
@@ -128,7 +129,6 @@ export function planCategoryTransfer(
 type SubscriptionMergeValue = {
   categoryId: string | null;
   customTitle: string | null;
-  refreshInterval: number;
 };
 
 export function mergeSubscriptionValues(
@@ -138,17 +138,7 @@ export function mergeSubscriptionValues(
   return {
     categoryId: guest.categoryId ?? target.categoryId,
     customTitle: guest.customTitle ?? target.customTitle,
-    refreshInterval: guestRefreshIntervalWins(
-      target.refreshInterval,
-      guest.refreshInterval,
-    )
-      ? guest.refreshInterval
-      : target.refreshInterval,
   };
-}
-
-function guestRefreshIntervalWins(target: number, guest: number) {
-  return guest !== 0 && (target === 0 || guest < target);
 }
 
 type UserPreferenceValue = {
@@ -161,7 +151,7 @@ type UserPreferenceValue = {
 export function isDefaultUserPreference(value: UserPreferenceValue) {
   return (
     value.layout === "standard" &&
-    value.refreshInterval === 1800 &&
+    value.refreshInterval === DEFAULT_REFRESH_INTERVAL_SECONDS &&
     value.timezone === "UTC" &&
     value.revision === 0
   );

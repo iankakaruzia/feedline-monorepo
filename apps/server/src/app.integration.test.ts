@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { purgeExpiredGuests } from "@feedline-monorepo/api/guest-lifecycle";
 import { createAuth } from "@feedline-monorepo/auth";
-import { db, navigationRepository } from "@feedline-monorepo/db";
+import {
+  db,
+  navigationRepository,
+  refreshRepository,
+} from "@feedline-monorepo/db";
 import { user } from "@feedline-monorepo/db/schema/auth";
 import {
   category,
@@ -1299,5 +1303,235 @@ describe("preference persistence", () => {
         where: (fields, operators) => operators.eq(fields.id, ownerId),
       }),
     ).toBeUndefined();
+  });
+});
+
+describe("manual refresh", () => {
+  const rss = (title: string, guid: string) =>
+    new TextEncoder().encode(
+      `<rss><channel><title>${title}</title><link>https://example.com</link><item><guid>${guid}</guid><title>${guid}</title></item></channel></rss>`,
+    );
+
+  async function registerReader() {
+    const email = `refresh-${randomUUID()}@example.com`;
+    const signUp = await authRequest("/api/auth/sign-up/email", {
+      method: "POST",
+      body: JSON.stringify({
+        name: "Refresh User",
+        email,
+        password: "correct horse battery staple",
+      }),
+    });
+    return sessionCookie(signUp) ?? "";
+  }
+
+  async function subscribeTo(cookie: string, url: string, title: string) {
+    vi.spyOn(feedFetchGateway, "fetch").mockResolvedValueOnce({
+      ok: true,
+      kind: "content",
+      status: 200,
+      finalUrl: url,
+      canonicalUrl: null,
+      body: rss(title, "seed"),
+      contentType: "application/rss+xml",
+      etag: null,
+      lastModified: null,
+      retryAfterMs: null,
+    });
+    const response = await authRequest("/trpc/ingestion.subscribe?batch=1", {
+      method: "POST",
+      headers: { cookie },
+      body: JSON.stringify({ 0: { url } }),
+    });
+    expect(response.status).toBe(200);
+    const row = await db.query.feed.findFirst({
+      where: (fields, operators) => operators.eq(fields.canonicalUrl, url),
+    });
+    if (!row) throw new Error("Expected a feed");
+    return row.id;
+  }
+
+  function refresh(cookie: string, feedIds: string[]) {
+    return authRequest("/trpc/ingestion.refresh?batch=1", {
+      method: "POST",
+      headers: { cookie },
+      body: JSON.stringify({ 0: { feedIds } }),
+    });
+  }
+
+  it("fetches on request and reports what each feed did", async () => {
+    const cookie = await registerReader();
+    const url = `https://example.com/refresh-${randomUUID()}.xml`;
+    const feedId = await subscribeTo(cookie, url, "Refresh Feed");
+
+    vi.spyOn(feedFetchGateway, "fetch").mockResolvedValueOnce({
+      ok: true,
+      kind: "content",
+      status: 200,
+      finalUrl: url,
+      canonicalUrl: null,
+      body: rss("Refresh Feed", "second"),
+      contentType: "application/rss+xml",
+      etag: null,
+      lastModified: null,
+      retryAfterMs: null,
+    });
+
+    const response = await refresh(cookie, [feedId]);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject([
+      {
+        result: {
+          data: { results: [{ feedId, outcome: "updated", newItemCount: 1 }] },
+        },
+      },
+    ]);
+  });
+
+  it("calls an unchanged feed unchanged rather than updated", async () => {
+    const cookie = await registerReader();
+    const url = `https://example.com/unchanged-${randomUUID()}.xml`;
+    const feedId = await subscribeTo(cookie, url, "Unchanged Feed");
+
+    vi.spyOn(feedFetchGateway, "fetch").mockResolvedValueOnce({
+      ok: true,
+      kind: "not_modified",
+      status: 304,
+      finalUrl: url,
+      canonicalUrl: null,
+      etag: null,
+      lastModified: null,
+    });
+
+    const response = await refresh(cookie, [feedId]);
+
+    expect(await response.json()).toMatchObject([
+      { result: { data: { results: [{ feedId, outcome: "unchanged" }] } } },
+    ]);
+  });
+
+  it("coalesces onto a refresh another run already holds", async () => {
+    const cookie = await registerReader();
+    const url = `https://example.com/leased-${randomUUID()}.xml`;
+    const feedId = await subscribeTo(cookie, url, "Leased Feed");
+    // Take the lease the way the schedule does, rather than forging one.
+    const claimed = await refreshRepository.claimDueFeeds({
+      now: new Date(),
+      limit: 1,
+      leaseMs: 60_000,
+      feedIds: [feedId],
+    });
+    expect(claimed).toHaveLength(1);
+    const fetchSpy = vi.spyOn(feedFetchGateway, "fetch");
+    fetchSpy.mockClear();
+
+    const response = await refresh(cookie, [feedId]);
+
+    expect(await response.json()).toMatchObject([
+      { result: { data: { results: [{ feedId, outcome: "in_progress" }] } } },
+    ]);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  // The input schema accepts eight feeds per request, so the job has to claim
+  // every one of them. Claiming fewer would report the rest as "already
+  // refreshing", which is a lie the reader cannot check.
+  it("claims every feed in a full request", async () => {
+    const cookie = await registerReader();
+    const feedIds: string[] = [];
+    for (let index = 0; index < 5; index += 1) {
+      const url = `https://example.com/batch-${randomUUID()}.xml`;
+      feedIds.push(await subscribeTo(cookie, url, `Batch Feed ${index}`));
+    }
+    vi.spyOn(feedFetchGateway, "fetch").mockResolvedValue({
+      ok: true,
+      kind: "not_modified",
+      status: 304,
+      finalUrl: "https://example.com/batch.xml",
+      canonicalUrl: null,
+      etag: null,
+      lastModified: null,
+    });
+
+    const response = await refresh(cookie, feedIds);
+    const body = (await response.json()) as Array<{
+      result: { data: { results: Array<{ outcome: string }> } };
+    }>;
+
+    const outcomes = body[0]?.result.data.results ?? [];
+    expect(outcomes).toHaveLength(5);
+    expect(outcomes.every((entry) => entry.outcome === "unchanged")).toBe(true);
+  });
+
+  it("refuses to refresh a feed the reader does not follow", async () => {
+    const cookie = await registerReader();
+    const strangerCookie = await registerReader();
+    const url = `https://example.com/stranger-${randomUUID()}.xml`;
+    const feedId = await subscribeTo(strangerCookie, url, "Stranger Feed");
+
+    const response = await refresh(cookie, [feedId]);
+
+    expect(await response.json()).toMatchObject([
+      { error: { data: { code: "NOT_FOUND" } } },
+    ]);
+  });
+
+  it("reports the feeds in scope and what has arrived since a marker", async () => {
+    const cookie = await registerReader();
+    const url = `https://example.com/status-${randomUUID()}.xml`;
+    const feedId = await subscribeTo(cookie, url, "Status Feed");
+    // The subscription's own first item arrived before this marker.
+    const since = new Date();
+    await db.insert(feedItem).values({
+      feedId,
+      identityKind: "guid",
+      identityValue: `status-${randomUUID()}`,
+      title: "Arrived later",
+      receivedAt: new Date(since.getTime() + 60_000),
+    });
+
+    const response = await authRequest(
+      `/trpc/ingestion.refreshStatus?input=${encodeURIComponent(
+        JSON.stringify({ since: since.toISOString() }),
+      )}`,
+      { headers: { cookie } },
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      result: { data: { feedIds: [feedId], newItemCount: 1 } },
+    });
+  });
+
+  it("lets a guest refresh the curated feeds they were given", async () => {
+    const guest = await authRequest("/api/guest", { method: "POST" });
+    const cookie = sessionCookie(guest) ?? "";
+    const status = await authRequest("/trpc/ingestion.refreshStatus", {
+      headers: { cookie },
+    });
+    expect(status.status).toBe(200);
+    const body = (await status.json()) as {
+      result?: { data: { feedIds: string[] } };
+    };
+    const [feedId] = body.result?.data.feedIds ?? [];
+    if (!feedId) throw new Error("Expected a seeded guest feed");
+
+    vi.spyOn(feedFetchGateway, "fetch").mockResolvedValueOnce({
+      ok: true,
+      kind: "not_modified",
+      status: 304,
+      finalUrl: "https://example.com/guest.xml",
+      canonicalUrl: null,
+      etag: null,
+      lastModified: null,
+    });
+
+    const response = await refresh(cookie, [feedId]);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject([
+      { result: { data: { results: [{ feedId, outcome: "unchanged" }] } } },
+    ]);
   });
 });

@@ -2,11 +2,14 @@ import type { AppRouter } from "@feedline-monorepo/api/routers/index";
 import { Link } from "@tanstack/react-router";
 import type { inferRouterOutputs } from "@trpc/server";
 import { AlertCircle, CheckCircle2, TriangleAlert } from "lucide-react";
+import { useState } from "react";
 import { ExportOpmlButton } from "@/components/export-opml-button";
+import { FeedRefreshButton } from "@/components/feed-refresh-button";
 import {
   getGuestHealthStatus,
   getGuestSubscriptionsStatus,
 } from "@/lib/guest-presentation";
+import { feedFailureReason } from "@/lib/refresh-status";
 
 type RouterOutputs = inferRouterOutputs<AppRouter>;
 type Subscriptions = RouterOutputs["ingestion"]["subscriptions"];
@@ -37,21 +40,7 @@ export function FeedHealth({
         : { label: "Error", className: "text-destructive", Icon: AlertCircle };
   const failure =
     health === "error"
-      ? likelyPermanentFailureAt
-        ? errorCategory === "not_found"
-          ? "Permanent 404 failure. This feed may no longer be available."
-          : "Permanent policy failure. Check the feed URL or access policy."
-        : errorCategory === "timeout"
-          ? "Temporary timeout. Automatic retry is scheduled."
-          : errorCategory === "network"
-            ? "Temporary network failure. Automatic retry is scheduled."
-            : errorCategory === "server_error"
-              ? "Temporary server error (5xx). Automatic retry is scheduled."
-              : errorCategory === "rate_limited"
-                ? "The feed asked us to slow down. Automatic retry is scheduled."
-                : errorCategory === "malformed_feed"
-                  ? "The feed response was malformed. Automatic retry is scheduled."
-                  : "Temporary feed failure. Automatic retry is scheduled."
+      ? feedFailureReason(errorCategory, likelyPermanentFailureAt !== null)
       : null;
 
   return (
@@ -81,6 +70,10 @@ export function GuestFeedsView({
   health: QueryResult<Health> & { refetch: () => Promise<unknown> };
   returnTo: string;
 }) {
+  const [refreshResult, setRefreshResult] = useState<{
+    message: string;
+    failed: boolean;
+  } | null>(null);
   const healthStatus = getGuestHealthStatus(health);
   const subscriptionsStatus = getGuestSubscriptionsStatus({
     isError: subscriptions.isError,
@@ -205,10 +198,25 @@ export function GuestFeedsView({
                     lastSuccessfulFetchAt={feed.lastSuccessfulFetchAt}
                     likelyPermanentFailureAt={feed.likelyPermanentFailureAt}
                   />
+                  <FeedRefreshButton
+                    feedId={feed.feedId}
+                    onResult={(message, failed) =>
+                      setRefreshResult({ message, failed })
+                    }
+                    title={feed.customTitle ?? feed.title}
+                  />
                 </div>
               </li>
             ))}
           </ul>
+        ) : null}
+        {refreshResult ? (
+          <p
+            className="text-sm"
+            role={refreshResult.failed ? "alert" : "status"}
+          >
+            {refreshResult.message}
+          </p>
         ) : null}
         <ExportOpmlButton subscriptionCount={subscriptions.data?.length} />
       </section>
@@ -224,8 +232,9 @@ export function GuestFeedsView({
           Make these feeds your own
         </h2>
         <p className="text-muted-foreground text-sm">
-          Create an account to add and organize permanent custom feeds, keep
-          your current reading setup, and sync across devices.
+          Create an account to add and organize permanent custom feeds, choose
+          how often they refresh on their own, keep your current reading setup,
+          and sync across devices.
         </p>
         <Link
           className="inline-flex min-h-11 items-center rounded-md bg-primary px-4 font-medium text-primary-foreground text-sm hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"

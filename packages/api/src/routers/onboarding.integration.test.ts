@@ -62,6 +62,7 @@ function callerFor(ownerId: string, isGuest = false) {
     authorization: { ownerId, isGuest },
     session: {} as never,
     feedFetchGateway: gateway,
+    refreshFeeds: undefined,
   });
 }
 

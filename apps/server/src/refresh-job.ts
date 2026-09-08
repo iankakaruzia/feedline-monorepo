@@ -1,3 +1,4 @@
+import type { RefreshFeedOutcome } from "@feedline-monorepo/api/refresh";
 import {
   calculateRetryAt,
   classifyFetchFailure,
@@ -33,6 +34,11 @@ type Repository = {
     expiresAt: Date;
   }): Promise<boolean>;
 };
+
+type FeedRun = { result: RefreshFeedOutcome; persisted: boolean };
+
+/** How long a feed waits after our own gateway turned it away. */
+const UNATTEMPTED_RETRY_MS = 60_000;
 
 export type RefreshJobDependencies = {
   repository: Repository;
@@ -71,22 +77,30 @@ export async function runRefreshJob(deps: RefreshJobDependencies) {
     leaseMs: deps.leaseMs ?? 60_000,
     feedIds: deps.feedIds,
   });
-  const results = await mapWithConcurrency(
+  const runs = await mapWithConcurrency(
     claimed,
     deps.concurrency ?? 4,
     (feed) => processFeed(feed, deps),
   );
+  // A feed that was asked for but not claimed is being fetched by someone else:
+  // the caller marks feeds due immediately before running, so a live lease is
+  // the only thing that can hold one back.
+  const claimedIds = new Set(claimed.map((feed) => feed.id));
+  const unclaimed: RefreshFeedOutcome[] = (deps.feedIds ?? [])
+    .filter((feedId) => !claimedIds.has(feedId))
+    .map((feedId) => ({ feedId, outcome: "in_progress" }));
   return {
     claimed: claimed.length,
-    completed: results.filter(Boolean).length,
-    failed: results.filter((value) => !value).length,
+    completed: runs.filter((run) => run.persisted).length,
+    failed: runs.filter((run) => !run.persisted).length,
+    results: [...runs.map((run) => run.result), ...unclaimed],
   };
 }
 
 async function processFeed(
   feed: ClaimedFeed,
   deps: RefreshJobDependencies,
-): Promise<boolean> {
+): Promise<FeedRun> {
   let leaseLost = false;
   const renewal = deps.repository.renewLease
     ? setInterval(
@@ -119,17 +133,43 @@ async function processFeed(
     return await processFeedWithLease(feed, deps, () => leaseLost);
   } catch (error) {
     deps.onError?.(sanitizeRefreshError(error), feed.id, "refresh");
-    return false;
+    return {
+      result: {
+        feedId: feed.id,
+        outcome: "failed",
+        errorCategory: "network",
+        permanent: false,
+      },
+      persisted: false,
+    };
   } finally {
     if (renewal) clearInterval(renewal);
   }
+}
+
+/** A lease lost mid-flight means another run owns this feed now. */
+function leaseLostRun(feedId: string): FeedRun {
+  return { result: { feedId, outcome: "in_progress" }, persisted: false };
+}
+
+/**
+ * A rejected write means the lease moved on between the fetch and the save, so
+ * whatever this run saw is no longer its to report.
+ */
+function settle(
+  result: RefreshFeedOutcome,
+  persisted: boolean | undefined,
+): FeedRun {
+  return persisted === false
+    ? leaseLostRun(result.feedId)
+    : { result, persisted: true };
 }
 
 async function processFeedWithLease(
   feed: ClaimedFeed,
   deps: RefreshJobDependencies,
   leaseLost: () => boolean,
-): Promise<boolean> {
+): Promise<FeedRun> {
   const startedAt = (deps.now ?? (() => new Date()))();
   const correlationId = crypto.randomUUID();
   let result: FeedFetchResult;
@@ -155,10 +195,10 @@ async function processFeedWithLease(
     );
   }
 
-  if (leaseLost()) return false;
+  if (leaseLost()) return leaseLostRun(feed.id);
   const demand = await deps.repository.getRefreshDemand(feed.id);
   if (result.kind === "not_modified") {
-    if (leaseLost()) return false;
+    if (leaseLost()) return leaseLostRun(feed.id);
     const finishedAt = (deps.now ?? (() => new Date()))();
     const nextFetchAt =
       demand === null ? null : new Date(finishedAt.getTime() + demand * 1000);
@@ -187,7 +227,7 @@ async function processFeedWithLease(
       failureCount: 0,
       likelyPermanentFailureAt: null,
     });
-    return persisted !== false;
+    return settle({ feedId: feed.id, outcome: "unchanged" }, persisted);
   }
 
   try {
@@ -197,7 +237,7 @@ async function processFeedWithLease(
     const ownerId = await deps.repository.findOwner(feed.id);
     if (!ownerId || !deps.ingest) throw new Error("Feed has no ingest owner");
     const counts = await deps.ingest(ownerId, feed.id, result.finalUrl, parsed);
-    if (leaseLost()) return false;
+    if (leaseLost()) return leaseLostRun(feed.id);
     const finishedAt = (deps.now ?? (() => new Date()))();
     const nextFetchAt =
       demand === null ? null : new Date(finishedAt.getTime() + demand * 1000);
@@ -228,7 +268,18 @@ async function processFeedWithLease(
       failureCount: 0,
       likelyPermanentFailureAt: null,
     });
-    return persisted !== false;
+    // Nothing inserted is a fetch that changed nothing the reader can see;
+    // saying "updated" there would promise articles that are not arriving.
+    return settle(
+      counts.insertedCount > 0
+        ? {
+            feedId: feed.id,
+            outcome: "updated",
+            newItemCount: counts.insertedCount,
+          }
+        : { feedId: feed.id, outcome: "unchanged" },
+      persisted,
+    );
   } catch (error) {
     deps.onError?.(sanitizeRefreshError(error), feed.id, correlationId);
     return finishFailure(
@@ -249,19 +300,32 @@ async function finishFailure(
   correlationId: string,
   code: FetchFailureCode | "malformed_feed",
   result?: { status?: number; retryAfterMs?: number | null },
-): Promise<boolean> {
+): Promise<FeedRun> {
+  // `rate_limited` is our own gateway refusing a slot — an upstream 429 comes
+  // back as `http_status`. We never reached the publisher, so this says nothing
+  // about the feed, and `feed.health` is shared by every subscriber: marking it
+  // broken here would show them all an error for our own busy moment.
+  if (code === "rate_limited") {
+    return finishUnattempted(feed, deps, startedAt, correlationId);
+  }
+
   const failureClass =
     code === "malformed_feed"
       ? "retryable"
       : classifyFetchFailure({ code, status: result?.status });
   const failureCount = feed.failureCount + 1;
-  const retryAt = calculateRetryAt({
+  const backoffAt = calculateRetryAt({
     now: startedAt,
     failureCount,
     retryAfterMs: result?.retryAfterMs ?? undefined,
     permanent: failureClass === "permanent",
     random: deps.random,
   });
+  // A reader on "manual only" asked for nothing to be fetched on its own, and
+  // retry_at is enough on its own to put a feed back in the sweep. Honour the
+  // setting: the failure is still recorded, and their next press retries it.
+  const wanted = (await deps.repository.getRefreshDemand(feed.id)) !== null;
+  const retryAt = wanted ? backoffAt : null;
   const nextFetchAt = failureClass === "permanent" ? retryAt : null;
   const finishedAt = (deps.now ?? (() => new Date()))();
   await deps.repository.recordAttempt({
@@ -287,7 +351,57 @@ async function finishFailure(
     failureCount,
     likelyPermanentFailureAt: failureClass === "permanent" ? startedAt : null,
   });
-  return persisted !== false;
+  return settle(
+    {
+      feedId: feed.id,
+      outcome: "failed",
+      errorCategory: code,
+      permanent: failureClass === "permanent",
+    },
+    persisted,
+  );
+}
+
+/**
+ * Releases the lease after a fetch we never got to make. The attempt is still
+ * recorded — a busy gateway is worth seeing — but health, failure count and the
+ * backoff ladder are left exactly as they were, because nothing was learned
+ * about the feed.
+ *
+ * A short retry keeps it in the queue, except for a feed with no automatic
+ * demand: `retry_at` alone would put it back in the sweep, and the reader has
+ * already been told to try again themselves.
+ */
+async function finishUnattempted(
+  feed: ClaimedFeed,
+  deps: RefreshJobDependencies,
+  startedAt: Date,
+  correlationId: string,
+): Promise<FeedRun> {
+  const finishedAt = (deps.now ?? (() => new Date()))();
+  const wanted = (await deps.repository.getRefreshDemand(feed.id)) !== null;
+  const retryAt = wanted
+    ? new Date(finishedAt.getTime() + UNATTEMPTED_RETRY_MS)
+    : null;
+  await deps.repository.recordAttempt({
+    feedId: feed.id,
+    correlationId,
+    startedAt,
+    finishedAt,
+    outcome: "retryable_error",
+    durationMs: Math.max(0, finishedAt.getTime() - startedAt.getTime()),
+    retryAt,
+    nextFetchAt: null,
+    errorCategory: "rate_limited",
+  });
+  const persisted = await deps.repository.complete({
+    feedId: feed.id,
+    leaseToken: feed.leaseToken,
+    now: finishedAt,
+    nextFetchAt: null,
+    retryAt,
+  });
+  return settle({ feedId: feed.id, outcome: "busy" }, persisted);
 }
 
 export { getRefreshDemand };

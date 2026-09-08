@@ -44,6 +44,7 @@ export type { RefreshFailureClass } from "./refresh-policy.js";
 export {
   calculateRetryAt,
   classifyFetchFailure,
+  DEFAULT_REFRESH_INTERVAL_SECONDS,
   getRefreshDemand,
 } from "./refresh-policy.js";
 export type {

@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useLocation } from "@tanstack/react-router";
-import { RefreshCw, Sparkles } from "lucide-react";
+import { Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { ExportOpmlButton } from "@/components/export-opml-button";
+import { FeedRefreshButton } from "@/components/feed-refresh-button";
 import { FeedHealth, GuestFeedsView } from "@/components/guest-feeds-view";
 import { getGuestPresentation } from "@/lib/guest-presentation";
 import type { FeedLayout } from "@/lib/layout-preference";
@@ -23,7 +24,6 @@ import {
   renameCategoryOptimistically,
   restoreCategoryOptimistically,
 } from "@/lib/preferences";
-import { retryStatusMessage } from "@/lib/refresh-status";
 import { buildCurrentReturnPath } from "@/lib/return-path";
 import {
   optimisticallyAssignCategory,
@@ -77,9 +77,10 @@ function RegisteredFeedsView() {
   const [subscriptionMessage, setSubscriptionMessage] = useState<string | null>(
     null,
   );
-  const [retryingFeeds, setRetryingFeeds] = useState<Record<string, boolean>>(
-    {},
-  );
+  const [refreshResult, setRefreshResult] = useState<{
+    message: string;
+    failed: boolean;
+  } | null>(null);
   const [assignmentError, setAssignmentError] = useState<string | null>(null);
   const [subscriptionEditError, setSubscriptionEditError] = useState<
     string | null
@@ -210,34 +211,12 @@ function RegisteredFeedsView() {
     },
   });
 
-  const retryOptions = trpc.ingestion.retry.mutationOptions();
-  const retryMutation = useMutation({
-    mutationKey: retryOptions.mutationKey,
-    mutationFn: retryOptions.mutationFn,
-    onMutate: ({ subscriptionId }) => {
-      setRetryingFeeds((current) => ({ ...current, [subscriptionId]: true }));
-      setSubscriptionError(null);
-      setSubscriptionMessage(null);
-    },
-    onSuccess: (result) => {
-      setSubscriptionMessage(retryStatusMessage(result));
-      void queryClient.invalidateQueries({
-        queryKey: trpc.ingestion.subscriptions.queryKey(),
-      });
-      void queryClient.invalidateQueries({
-        queryKey: trpc.ingestion.health.queryKey(),
-      });
-    },
-    onError: (error) => {
-      setSubscriptionError(`Unable to queue feed retry. ${error.message}`);
-    },
-    onSettled: (_data, _error, { subscriptionId }) => {
-      setRetryingFeeds((current) => ({
-        ...current,
-        [subscriptionId]: false,
-      }));
-    },
-  });
+  // Its own state, not the subscribe form's: subscriptionError drives
+  // aria-invalid on the feed URL input, and a feed failing to refresh says
+  // nothing about the address the reader typed there.
+  function reportFeedRefresh(message: string, failed: boolean) {
+    setRefreshResult({ message, failed });
+  }
 
   const updateSubscriptionOptions =
     trpc.ingestion.updateSubscription.mutationOptions();
@@ -958,19 +937,11 @@ function RegisteredFeedsView() {
                     errorCategory={feed.errorCategory}
                     likelyPermanentFailureAt={feed.likelyPermanentFailureAt}
                   />
-                  <button
-                    className="mt-3 inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm"
-                    type="button"
-                    disabled={retryingFeeds[feed.id] === true}
-                    aria-busy={retryingFeeds[feed.id] === true}
-                    aria-label={`Retry ${feed.customTitle ?? feed.title}`}
-                    onClick={() =>
-                      retryMutation.mutate({ subscriptionId: feed.id })
-                    }
-                  >
-                    <RefreshCw aria-hidden="true" size={14} />
-                    {retryingFeeds[feed.id] ? "Queueing retry…" : "Retry feed"}
-                  </button>
+                  <FeedRefreshButton
+                    feedId={feed.feedId}
+                    onResult={reportFeedRefresh}
+                    title={feed.customTitle ?? feed.title}
+                  />
                   {preferences.data ? (
                     <label className="mt-3 grid gap-1 text-sm">
                       Category for {feed.customTitle ?? feed.title}
@@ -1050,6 +1021,14 @@ function RegisteredFeedsView() {
               </li>
             ))}
           </ul>
+        ) : null}
+        {refreshResult ? (
+          <p
+            className="text-sm"
+            role={refreshResult.failed ? "alert" : "status"}
+          >
+            {refreshResult.message}
+          </p>
         ) : null}
         {!subscriptions.isPending &&
         !subscriptions.isError &&
@@ -1144,6 +1123,10 @@ function RegisteredFeedsView() {
                 <option value="1800">Every 30 minutes</option>
                 <option value="3600">Every hour</option>
               </select>
+              <span className="text-muted-foreground text-xs">
+                How often Feedline checks your feeds for new articles. On manual
+                only, nothing is fetched until you press Refresh.
+              </span>
             </label>
             <label className="grid gap-2 text-sm">
               Timezone

@@ -4,8 +4,8 @@ const {
   finalizeExpired,
   listSaved,
   markAllAsRead,
+  markFeedsDue,
   removeSubscription,
-  retryFeed,
   setBookmark,
   setItemReadState,
   transaction,
@@ -15,8 +15,8 @@ const {
   finalizeExpired: vi.fn().mockResolvedValue(null),
   listSaved: vi.fn(),
   markAllAsRead: vi.fn(),
+  markFeedsDue: vi.fn(),
   removeSubscription: vi.fn(),
-  retryFeed: vi.fn(),
   setBookmark: vi.fn(),
   setItemReadState: vi.fn(),
   transaction: vi.fn(),
@@ -52,7 +52,11 @@ vi.mock("@feedline-monorepo/db", async () => {
       assignSubscriptionCategory: vi.fn(),
       getSnapshot: vi.fn(),
     },
-    refreshRepository: { healthSummary: vi.fn(), retryFeed },
+    refreshRepository: {
+      healthSummary: vi.fn(),
+      markFeedsDue,
+      refreshStatus: vi.fn(),
+    },
     NavigationResourceNotFoundError: class extends Error {},
     SubscriptionNotFoundError: class extends Error {},
     itemDetailInputSchema: pagination.itemDetailInputSchema,
@@ -70,6 +74,9 @@ import { appRouter } from "./index";
 const subscriptionId = "00000000-0000-4000-8000-000000000001";
 const categoryId = "00000000-0000-4000-8000-000000000002";
 const itemId = "00000000-0000-4000-8000-000000000003";
+const feedId = "00000000-0000-4000-8000-000000000004";
+
+const refreshFeeds = vi.fn();
 
 function createCaller(isGuest: boolean) {
   return appRouter.createCaller({
@@ -79,6 +86,7 @@ function createCaller(isGuest: boolean) {
     feedFetchGateway: {
       fetch: vi.fn().mockResolvedValue({ status: "not_modified" }),
     },
+    refreshFeeds,
   });
 }
 
@@ -88,7 +96,6 @@ const registered = createCaller(false);
 describe("guest feed management authorization", () => {
   const forbiddenMutations: Array<[string, () => Promise<unknown>]> = [
     ["subscribe", () => guest.ingestion.subscribe({ url: "https://a.dev" })],
-    ["retry", () => guest.ingestion.retry({ subscriptionId })],
     [
       "assignCategory",
       () => guest.ingestion.assignCategory({ subscriptionId, categoryId }),
@@ -149,13 +156,13 @@ describe("guest feed management authorization", () => {
     "refuses guest %s without a database write",
     async (_name, call) => {
       transaction.mockClear();
-      retryFeed.mockClear();
+      markFeedsDue.mockClear();
       updateSubscription.mockClear();
       removeSubscription.mockClear();
 
       await expect(call()).rejects.toMatchObject({ code: "FORBIDDEN" });
       expect(transaction).not.toHaveBeenCalled();
-      expect(retryFeed).not.toHaveBeenCalled();
+      expect(markFeedsDue).not.toHaveBeenCalled();
       expect(updateSubscription).not.toHaveBeenCalled();
       expect(removeSubscription).not.toHaveBeenCalled();
     },
@@ -239,16 +246,55 @@ describe("guest feed management authorization", () => {
     });
   });
 
+  // Refreshing is not feed management: a guest owns the curated subscriptions
+  // and the fetch coalesces through the same lease as anyone else's.
+  it("lets a guest refresh their own feeds", async () => {
+    markFeedsDue.mockClear();
+    markFeedsDue.mockResolvedValueOnce([{ subscriptionId, feedId }]);
+    refreshFeeds.mockClear();
+    refreshFeeds.mockResolvedValueOnce({
+      results: [{ feedId, outcome: "unchanged" }],
+    });
+
+    await expect(
+      guest.ingestion.refresh({ feedIds: [feedId] }),
+    ).resolves.toEqual({ results: [{ feedId, outcome: "unchanged" }] });
+    expect(markFeedsDue).toHaveBeenCalledWith({
+      ownerId: "guest-a",
+      feedIds: [feedId],
+      now: expect.any(Date),
+    });
+    expect(refreshFeeds).toHaveBeenCalledWith([feedId]);
+  });
+
+  it("refuses a refresh of feeds the reader does not follow", async () => {
+    markFeedsDue.mockClear();
+    markFeedsDue.mockResolvedValueOnce([]);
+    refreshFeeds.mockClear();
+
+    await expect(
+      guest.ingestion.refresh({ feedIds: [feedId] }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(refreshFeeds).not.toHaveBeenCalled();
+  });
+
   it("keeps registered feed management and preferences reachable", async () => {
-    retryFeed.mockResolvedValueOnce("queued");
+    markFeedsDue.mockClear();
+    markFeedsDue.mockResolvedValueOnce([{ subscriptionId, feedId }]);
+    refreshFeeds.mockClear();
+    refreshFeeds.mockResolvedValueOnce({
+      results: [{ feedId, outcome: "updated", newItemCount: 2 }],
+    });
     updateSubscription.mockResolvedValueOnce({ id: subscriptionId });
     transaction.mockClear();
     transaction.mockResolvedValueOnce({ snapshot: "category-created" });
     transaction.mockResolvedValueOnce("timezone-updated");
 
     await expect(
-      registered.ingestion.retry({ subscriptionId }),
-    ).resolves.toEqual({ queued: true, inProgress: false });
+      registered.ingestion.refresh({ feedIds: [feedId] }),
+    ).resolves.toEqual({
+      results: [{ feedId, outcome: "updated", newItemCount: 2 }],
+    });
     await expect(
       registered.ingestion.updateSubscription({
         subscriptionId,
@@ -261,9 +307,9 @@ describe("guest feed management authorization", () => {
     await expect(
       registered.preferences.update({ revision: 0, timezone: "UTC" }),
     ).resolves.toBe("timezone-updated");
-    expect(retryFeed).toHaveBeenCalledWith({
+    expect(markFeedsDue).toHaveBeenCalledWith({
       ownerId: "owner-a",
-      subscriptionId,
+      feedIds: [feedId],
       now: expect.any(Date),
     });
   });

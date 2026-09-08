@@ -1,7 +1,6 @@
 import { createContext } from "@feedline-monorepo/api/context";
 import { appRouter } from "@feedline-monorepo/api/routers/index";
 import { auth } from "@feedline-monorepo/auth";
-import { feedRepository, refreshRepository } from "@feedline-monorepo/db";
 import { env } from "@feedline-monorepo/env/server";
 import { trpcServer } from "@hono/trpc-server";
 import { Receiver } from "@upstash/qstash";
@@ -23,7 +22,8 @@ import {
   stripPersistentCookieAttributes,
 } from "./guest-session";
 import { Sentry } from "./instrument";
-import { runRefreshJob, sanitizeRefreshError } from "./refresh-job";
+import { sanitizeRefreshError } from "./refresh-job";
+import { createFeedRefreshRunner } from "./refresh-runner";
 
 initLogger({
   env: { service: "feedline-monorepo-server" },
@@ -37,41 +37,26 @@ const identifyUser = createAuthMiddleware(auth as BetterAuthInstance, {
 export const app = new Hono<EvlogVariables>();
 export { feedFetchGateway };
 
+const runGuestRefresh = createFeedRefreshRunner({
+  gateway: feedFetchGateway,
+  job: "guest-refresh",
+});
+const runScheduledRefresh = createFeedRefreshRunner({
+  gateway: feedFetchGateway,
+  job: "refresh",
+});
+const runManualRefresh = createFeedRefreshRunner({
+  gateway: feedFetchGateway,
+  job: "manual-refresh",
+});
+
 const scheduleGuestRefresh = createGuestRefreshScheduler(async (feedIds) => {
   // Seeding a guest would otherwise fetch all 19 curated feeds from the real
   // internet in the background, outliving the request and the test that made
   // it. Same reason auth disables rate limiting under test.
   if (env.NODE_ENV === "test") return;
   try {
-    await runRefreshJob({
-      repository: refreshRepository,
-      gateway: feedFetchGateway,
-      feedIds,
-      batchSize: feedIds.length,
-      onError: (error, feedId, correlationId) => {
-        Sentry.withScope((scope) => {
-          scope.setTag("job", "guest-refresh");
-          scope.setTag("feed_id", feedId);
-          scope.setTag("correlation_id", correlationId);
-          Sentry.captureException(error);
-        });
-      },
-      ingest: async (ownerId, _feedId, sourceUrl, parsed) => {
-        const feed = parsed as Parameters<
-          typeof feedRepository.upsertFeed
-        >[0]["parsedFeed"];
-        const result = await feedRepository.upsertFeed({
-          ownerId,
-          sourceUrl,
-          parsedFeed: feed,
-        });
-        return {
-          parsedCount: feed.entries.length,
-          insertedCount: result.insertedCount,
-          updatedCount: result.updatedCount,
-        };
-      },
-    });
+    await runGuestRefresh({ feedIds });
   } catch (error: unknown) {
     Sentry.captureException(sanitizeRefreshError(error), {
       tags: { job: "guest-refresh" },
@@ -162,7 +147,11 @@ app.use(
   trpcServer({
     router: appRouter,
     createContext: (_opts, context) => {
-      return createContext({ context, feedFetchGateway });
+      return createContext({
+        context,
+        feedFetchGateway,
+        refreshFeeds: (feedIds) => runManualRefresh({ feedIds }),
+      });
     },
   }),
 );
@@ -199,35 +188,12 @@ app.post("/internal/jobs/refresh", async (c) => {
   if (!valid) return c.text("Invalid signature", 401);
 
   try {
-    const result = await runRefreshJob({
-      repository: refreshRepository,
-      gateway: feedFetchGateway,
+    // Four feeds per five-minute tick, as PER-25 tuned it for Render Free:
+    // a sweep that runs long enough to be killed loses its work.
+    const { claimed, completed, failed } = await runScheduledRefresh({
       batchSize: 4,
-      onError: (error, feedId, correlationId) => {
-        Sentry.withScope((scope) => {
-          scope.setTag("job", "refresh");
-          scope.setTag("feed_id", feedId);
-          scope.setTag("correlation_id", correlationId);
-          Sentry.captureException(error);
-        });
-      },
-      ingest: async (ownerId, _feedId, sourceUrl, parsed) => {
-        const feed = parsed as Parameters<
-          typeof feedRepository.upsertFeed
-        >[0]["parsedFeed"];
-        const result = await feedRepository.upsertFeed({
-          ownerId,
-          sourceUrl,
-          parsedFeed: feed,
-        });
-        return {
-          parsedCount: feed.entries.length,
-          insertedCount: result.insertedCount,
-          updatedCount: result.updatedCount,
-        };
-      },
     });
-    return c.json(result);
+    return c.json({ claimed, completed, failed });
   } catch (error) {
     Sentry.captureException(sanitizeRefreshError(error), {
       tags: { job: "refresh" },

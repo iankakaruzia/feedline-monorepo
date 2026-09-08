@@ -137,28 +137,24 @@ async function seedCollisionScenario() {
       feedId: first.feedId,
       categoryId: targetSavedId,
       customTitle: "Target title",
-      refreshInterval: 3600,
     },
     {
       ownerId: targetOwnerId,
       feedId: third.feedId,
       categoryId: targetPendingSportsId,
       customTitle: "Target only",
-      refreshInterval: 300,
     },
     {
       ownerId: guestOwnerId,
       feedId: first.feedId,
       categoryId: guestTechId,
       customTitle: "Guest title",
-      refreshInterval: 900,
     },
     {
       ownerId: guestOwnerId,
       feedId: second.feedId,
       categoryId: guestNewsId,
       customTitle: null,
-      refreshInterval: 1800,
     },
   ]);
 
@@ -404,7 +400,6 @@ describe("guest account transfer persistence", () => {
       id: seeded.targetDuplicateSubscriptionId,
       categoryId: seeded.guestTechId,
       customTitle: "Guest title",
-      refreshInterval: 900,
     });
     const [movedSubscription] = await db
       .select()
