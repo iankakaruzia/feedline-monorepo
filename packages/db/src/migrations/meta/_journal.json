@@ -113,6 +113,13 @@
       "when": 1788810769757,
       "tag": "0015_drop_subscription_refresh_interval",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1788908428577,
+      "tag": "0016_add_reader_visit",
+      "breakpoints": true
     }
   ]
 }

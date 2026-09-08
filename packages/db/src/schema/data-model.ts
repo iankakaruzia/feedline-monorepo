@@ -268,6 +268,27 @@ export const userPreference = pgTable("user_preference", {
   updatedAt: instant("updated_at").defaultNow().notNull(),
 });
 
+/**
+ * When a reader was last here, and when the visit before this one ended.
+ *
+ * `lastActiveAt` advances while they are using Feedline. `previousVisitEndedAt`
+ * is frozen for the length of a visit, which is what lets the digest describe
+ * the same window on a reload as it did on arrival.
+ *
+ * Kept out of `user_preference` on purpose: that row is guarded by `revision`
+ * and taken `for update` by `preferences.update`, and a write that happens on
+ * every request has no business contending with an optimistic-concurrency
+ * protocol.
+ */
+export const readerVisit = pgTable("reader_visit", {
+  ownerId: text("owner_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  lastActiveAt: instant("last_active_at").notNull(),
+  previousVisitEndedAt: instant("previous_visit_ended_at"),
+  updatedAt: instant("updated_at").defaultNow().notNull(),
+});
+
 export const readingActivity = pgTable(
   "reading_activity",
   {
@@ -362,6 +383,10 @@ export const bookmarkRelations = relations(bookmark, ({ one }) => ({
 
 export const userPreferenceRelations = relations(userPreference, ({ one }) => ({
   owner: one(user, { fields: [userPreference.ownerId], references: [user.id] }),
+}));
+
+export const readerVisitRelations = relations(readerVisit, ({ one }) => ({
+  owner: one(user, { fields: [readerVisit.ownerId], references: [user.id] }),
 }));
 
 export const readingActivityRelations = relations(
