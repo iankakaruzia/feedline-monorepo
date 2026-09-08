@@ -9,8 +9,8 @@ export const REFRESH_CHUNK_SIZE = 4;
 
 export type RefreshProgress = { completed: number; total: number };
 
-function count(value: number, singular: string, plural = `${singular}s`) {
-  return `${value} ${value === 1 ? singular : plural}`;
+function count(value: number, singular: string) {
+  return `${value} ${singular}${value === 1 ? "" : "s"}`;
 }
 
 export function refreshProgressLabel({ completed, total }: RefreshProgress) {

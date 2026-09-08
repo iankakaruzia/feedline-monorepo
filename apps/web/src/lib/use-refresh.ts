@@ -11,7 +11,7 @@ import {
   refreshSummaryMessage,
 } from "./refresh-status";
 
-const REFRESHED_QUERY_KEYS = () => [
+const REFRESHED_QUERY_KEYS = [
   trpc.ingestion.items.pathKey(),
   trpc.ingestion.navigation.queryKey(),
   trpc.ingestion.subscriptions.queryKey(),
@@ -57,7 +57,7 @@ export function useFeedRefreshRunner() {
         running.current = false;
         setProgress(null);
       }
-      for (const queryKey of REFRESHED_QUERY_KEYS()) {
+      for (const queryKey of REFRESHED_QUERY_KEYS) {
         void queryClient.invalidateQueries({ queryKey });
       }
       return outcomes;
@@ -76,7 +76,7 @@ export function useFeedRefreshRunner() {
  * — a hidden faster cadence would make "Every hour" untrue.
  */
 export function useScopedRefresh(destination: FeedItemDestination) {
-  const { run, progress, isRefreshing } = useFeedRefreshRunner();
+  const { run, progress } = useFeedRefreshRunner();
   const [announcement, setAnnouncement] = useState("");
   const [since, setSince] = useState(() => new Date().toISOString());
 
@@ -122,7 +122,6 @@ export function useScopedRefresh(destination: FeedItemDestination) {
   return {
     announcement,
     feedCount: feedIds.length,
-    isRefreshing,
     lastUpdatedAt: status.data?.lastUpdatedAt ?? null,
     newItemCount,
     progress,

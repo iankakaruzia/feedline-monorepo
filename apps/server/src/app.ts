@@ -22,10 +22,8 @@ import {
   stripPersistentCookieAttributes,
 } from "./guest-session";
 import { Sentry } from "./instrument";
-import {
-  createFeedRefreshRunner,
-  sanitizeRefreshError,
-} from "./refresh-runner";
+import { sanitizeRefreshError } from "./refresh-job";
+import { createFeedRefreshRunner } from "./refresh-runner";
 
 initLogger({
   env: { service: "feedline-monorepo-server" },

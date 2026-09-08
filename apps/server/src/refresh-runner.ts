@@ -1,21 +1,9 @@
 import { feedRepository, refreshRepository } from "@feedline-monorepo/db";
 
 import { Sentry } from "./instrument";
-import {
-  type RefreshFeedResult,
-  type RefreshJobDependencies,
-  runRefreshJob,
-  sanitizeRefreshError,
-} from "./refresh-job";
+import { type RefreshJobDependencies, runRefreshJob } from "./refresh-job";
 
 type FeedFetchGateway = RefreshJobDependencies["gateway"];
-
-export type RefreshRun = {
-  claimed: number;
-  completed: number;
-  failed: number;
-  results: RefreshFeedResult[];
-};
 
 /**
  * Turns a parsed feed into stored items. Every caller — the schedule, guest
@@ -50,7 +38,7 @@ export function createFeedRefreshRunner(input: {
 }) {
   return async function run(
     options: { feedIds?: string[]; batchSize?: number } = {},
-  ): Promise<RefreshRun> {
+  ) {
     return runRefreshJob({
       repository: refreshRepository,
       gateway: input.gateway,
@@ -71,5 +59,3 @@ export function createFeedRefreshRunner(input: {
     });
   };
 }
-
-export { sanitizeRefreshError };

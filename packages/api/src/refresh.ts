@@ -33,9 +33,6 @@ export const refreshStatusInputSchema = z
   // Asking about everything is the common case, so it needs no input at all.
   .default({});
 
-export type RefreshInput = z.infer<typeof refreshInputSchema>;
-export type RefreshStatusInput = z.infer<typeof refreshStatusInputSchema>;
-
 /**
  * What one feed did, in the vocabulary a reader is shown.
  *
@@ -55,5 +52,3 @@ export type RefreshFeedOutcome =
       errorCategory: string;
       permanent: boolean;
     };
-
-export type RefreshResult = { results: RefreshFeedOutcome[] };

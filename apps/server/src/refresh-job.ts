@@ -1,3 +1,4 @@
+import type { RefreshFeedOutcome } from "@feedline-monorepo/api/refresh";
 import {
   calculateRetryAt,
   classifyFetchFailure,
@@ -34,20 +35,7 @@ type Repository = {
   }): Promise<boolean>;
 };
 
-/** What a single feed did, in the vocabulary a reader is shown. */
-export type RefreshFeedResult =
-  | { feedId: string; outcome: "updated"; newItemCount: number }
-  | { feedId: string; outcome: "unchanged" }
-  | { feedId: string; outcome: "in_progress" }
-  | { feedId: string; outcome: "busy" }
-  | {
-      feedId: string;
-      outcome: "failed";
-      errorCategory: string;
-      permanent: boolean;
-    };
-
-type FeedRun = { result: RefreshFeedResult; persisted: boolean };
+type FeedRun = { result: RefreshFeedOutcome; persisted: boolean };
 
 export type RefreshJobDependencies = {
   repository: Repository;
@@ -95,7 +83,7 @@ export async function runRefreshJob(deps: RefreshJobDependencies) {
   // the caller marks feeds due immediately before running, so a live lease is
   // the only thing that can hold one back.
   const claimedIds = new Set(claimed.map((feed) => feed.id));
-  const unclaimed: RefreshFeedResult[] = (deps.feedIds ?? [])
+  const unclaimed: RefreshFeedOutcome[] = (deps.feedIds ?? [])
     .filter((feedId) => !claimedIds.has(feedId))
     .map((feedId) => ({ feedId, outcome: "in_progress" }));
   return {
@@ -166,7 +154,7 @@ function leaseLostRun(feedId: string): FeedRun {
  * whatever this run saw is no longer its to report.
  */
 function settle(
-  result: RefreshFeedResult,
+  result: RefreshFeedOutcome,
   persisted: boolean | undefined,
 ): FeedRun {
   return persisted === false
