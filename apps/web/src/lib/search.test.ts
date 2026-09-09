@@ -11,7 +11,6 @@ import {
   HIGHLIGHT_STOP,
   splitHighlight,
 } from "./search-highlight";
-import { shouldFocusSearch } from "./search-hotkey";
 
 const mark = (text: string) => `${HIGHLIGHT_START}${text}${HIGHLIGHT_STOP}`;
 
@@ -56,52 +55,6 @@ describe("splitHighlight", () => {
       { text: "a", match: false },
       { text: "b", match: false },
     ]);
-  });
-});
-
-describe("shouldFocusSearch", () => {
-  const base = {
-    key: "/",
-    altKey: false,
-    ctrlKey: false,
-    metaKey: false,
-    target: null,
-  };
-
-  it("claims a bare slash", () => {
-    expect(shouldFocusSearch(base)).toBe(true);
-  });
-
-  it("ignores any other key", () => {
-    expect(shouldFocusSearch({ ...base, key: "k" })).toBe(false);
-  });
-
-  it("ignores a slash held with a modifier", () => {
-    expect(shouldFocusSearch({ ...base, metaKey: true })).toBe(false);
-    expect(shouldFocusSearch({ ...base, ctrlKey: true })).toBe(false);
-    expect(shouldFocusSearch({ ...base, altKey: true })).toBe(false);
-  });
-
-  it("ignores a slash produced while composing with an IME", () => {
-    expect(shouldFocusSearch({ ...base, isComposing: true })).toBe(false);
-  });
-
-  it("leaves a slash alone while the reader is typing in a field", () => {
-    for (const tagName of ["INPUT", "TEXTAREA", "SELECT"]) {
-      expect(shouldFocusSearch({ ...base, target: { tagName } })).toBe(false);
-    }
-    expect(
-      shouldFocusSearch({
-        ...base,
-        target: { tagName: "DIV", isContentEditable: true },
-      }),
-    ).toBe(false);
-  });
-
-  it("claims a slash pressed over ordinary content", () => {
-    expect(shouldFocusSearch({ ...base, target: { tagName: "DIV" } })).toBe(
-      true,
-    );
   });
 });
 

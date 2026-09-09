@@ -12,6 +12,10 @@ import {
   getSourceTitle,
 } from "@/lib/feed-items";
 import type { FeedRowVariant } from "@/lib/layout-preference";
+import {
+  ITEM_ROW_CURSOR_CLASSES,
+  itemRowProps,
+} from "@/lib/use-item-shortcuts";
 
 type FeedItem =
   inferRouterOutputs<AppRouter>["ingestion"]["items"]["items"][number];
@@ -123,6 +127,7 @@ export function BookmarkButton({
         hasVisibleText: showLabel,
       })}
       aria-pressed={isBookmarked}
+      data-item-save=""
       className={
         className ||
         `inline-flex size-11 shrink-0 items-center justify-center rounded-md hover:bg-muted ${
@@ -175,6 +180,7 @@ export function ItemTitle({
       <Link
         aria-current={isSelected ? "true" : undefined}
         className={className}
+        data-item-open=""
         onClick={markRead}
         params={{ itemId: itemLink.itemId }}
         search={{ category: destination.categoryId, feed: destination.feedId }}
@@ -189,6 +195,7 @@ export function ItemTitle({
     return (
       <a
         className={className}
+        data-item-open=""
         href={itemLink.href}
         rel="noopener noreferrer"
         onClick={markRead}
@@ -234,8 +241,8 @@ function StandardRow({
 
   return (
     <li
-      data-item-id={item.id}
-      className={`grid grid-cols-[0.5rem_1.75rem_minmax(0,1fr)] gap-3 py-5 sm:grid-cols-[0.5rem_7rem_minmax(0,1fr)_auto] sm:gap-5 ${item.isRead ? "text-muted-foreground" : ""}`}
+      {...itemRowProps(item.id)}
+      className={`grid grid-cols-[0.5rem_1.75rem_minmax(0,1fr)] gap-3 py-5 sm:grid-cols-[0.5rem_7rem_minmax(0,1fr)_auto] sm:gap-5 ${ITEM_ROW_CURSOR_CLASSES} ${item.isRead ? "text-muted-foreground" : ""}`}
       style={{
         contentVisibility: "auto",
         containIntrinsicSize: ROW_INTRINSIC_SIZE.standard,
@@ -284,6 +291,7 @@ function StandardRow({
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <button
             aria-label={readStateLabel(item)}
+            data-item-read=""
             className="inline-flex min-h-11 items-center rounded-md border px-3 font-medium text-xs hover:bg-muted"
             onClick={() => onReadStateChange(!item.isRead)}
             type="button"
@@ -325,8 +333,8 @@ function CompactRow({
 
   return (
     <li
-      data-item-id={item.id}
-      className={`relative flex min-h-11 items-start @lg:items-center gap-2.5 py-2 pl-3 ${isSelected ? "bg-accent" : ""} ${item.isRead ? "text-muted-foreground" : ""}`}
+      {...itemRowProps(item.id)}
+      className={`relative flex min-h-11 items-start @lg:items-center gap-2.5 py-2 pl-3 ${ITEM_ROW_CURSOR_CLASSES} ${isSelected ? "bg-accent" : ""} ${item.isRead ? "text-muted-foreground" : ""}`}
       style={{
         contentVisibility: "auto",
         containIntrinsicSize: ROW_INTRINSIC_SIZE.compact,
@@ -383,6 +391,7 @@ function CompactRow({
       />
       <button
         aria-label={readStateLabel(item)}
+        data-item-read=""
         className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
         onClick={() => onReadStateChange(!item.isRead)}
         type="button"

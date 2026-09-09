@@ -1,20 +1,20 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
-import { Menu, Search, X } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { Keyboard, Menu, Search, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { GettingStartedChecklist } from "@/components/getting-started-checklist";
 import { GuestConversionPrompt } from "@/components/guest-conversion-prompt";
 import { ModeToggle } from "@/components/mode-toggle";
 import { NavigationSidebar } from "@/components/navigation-sidebar";
+import { useShortcuts } from "@/components/shortcuts-provider";
 import UserMenu from "@/components/user-menu";
-import { shouldFocusSearch } from "@/lib/search-hotkey";
 import { trpc } from "@/utils/trpc";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const navigation = useQuery(trpc.ingestion.navigation.queryOptions());
-  const navigate = useNavigate();
+  const { openHelp } = useShortcuts();
 
   useEffect(() => {
     if (!mobileOpen) return;
@@ -25,27 +25,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [mobileOpen]);
-
-  // `/` reaches search from anywhere: it focuses the field when search is already on
-  // screen, and otherwise opens the search page, which focuses its own empty field.
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (!shouldFocusSearch(event)) return;
-      event.preventDefault();
-
-      const input = document.querySelector<HTMLInputElement>(
-        "[data-search-input]",
-      );
-      if (input) {
-        input.focus();
-        input.select();
-        return;
-      }
-      void navigate({ to: "/search" });
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [navigate]);
 
   return (
     <div className="relative flex min-h-full flex-col bg-background">
@@ -72,6 +51,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </kbd>
             <span className="sr-only sm:hidden">Search</span>
           </Link>
+          <button
+            aria-label="Keyboard shortcuts"
+            className="inline-flex size-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+            onClick={openHelp}
+            title="Keyboard shortcuts (?)"
+            type="button"
+          >
+            <Keyboard aria-hidden="true" size={16} />
+          </button>
           <ModeToggle />
           <UserMenu />
           <button
