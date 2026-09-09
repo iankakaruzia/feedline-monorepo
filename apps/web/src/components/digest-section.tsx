@@ -39,8 +39,11 @@ export function DigestSection({
   onBookmarkChange: (itemId: string, isBookmarked: boolean) => void;
 }) {
   const headingId = useId();
-  // Reading on from a digest row should stay inside the category it came from,
-  // so next and previous walk the same list the "See all" link opens.
+  // Reading on from a digest row stays inside the category it came from, so
+  // next and previous walk the same list the link below opens. Uncategorized
+  // is an absence rather than a category and the reading list has no
+  // destination for it, so it falls back to All Items — the narrowest scope
+  // that contains every one of those articles.
   const destination: FeedItemDestination = section.categoryId
     ? { categoryId: section.categoryId }
     : {};
@@ -60,11 +63,19 @@ export function DigestSection({
             search={section.categoryId ? { category: section.categoryId } : {}}
             to="/dashboard"
           >
-            See all
-            <span className="sr-only">
-              {" "}
-              {section.newItemCount} in {section.name}
-            </span>
+            {section.categoryId ? (
+              <>
+                See all
+                <span className="sr-only">
+                  {" "}
+                  {section.newItemCount} in {section.name}
+                </span>
+              </>
+            ) : (
+              // "See all" would be a promise this link cannot keep, so it says
+              // where it actually goes.
+              "Browse all items"
+            )}
             <ArrowRight aria-hidden="true" size={14} />
           </Link>
         </p>

@@ -94,6 +94,8 @@ The acceptance criterion says digest completion must not silently mark everythin
 
 Opening an article behaves exactly as it does anywhere else, because the rows are ordinary `FeedItemRow`s. Reading on from one stays inside the category it came from, so next and previous walk the same list "See all" opens.
 
+Uncategorized is the exception, and it is the reading list's gap rather than the digest's. `itemPageInputSchema` takes a feed or a category, and there is no way to say "category is null" — the sidebar's Uncategorized is a disclosure, not a destination. Rather than have that section's link say "See all" and quietly land on All Items, it says "Browse all items", which is where it goes. Its rows fall back to the same scope: All Items is the narrowest list that contains every uncategorized article. Giving the whole stack a real uncategorized destination changes the cursor's destination fingerprint, `buildItemScopePredicate`, and the scope of `markAllAsRead` and `refreshStatus` — [PER-39](https://linear.app/ikro-personal/issue/PER-39)'s contract, not this issue's, so it is tracked as [PER-73](https://linear.app/ikro-personal/issue/PER-73/give-uncategorized-feeds-a-real-reading-destination).
+
 ### Guests read the digest; guests are not remembered
 
 `digest.get` is a `protectedProcedure`, for the reason `opml.export` and `ingestion.refresh` already recorded: someone evaluating Feedline who will never create an account should still see the feature work.

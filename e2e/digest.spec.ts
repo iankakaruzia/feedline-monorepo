@@ -22,7 +22,7 @@ type MockState = {
 };
 
 type MockSection = {
-  categoryId: string;
+  categoryId: string | null;
   name: string;
   newItemCount: number;
   items: Array<ReturnType<typeof article>>;
@@ -219,6 +219,35 @@ test.describe("the digest", () => {
 
     await page.getByRole("link", { name: "See all 31 in Frontend" }).click();
     await expect(page).toHaveURL(new RegExp(`category=${frontendId}$`));
+  });
+
+  // Uncategorized is an absence, not a category, so the reading list has no
+  // destination for it. The link says where it actually goes.
+  test("does not promise an uncategorized destination that does not exist", async ({
+    page,
+  }) => {
+    await mockDigestRoutes(
+      page,
+      createState({
+        sections: [
+          {
+            categoryId: null,
+            name: "Uncategorized",
+            newItemCount: 3,
+            items: [article("A feed with no category")],
+          },
+        ],
+      }),
+    );
+    await page.goto("/digest");
+
+    await expect(
+      page.getByRole("heading", { level: 2, name: "Uncategorized" }),
+    ).toBeVisible();
+    await expect(page.getByRole("link", { name: /See all/ })).toHaveCount(0);
+
+    await page.getByRole("link", { name: "Browse all items" }).click();
+    await expect(page).toHaveURL(/\/dashboard$/);
   });
 
   // The acceptance criterion this covers: reaching the end of a digest is not

@@ -436,7 +436,7 @@ Those totals are exact rather than clamped at 99+. The 99+ rule is for notificat
 
 There is no "mark the digest read", on purpose. The digest is a selection, not a scope: marking it read would mark twenty-four of your hundred and forty-two and leave you believing you were done. "See all" lands on the category, where marking all as read marks something that means something.
 
-Opening an article behaves exactly as it does anywhere else, and reading on from a digest row stays inside the category it came from. The page is also a snapshot: it is fetched once and never refetched underneath you, because its window ends at "now" and refreshing it would reshuffle the page while you were halfway down it.
+Opening an article behaves exactly as it does anywhere else, and reading on from a digest row stays inside the category it came from. Uncategorized is an absence rather than a category and the reading list has no destination for it, so that section offers "Browse all items" instead of a "See all" it could not honour. The page is also a snapshot: it is fetched once and never refetched underneath you, because its window ends at "now" and refreshing it would reshuffle the page while you were halfway down it.
 
 ### Guests read it; guests are not remembered
 
