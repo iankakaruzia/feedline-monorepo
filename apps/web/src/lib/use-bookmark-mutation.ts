@@ -4,6 +4,7 @@ import { useCallback } from "react";
 import { useGuestConversion } from "@/components/guest-conversion-provider";
 import { broadcastBookmarkChange } from "@/lib/bookmark-channel";
 import { setBookmarkInPages, setBookmarkOnItem } from "@/lib/bookmarks";
+import { type DigestStateData, setDigestItemState } from "@/lib/digest";
 import { queryClient, trpc } from "@/utils/trpc";
 
 /** The paginated surfaces an article's saved state appears on. */
@@ -78,6 +79,24 @@ export function useBookmarkMutation({
         queryClient.setQueryData(
           queryKey,
           setBookmarkOnItem(data, input.itemId, input.bookmarked),
+        );
+      }
+
+      // The digest is grouped rather than paged, and deliberately absent from
+      // the invalidation below: it is a snapshot of the reader's visit, so it
+      // takes the optimistic write and is not refetched underneath them.
+      const digestPathKey = trpc.digest.get.pathKey();
+      await queryClient.cancelQueries({ queryKey: digestPathKey });
+      for (const [queryKey, data] of queryClient.getQueriesData<
+        DigestStateData | undefined
+      >({ queryKey: digestPathKey })) {
+        if (!data) continue;
+        snapshots.push([queryKey, data]);
+        queryClient.setQueryData(
+          queryKey,
+          setDigestItemState(data, input.itemId, {
+            isBookmarked: input.bookmarked,
+          }),
         );
       }
 

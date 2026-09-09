@@ -400,6 +400,48 @@ A guest owns the curated nineteen and their fetches coalesce through the same le
 
 The interval stays account-only. It is a durable choice about background work on an identity that dies with the browser session, so guests run on the 30-minute default and the account invitation says what signing up adds.
 
+## Digest
+
+`/digest` answers "what did I miss?" — a finite, category-balanced selection of what arrived since you were last here, deliberately not the main feed. It sits first in the sidebar, above All Items.
+
+### A visit is a gap, not a page load
+
+`reader_visit` keeps two instants per reader: when you were last active, and when the visit before this one ended. A new visit begins on the first request four hours or more after your last activity, so a reload, a second tab or a walk to the kettle all extend the visit you are in. The digest opens at the **end** of your previous visit, not its start: articles that arrived at 09:15 while you were reading at 09:30 were not missed, and listing them as missed would not be true.
+
+A first visit has nothing behind it and covers the last 24 hours. A gap longer than seven days is clamped to seven — a fortnight of catching up is not catching up, and the selection would become a sample of ancient news rather than of what you missed.
+
+Every request from a signed-in reader records the visit, not just requests to `/digest`. A visit is time spent in Feedline; if only the digest advanced the marker, someone who used the app all week and opened the digest twice would be told they had been away for days. It costs one upsert, throttled to five minutes exactly as the guest liveness touch is, and it lives in its own table rather than `user_preference`, whose row is taken `for update` behind a `revision` every time you change a setting.
+
+### What arrived, not what was published
+
+Membership is `feed_item.received_at`. A blog that back-dates its posts, or a feed Feedline only started polling yesterday, is answered correctly by that rule and would either flood the digest or vanish from it under the other. It also settles articles with no publication date for free — those sort by when they arrived, using the same `coalesce(published_at, received_at)` the reading list files them by.
+
+The window is two instants rather than a calendar day, so there is no midnight to be on the wrong side of and no timezone to get wrong.
+
+### One loop is the whole balancing rule
+
+Each category round-robins across its own sources, newest first, at most two per source. Then twenty-four slots are handed out one at a time, categories in order, skipping any that has run out. That produces "an equal share, redistributed" with no quota arithmetic: with 31, 2, 9, 58 and 4 new articles it settles on 6 / 2 / 6 / 6 / 4. A quiet category takes what it can and leaves the rest to the busier ones; a prolific site cannot become the whole of its section.
+
+Shares proportional to volume were the alternative, and are exactly what "category-balanced" exists to prevent — the category that published fifty-eight times would be most of the digest, which is the main feed with extra steps.
+
+Because nothing is ever taken beyond the per-source cap, the query only needs two rows per feed. A `row_number()` over each feed holds the result at 38 rows for the curated nineteen however many hundreds arrived overnight.
+
+### It says how it chose
+
+"Why these 24?" opens a paragraph stating the rule in plain words. Each section header carries both numbers — "6 of 31 new articles" — and links through to the rest of the category, so nothing is hidden, only unselected.
+
+Those totals are exact rather than clamped at 99+. The 99+ rule is for notification badges, where a precise count is anxiety with no purpose; here the number is the reason the digest is twenty-four articles and not a hundred and forty-two.
+
+### Finishing the digest does not mark anything read
+
+There is no "mark the digest read", on purpose. The digest is a selection, not a scope: marking it read would mark twenty-four of your hundred and forty-two and leave you believing you were done. "See all" lands on the category, where marking all as read marks something that means something.
+
+Opening an article behaves exactly as it does anywhere else, and reading on from a digest row stays inside the category it came from. Uncategorized is an absence rather than a category and the reading list has no destination for it, so that section offers "Browse all items" instead of a "See all" it could not honour. The page is also a snapshot: it is fetched once and never refetched underneath you, because its window ends at "now" and refreshing it would reshuffle the page while you were halfway down it.
+
+### Guests read it; guests are not remembered
+
+A guest gets the digest, following the reasoning refresh and OPML export already record. What they do not get is a marker: no visit is ever written for a guest identity, so their window is computed fresh every time and nothing about their reading outlives the browser session. The page says the window is the last 24 hours, why, and what an account adds.
+
 ## UI Customization
 
 React web apps in this stack share shadcn/ui primitives through `packages/ui`.

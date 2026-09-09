@@ -1,4 +1,5 @@
 import { auth } from "@feedline-monorepo/auth";
+import { visitRepository } from "@feedline-monorepo/db";
 import type { FeedFetchResult } from "@feedline-monorepo/feed-ingestion";
 import type { Context as HonoContext } from "hono";
 
@@ -36,6 +37,11 @@ export async function createContext({
   const authorization = getAuthorizationContext(session);
   if (authorization?.isGuest) {
     await touchGuest(authorization.ownerId);
+  } else if (authorization) {
+    // Every request is evidence the reader is here. The write is throttled and
+    // rolls the visit over on its own, so the digest can read the marker in
+    // the same request that produced it.
+    await visitRepository.touchVisit(authorization.ownerId);
   }
   scheduleGuestPurge();
 
