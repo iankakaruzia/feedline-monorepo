@@ -442,6 +442,55 @@ Opening an article behaves exactly as it does anywhere else, and reading on from
 
 A guest gets the digest, following the reasoning refresh and OPML export already record. What they do not get is a marker: no visit is ever written for a guest identity, so their window is computed fresh every time and nothing about their reading outlives the browser session. The page says the window is the last 24 hours, why, and what an account adds.
 
+## Keyboard
+
+Feedline is meant to be read without a mouse. `?` opens the whole set, and the keyboard icon in the header opens the same overlay for anyone who does not yet know a shortcut.
+
+| Keys | What they do |
+| --- | --- |
+| `j` / `k` | Move down and up the list |
+| `o` or `Enter` | Open the item the cursor is on |
+| `m` | Mark it read or unread |
+| `s` | Save it, or remove it from saved |
+| `g h` / `g s` / `g f` | Go to all items, saved, or feeds |
+| `/` | Search |
+| `Cmd`/`Ctrl` + `K` | Command palette |
+| `?` | This list |
+
+`j` and `k` work on every list built from the same row — all items, saved, search results, and the digest. While reading a full-page article they move to the previous and next article instead; in split view they stay with the list, which is on screen beside the reader, and `s` there means the article being read.
+
+### The cursor is focus, not a copy of it
+
+Pressing `j` moves real browser focus to the row. Nothing in the application remembers which row is selected, and that is the point: the focus ring is the visible indicator, `scrollIntoView({ block: "nearest" })` follows it, a screen reader announces the row because that is what focus does, and only one element can hold focus, so the cursor can never be in two places.
+
+It also settles the awkward half of the requirement — that pointer and keyboard not fight. Clicking a row's link or button focuses that control, which is inside the row, so the row containing focus is still the row the reader means; `j` carries on from wherever the pointer left off. Rows are focusable but not tabbable, so Tab still steps through the title link and the row's buttons exactly as it did before.
+
+The row's ring is inset rather than the offset ring used everywhere else, because a row is full-bleed: an offset ring would draw over its neighbours and, in split view, past the edge that scrolls.
+
+### The shortcuts press the buttons you can see
+
+`m`, `s` and `o` do not call mutations. They find the focused row and click the control inside it.
+
+Four screens render these rows, and each brought its own optimistic update, its own live region, and in one case its own undo. A keyboard path that called the mutations directly would have been a fifth implementation and the first to drift. Clicking the visible control is what makes "keyboard and pointer never disagree" true by construction, and it is why `s` on a row in Saved gets the same Undo toast that clicking the bookmark gets.
+
+### One rule, asked once
+
+There is one keydown listener in the application, and it asks one pure function what a keystroke means. That function takes the clock and the half-typed prefix as arguments and returns the next one, so `g` waiting 1.5 seconds for its second key is as testable as the keys themselves — no timers, no state of its own.
+
+The cases worth naming: an IME composing a character is never a shortcut; a text field has first claim on every ordinary character, and a `g` started outside one does not survive the reader moving into it; Escape abandons a half-typed sequence but never claims the key, because an open dialog wants it more; and `Cmd`/`Ctrl` + `K` is a chord rather than a letter, so the palette opens even from inside the search field.
+
+### Screens claim keys by offering handlers
+
+Split view puts a list and an article on screen together, where `j` should mean the next row and `s` should mean the article being read. So screens register a *surface* — any of next, previous, open, mark, save — onto a stack, and each intent goes to the topmost screen that answers to it. The reader simply stops offering `j` and `k` when the split pane appears beside it.
+
+### The palette goes places; it does not do things
+
+`Cmd`/`Ctrl` + `K` offers destinations, every category, every feed, and the three layouts. Nothing else. Every entry is a navigation or a preference, so nothing that would need undoing is ever one Enter away from someone typing at speed. Marking everything read, signing out and OPML stay behind controls that were put somewhere deliberately.
+
+### Screen readers
+
+Single-letter shortcuts and a screen reader want the same keys. In NVDA and JAWS these reach Feedline from focus mode, while browse mode keeps them for its own navigation; VoiceOver passes them through. The overlay says so rather than leaving it to be discovered, and every shortcut has a visible control on screen — nothing in Feedline is reachable only by keyboard.
+
 ## UI Customization
 
 React web apps in this stack share shadcn/ui primitives through `packages/ui`.
