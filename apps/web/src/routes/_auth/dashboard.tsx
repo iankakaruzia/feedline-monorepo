@@ -19,8 +19,7 @@ export const Route = createFileRoute("/_auth/dashboard")({
     .object({
       category: z.uuid().optional(),
       feed: z.uuid().optional(),
-      // Only ever true. A false one would be a second spelling of All Items,
-      // and the server's cursor fingerprint tells the two apart.
+      // Only ever true: a false one would be a second spelling of All Items.
       uncategorized: z.literal(true).optional(),
     })
     .refine(

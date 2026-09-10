@@ -14,7 +14,6 @@ import {
   DATE_PRESETS,
   datePresetLabel,
   type SearchFilters,
-  UNCATEGORIZED_LABEL,
 } from "@/lib/search-filters";
 
 /**
@@ -59,15 +58,13 @@ export function SearchFilterBar({
   ];
   const categories = navigation?.categories ?? [];
   const selectedFeed = feeds.find((feed) => feed.feedId === filters.feed);
-  const selectedCategory = categories.find(
-    (category) => category.id === filters.category,
-  );
   const categoryValue = filters.uncategorized
     ? UNCATEGORIZED_VALUE
     : (filters.category ?? "all");
   const categoryTriggerLabel = filters.uncategorized
-    ? UNCATEGORIZED_LABEL
-    : (selectedCategory?.name ?? "Any category");
+    ? "Uncategorized"
+    : (categories.find((category) => category.id === filters.category)?.name ??
+      "Any category");
 
   return (
     <div className="flex flex-col gap-3">
@@ -144,7 +141,7 @@ export function SearchFilterBar({
                 </DropdownMenuRadioItem>
               ))}
               <DropdownMenuRadioItem value={UNCATEGORIZED_VALUE}>
-                {UNCATEGORIZED_LABEL}
+                Uncategorized
               </DropdownMenuRadioItem>
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>

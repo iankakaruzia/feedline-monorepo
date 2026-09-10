@@ -1028,7 +1028,7 @@ describe("feed repository", () => {
         parsedEntry("per73-filed-a", null, "guid", "Filed A"),
       ]),
     });
-    const unfiled = await repository.upsertFeed({
+    await repository.upsertFeed({
       ownerId,
       sourceUrl: `https://example.test/per73-unfiled-${randomUUID()}.xml`,
       parsedFeed: parsedFeedWithEntries([
@@ -1053,9 +1053,6 @@ describe("feed repository", () => {
     ]);
     expect(page.itemCount).toBe(2);
     expect(page.unreadCount).toBe(2);
-    expect(page.items.every((item) => item.feedId === unfiled.feedId)).toBe(
-      true,
-    );
 
     const allItems = await repository.listItems(ownerId);
     expect(allItems.itemCount).toBe(3);

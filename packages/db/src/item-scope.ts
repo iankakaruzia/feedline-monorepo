@@ -28,15 +28,13 @@ export function buildItemScopePredicate(
 }
 
 /**
- * Uncategorized is "not filed into a category the reader still has", not simply
- * "category_id is null".
+ * Uncategorized is "not filed into a category the reader still has", which is
+ * wider than "category_id is null".
  *
- * A category being deleted keeps its row for the length of its undo window, and
- * `buildNavigationSnapshot` already files its feeds under Uncategorized because the
- * sidebar stops listing the category the moment delete is pressed. Reading that
- * rule the same way here is what keeps the list and the count above it in
- * agreement — a subscription pointing at a vanished category would otherwise be
- * counted somewhere it could not be read.
+ * A category being deleted keeps its row for the length of its undo window while
+ * leaving the sidebar at once, so `buildNavigationSnapshot` counts its feeds under
+ * Uncategorized for that window. Reading the rule the same way here keeps the list
+ * and the count above it in agreement.
  */
 function isNotFiledInLiveCategory() {
   return or(

@@ -82,25 +82,21 @@ export function buildCommandGroups({
 
   const categories = navigation?.categories ?? [];
   const uncategorizedFeeds = navigation?.uncategorized.feeds ?? [];
+  const categoryItems: CommandAction[] = categories.map((category) => ({
+    value: `category:${category.id}`,
+    label: category.name,
+    target: { kind: "category", categoryId: category.id },
+  }));
   // Uncategorized sits with the categories because that is where the sidebar
-  // puts it, and it is listed only when it holds something — the same rule that
-  // leaves an empty group out.
-  const categoryItems: CommandAction[] = [
-    ...categories.map((category) => ({
-      value: `category:${category.id}`,
-      label: category.name,
-      target: { kind: "category" as const, categoryId: category.id },
-    })),
-    ...(uncategorizedFeeds.length > 0
-      ? [
-          {
-            value: "uncategorized",
-            label: "Uncategorized",
-            target: { kind: "uncategorized" as const },
-          },
-        ]
-      : []),
-  ];
+  // puts it, and only when it holds something — the rule that leaves an empty
+  // group out.
+  if (uncategorizedFeeds.length > 0) {
+    categoryItems.push({
+      value: "uncategorized",
+      label: "Uncategorized",
+      target: { kind: "uncategorized" },
+    });
+  }
   if (categoryItems.length > 0) {
     groups.push({ value: "Categories", items: categoryItems });
   }
