@@ -489,9 +489,12 @@ test.describe("the shortcut overlay", () => {
       .toEqual([{ itemId: items[0].id, isRead: true }]);
   });
 
-  // The backdrop is positioned absolutely rather than fixed, for the iOS reason
-  // recorded in globals.css. Scrolling is where that can come apart.
-  test("its backdrop still covers the viewport after the page has scrolled", async ({
+  // The iOS 26 symptom does not reproduce in Chromium: `main` is the scroll
+  // container, so the body never scrolls and an absolute backdrop lands at the
+  // origin either way. What can regress is the pair of rules — `absolute` tidied
+  // back to `fixed`, or the body rule dropped as unused — so that is asserted
+  // directly, alongside the coverage the pair exists to produce.
+  test("its backdrop is absolute over a positioned body, and covers the viewport", async ({
     page,
   }) => {
     await openDashboard(page);
@@ -502,6 +505,15 @@ test.describe("the shortcut overlay", () => {
     await page.keyboard.press("?");
     await expect(page.getByRole("dialog")).toBeVisible();
 
+    const positions = await page.evaluate(() => {
+      const element = document.querySelector('[data-slot="dialog-backdrop"]');
+      return {
+        backdrop: element ? getComputedStyle(element).position : "absent",
+        body: getComputedStyle(document.body).position,
+      };
+    });
+    expect(positions).toEqual({ backdrop: "absolute", body: "relative" });
+
     const backdrop = await page
       .locator('[data-slot="dialog-backdrop"]')
       .boundingBox();
@@ -509,9 +521,14 @@ test.describe("the shortcut overlay", () => {
     if (!backdrop || !viewport)
       throw new Error("the backdrop is not on screen");
 
+    // Four edges, not width and height: a viewport-sized backdrop sitting a
+    // thousand pixels above the viewport covers nothing and measures perfectly.
+    expect(backdrop.x).toBeLessThanOrEqual(0);
     expect(backdrop.y).toBeLessThanOrEqual(0);
-    expect(backdrop.width).toBeGreaterThanOrEqual(viewport.width);
-    expect(backdrop.height).toBeGreaterThanOrEqual(viewport.height);
+    expect(backdrop.x + backdrop.width).toBeGreaterThanOrEqual(viewport.width);
+    expect(backdrop.y + backdrop.height).toBeGreaterThanOrEqual(
+      viewport.height,
+    );
   });
 
   test("the header button opens the same overlay", async ({ page }) => {
