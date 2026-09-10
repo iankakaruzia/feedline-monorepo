@@ -19,7 +19,7 @@ import {
 } from "@feedline-monorepo/ui/components/dialog";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useId } from "react";
+import { useId, useMemo } from "react";
 import { ShortcutSequence } from "@/components/shortcut-keys";
 import {
   buildCommandGroups,
@@ -53,11 +53,17 @@ export function CommandPalette({
   const isWideViewport = useMediaQuery(SPLIT_MEDIA_QUERY);
   const activationHintId = useId();
 
-  const groups = buildCommandGroups({
-    navigation: navigation.data,
-    layout: layout.preferred,
-    isSplitAvailable: isWideViewport,
-  });
+  // Base UI keys its collection off `items` identity, so a fresh array on every
+  // render would re-filter the whole list for renders that changed nothing in it.
+  const groups = useMemo(
+    () =>
+      buildCommandGroups({
+        navigation: navigation.data,
+        layout: layout.preferred,
+        isSplitAvailable: isWideViewport,
+      }),
+    [navigation.data, layout.preferred, isWideViewport],
+  );
 
   const run = (action: CommandAction) => {
     onOpenChange(false);

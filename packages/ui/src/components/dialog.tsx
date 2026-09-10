@@ -28,8 +28,10 @@ function DialogBackdrop({
   return (
     <DialogPrimitive.Backdrop
       data-slot="dialog-backdrop"
+      // Absolute rather than fixed, over the `relative` body globals.css sets;
+      // the reason is recorded there.
       className={cn(
-        "fixed inset-0 z-50 bg-foreground/40 backdrop-blur-[2px] transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0 motion-reduce:transition-none",
+        "absolute inset-0 z-50 bg-foreground/40 backdrop-blur-[2px] transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0 motion-reduce:transition-none",
         className,
       )}
       {...props}

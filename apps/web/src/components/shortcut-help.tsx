@@ -48,8 +48,10 @@ export function ShortcutHelp({
               <DialogDismiss />
             </DialogHeader>
 
+            {/* Focusable so the arrow keys scroll on arrival, but a region
+                rather than a control, so it wears no focus ring of its own. */}
             <div
-              className="min-h-0 flex-1 overflow-y-auto px-5 py-4 focus:outline-none"
+              className="min-h-0 flex-1 overflow-y-auto px-5 py-4 focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
               ref={referenceRef}
               tabIndex={-1}
             >

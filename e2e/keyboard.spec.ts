@@ -470,14 +470,48 @@ test.describe("the shortcut overlay", () => {
     const state = await openDashboard(page);
     await page.keyboard.press("j");
     await page.keyboard.press("?");
+    await expect(page.getByRole("dialog")).toBeVisible();
 
     await page.keyboard.press("j");
     await page.keyboard.press("m");
 
-    expect(state.readStateWrites).toHaveLength(0);
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toBeHidden();
     expect(await cursorTitle(page)).toBe(titles[0]);
+
+    // Pressing `m` now, with the overlay gone, is the control: waiting for the
+    // write it produces gives the two presses behind the overlay every chance to
+    // have produced one of their own. Exactly one write means they did not, and
+    // it lands on the row the cursor never left.
+    await page.keyboard.press("m");
+    await expect
+      .poll(() => state.readStateWrites)
+      .toEqual([{ itemId: items[0].id, isRead: true }]);
+  });
+
+  // The backdrop is positioned absolutely rather than fixed, for the iOS reason
+  // recorded in globals.css. Scrolling is where that can come apart.
+  test("its backdrop still covers the viewport after the page has scrolled", async ({
+    page,
+  }) => {
+    await openDashboard(page);
+    await page.evaluate(() =>
+      document.getElementById("main-content")?.scrollTo(0, 1200),
+    );
+
+    await page.keyboard.press("?");
+    await expect(page.getByRole("dialog")).toBeVisible();
+
+    const backdrop = await page
+      .locator('[data-slot="dialog-backdrop"]')
+      .boundingBox();
+    const viewport = page.viewportSize();
+    if (!backdrop || !viewport)
+      throw new Error("the backdrop is not on screen");
+
+    expect(backdrop.y).toBeLessThanOrEqual(0);
+    expect(backdrop.width).toBeGreaterThanOrEqual(viewport.width);
+    expect(backdrop.height).toBeGreaterThanOrEqual(viewport.height);
   });
 
   test("the header button opens the same overlay", async ({ page }) => {
