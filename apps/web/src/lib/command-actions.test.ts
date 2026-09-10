@@ -64,7 +64,32 @@ describe("what the palette offers", () => {
         label: "Design",
         target: { kind: "category", categoryId: "category-design" },
       },
+      {
+        value: "uncategorized",
+        label: "Uncategorized",
+        target: { kind: "uncategorized" },
+      },
     ]);
+  });
+
+  it("leaves uncategorized out when every feed is filed", () => {
+    const groups = build({
+      navigation: { ...navigation, uncategorized: { feeds: [] } },
+    });
+
+    expect(
+      group(groups, "Categories")?.items.map((item) => item.label),
+    ).toEqual(["Frontend", "Design"]);
+  });
+
+  it("offers uncategorized even when there are no categories at all", () => {
+    const groups = build({
+      navigation: { ...navigation, categories: [] },
+    });
+
+    expect(
+      group(groups, "Categories")?.items.map((item) => item.label),
+    ).toEqual(["Uncategorized"]);
   });
 
   it("gathers feeds from every category and from none, sorted by name", () => {

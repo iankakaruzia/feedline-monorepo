@@ -4,6 +4,7 @@ import {
   encodeItemCursor,
   itemNavigationInputSchema,
   itemPageInputSchema,
+  markAllAsReadInputSchema,
 } from "./item-pagination";
 
 const cursor = {
@@ -13,6 +14,7 @@ const cursor = {
   id: "00000000-0000-4000-8000-000000000001",
   feedId: null,
   categoryId: null,
+  uncategorized: false,
 };
 
 describe("item pagination", () => {
@@ -60,6 +62,42 @@ describe("item pagination", () => {
     ).toBe(false);
   });
 
+  it("accepts uncategorized as a destination of its own", () => {
+    expect(itemPageInputSchema.parse({ uncategorized: true })).toMatchObject({
+      uncategorized: true,
+    });
+    expect(
+      markAllAsReadInputSchema.parse({ uncategorized: true }),
+    ).toMatchObject({ uncategorized: true });
+    // Only the true form means anything: "uncategorized=false" would be a
+    // second spelling of All Items.
+    expect(
+      itemPageInputSchema.safeParse({ uncategorized: false }).success,
+    ).toBe(false);
+  });
+
+  it("rejects uncategorized paired with either other destination", () => {
+    expect(
+      itemPageInputSchema.safeParse({
+        uncategorized: true,
+        feedId: "00000000-0000-4000-8000-000000000002",
+      }).success,
+    ).toBe(false);
+    expect(
+      itemPageInputSchema.safeParse({
+        uncategorized: true,
+        categoryId: "00000000-0000-4000-8000-000000000003",
+      }).success,
+    ).toBe(false);
+    expect(
+      itemNavigationInputSchema.safeParse({
+        itemId: "00000000-0000-4000-8000-000000000001",
+        uncategorized: true,
+        categoryId: "00000000-0000-4000-8000-000000000003",
+      }).success,
+    ).toBe(false);
+  });
+
   it("validates the item navigation scope", () => {
     expect(
       itemNavigationInputSchema.parse({
@@ -90,6 +128,14 @@ describe("item pagination", () => {
     );
   });
 
+  it("round trips an uncategorized cursor", () => {
+    const scopedCursor = { ...cursor, uncategorized: true };
+
+    expect(decodeItemCursor(encodeItemCursor(scopedCursor))).toEqual(
+      scopedCursor,
+    );
+  });
+
   it("accepts a legacy all-items cursor without destination fields", () => {
     const legacyCursor = Buffer.from(
       JSON.stringify({
@@ -104,6 +150,7 @@ describe("item pagination", () => {
     expect(decodeItemCursor(legacyCursor)).toMatchObject({
       feedId: null,
       categoryId: null,
+      uncategorized: false,
     });
   });
 });

@@ -185,6 +185,30 @@ describe("ingestion items router", () => {
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 
+  it("passes the uncategorized destination and refuses it beside another", async () => {
+    listItems.mockClear();
+    listItems.mockResolvedValueOnce({
+      items: [],
+      nextCursor: null,
+      itemCount: 1,
+      unreadCount: 1,
+    });
+
+    await expect(
+      caller.ingestion.items({ uncategorized: true }),
+    ).resolves.toMatchObject({ itemCount: 1 });
+    expect(listItems).toHaveBeenCalledWith("owner-a", {
+      uncategorized: true,
+      limit: 25,
+    });
+    await expect(
+      caller.ingestion.items({
+        uncategorized: true,
+        categoryId: "00000000-0000-4000-8000-000000000003",
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
   it("rejects malformed cursors and client owner IDs", async () => {
     listItems.mockRejectedValueOnce(new Error("Invalid item cursor"));
     await expect(
@@ -324,6 +348,14 @@ describe("ingestion items router", () => {
       operationId: "operation-a",
     });
     expect(markAllAsRead).toHaveBeenLastCalledWith({ ownerId: "owner-a" });
+
+    await expect(
+      caller.ingestion.markAllAsRead({ uncategorized: true }),
+    ).resolves.toEqual({ changedCount: 1, operationId: "operation-a" });
+    expect(markAllAsRead).toHaveBeenLastCalledWith({
+      ownerId: "owner-a",
+      uncategorized: true,
+    });
   });
 
   it("passes the bulk undo operation ID without allowing a client owner", async () => {

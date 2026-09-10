@@ -2,7 +2,12 @@ import { createHash } from "node:crypto";
 
 import { z } from "zod";
 
-import { ITEM_PAGE_SIZE } from "./item-pagination";
+import {
+  AMBIGUOUS_DESTINATION_MESSAGE,
+  destinationFields,
+  hasAtMostOneDestination,
+  ITEM_PAGE_SIZE,
+} from "./item-pagination";
 
 /** Text search configuration installed by migration 0012. */
 export const SEARCH_CONFIG = "public.feedline_search";
@@ -52,8 +57,7 @@ export const searchItemsInputSchema = z
   .object({
     query: z.string().trim().min(1).max(MAX_SEARCH_QUERY_LENGTH),
     cursor: z.string().min(1).nullish(),
-    feedId: z.uuid().optional(),
-    categoryId: z.uuid().optional(),
+    ...destinationFields,
     from: z.iso.date().optional(),
     to: z.iso.date().optional(),
     sort: z.enum(["relevance", "newest"]).default("relevance"),
@@ -67,9 +71,7 @@ export const searchItemsInputSchema = z
     direction: z.literal("forward").optional(),
   })
   .strict()
-  .refine(({ feedId, categoryId }) => !(feedId && categoryId), {
-    message: "Choose a feed or category, not both",
-  })
+  .refine(hasAtMostOneDestination, { message: AMBIGUOUS_DESTINATION_MESSAGE })
   .refine(({ from, to }) => !from || !to || from <= to, {
     message: "Choose an end date on or after the start date",
   });
@@ -136,6 +138,7 @@ type SearchScope = {
   sort: SearchSort;
   feedId?: string;
   categoryId?: string;
+  uncategorized?: true;
   from?: string;
   to?: string;
 };
@@ -150,6 +153,7 @@ export function fingerprintSearchScope(scope: SearchScope) {
     scope.sort,
     scope.feedId ?? null,
     scope.categoryId ?? null,
+    scope.uncategorized ?? false,
     scope.from ?? null,
     scope.to ?? null,
   ]);

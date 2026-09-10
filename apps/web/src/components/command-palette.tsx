@@ -78,6 +78,9 @@ export function CommandPalette({
           search: { category: target.categoryId },
         });
         return;
+      case "uncategorized":
+        void navigate({ to: "/dashboard", search: { uncategorized: true } });
+        return;
       case "feed":
         void navigate({ to: "/dashboard", search: { feed: target.feedId } });
         return;

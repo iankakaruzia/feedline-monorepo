@@ -15,7 +15,11 @@ function DashboardIndexRoute() {
 
   return (
     <FeedItemList
-      destination={{ categoryId: search.category, feedId: search.feed }}
+      destination={{
+        categoryId: search.category,
+        feedId: search.feed,
+        uncategorized: search.uncategorized,
+      }}
     />
   );
 }

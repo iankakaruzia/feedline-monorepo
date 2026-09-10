@@ -14,7 +14,14 @@ import {
   DATE_PRESETS,
   datePresetLabel,
   type SearchFilters,
+  UNCATEGORIZED_LABEL,
 } from "@/lib/search-filters";
+
+/**
+ * A radio group's value is one string, so uncategorized needs a name in the same
+ * space as the category ids. A word cannot collide with a UUID.
+ */
+const UNCATEGORIZED_VALUE = "uncategorized";
 
 type NavigationSnapshot = {
   categories: Array<{
@@ -55,6 +62,12 @@ export function SearchFilterBar({
   const selectedCategory = categories.find(
     (category) => category.id === filters.category,
   );
+  const categoryValue = filters.uncategorized
+    ? UNCATEGORIZED_VALUE
+    : (filters.category ?? "all");
+  const categoryTriggerLabel = filters.uncategorized
+    ? UNCATEGORIZED_LABEL
+    : (selectedCategory?.name ?? "Any category");
 
   return (
     <div className="flex flex-col gap-3">
@@ -100,23 +113,26 @@ export function SearchFilterBar({
         <DropdownMenu>
           <DropdownMenuTrigger
             className={TRIGGER_CLASSES}
-            data-active={Boolean(filters.category)}
+            data-active={Boolean(filters.category || filters.uncategorized)}
           >
             <FolderOpen aria-hidden="true" size={16} />
-            <span className="max-w-40 truncate">
-              {selectedCategory ? selectedCategory.name : "Any category"}
-            </span>
+            <span className="max-w-40 truncate">{categoryTriggerLabel}</span>
             <ChevronDown aria-hidden="true" size={14} />
           </DropdownMenuTrigger>
           <DropdownMenuContent className="max-h-80 w-56 overflow-y-auto">
             <DropdownMenuRadioGroup
               onValueChange={(value) =>
                 onChange({
-                  category: value === "all" ? undefined : value,
+                  category:
+                    value === "all" || value === UNCATEGORIZED_VALUE
+                      ? undefined
+                      : value,
+                  uncategorized:
+                    value === UNCATEGORIZED_VALUE ? true : undefined,
                   feed: undefined,
                 })
               }
-              value={filters.category ?? "all"}
+              value={categoryValue}
             >
               <DropdownMenuRadioItem value="all">
                 Any category
@@ -127,6 +143,9 @@ export function SearchFilterBar({
                   <span className="truncate">{category.name}</span>
                 </DropdownMenuRadioItem>
               ))}
+              <DropdownMenuRadioItem value={UNCATEGORIZED_VALUE}>
+                {UNCATEGORIZED_LABEL}
+              </DropdownMenuRadioItem>
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>

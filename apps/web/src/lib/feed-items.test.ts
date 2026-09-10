@@ -73,6 +73,29 @@ describe("empty scope details", () => {
     expect(scope.emptyTitle).toBe("No items in Frontend yet");
   });
 
+  it("names uncategorized as a destination of its own", () => {
+    const scope = getScopeDetails({ uncategorized: true }, navigation, true);
+
+    expect(scope.title).toBe("Uncategorized");
+    expect(scope.isFiltered).toBe(true);
+    expect(scope.emptyReason).toBe("filtered");
+  });
+
+  it("treats an empty uncategorized list as nothing to do, not a gap", () => {
+    // True for a reader who has filed everything and for one who follows
+    // nothing yet, so it does not apologise the way a vanished destination does.
+    for (const hasSubscriptions of [true, false]) {
+      const scope = getScopeDetails(
+        { uncategorized: true },
+        navigation,
+        hasSubscriptions,
+      );
+
+      expect(scope.emptyTitle).toBe("Nothing is waiting to be filed");
+      expect(scope.emptyDescription).not.toContain("no longer available");
+    }
+  });
+
   it("says a destination is gone when it no longer exists", () => {
     const scope = getScopeDetails({ feedId: "missing" }, navigation, true);
 

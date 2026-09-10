@@ -1,3 +1,8 @@
+import {
+  AMBIGUOUS_DESTINATION_MESSAGE,
+  destinationFields,
+  hasAtMostOneDestination,
+} from "@feedline-monorepo/db/item-pagination";
 import { z } from "zod";
 
 /**
@@ -21,15 +26,12 @@ export const refreshInputSchema = z
 
 export const refreshStatusInputSchema = z
   .object({
-    feedId: z.uuid().optional(),
-    categoryId: z.uuid().optional(),
+    ...destinationFields,
     /** When the reader's current list was loaded; arrivals are counted after it. */
     since: z.iso.datetime().optional(),
   })
   .strict()
-  .refine(({ feedId, categoryId }) => !(feedId && categoryId), {
-    message: "Choose a feed or category, not both",
-  })
+  .refine(hasAtMostOneDestination, { message: AMBIGUOUS_DESTINATION_MESSAGE })
   // Asking about everything is the common case, so it needs no input at all.
   .default({});
 

@@ -2,7 +2,6 @@ import { Link } from "@tanstack/react-router";
 import {
   Bookmark,
   ChevronDown,
-  ChevronRight,
   LayoutDashboard,
   PanelLeftClose,
   PanelLeftOpen,
@@ -244,6 +243,7 @@ function NavigationTree({
       {navigation.categories.map((category) => (
         <li key={category.id}>
           <Link
+            activeProps={{ "aria-current": "page" }}
             className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[status=active]:bg-sidebar-accent data-[status=active]:text-sidebar-accent-foreground data-[status=active]:shadow-sm"
             to="/dashboard"
             search={{ category: category.id }}
@@ -270,31 +270,31 @@ function NavigationTree({
         </li>
       ))}
       <li>
-        <details open>
-          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md px-3 text-sm hover:bg-sidebar-accent [&::-webkit-details-marker]:hidden">
-            <ChevronRight
-              aria-hidden="true"
-              className="shrink-0 details-open:rotate-90"
-              size={15}
-            />
-            <span
-              className="min-w-0 flex-1 truncate data-[collapsed=true]:lg:sr-only"
-              data-collapsed={collapsed}
-            >
-              Uncategorized
-            </span>
-            <CountLabel
-              count={navigation.uncategorized.unreadCount}
-              label="Uncategorized unread"
-              collapsed={collapsed}
-            />
-          </summary>
-          <NavigationFeedList
-            feeds={navigation.uncategorized.feeds}
+        <Link
+          activeProps={{ "aria-current": "page" }}
+          className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[status=active]:bg-sidebar-accent data-[status=active]:text-sidebar-accent-foreground data-[status=active]:shadow-sm"
+          to="/dashboard"
+          search={{ uncategorized: true }}
+          onClick={onNavigate}
+        >
+          <ChevronDown aria-hidden="true" className="shrink-0" size={15} />
+          <span
+            className="min-w-0 flex-1 truncate data-[collapsed=true]:lg:sr-only"
+            data-collapsed={collapsed}
+          >
+            Uncategorized
+          </span>
+          <CountLabel
+            count={navigation.uncategorized.unreadCount}
+            label="Uncategorized unread"
             collapsed={collapsed}
-            onNavigate={onNavigate}
           />
-        </details>
+        </Link>
+        <NavigationFeedList
+          feeds={navigation.uncategorized.feeds}
+          collapsed={collapsed}
+          onNavigate={onNavigate}
+        />
       </li>
     </ul>
   );

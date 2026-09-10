@@ -43,15 +43,22 @@ export const Route = createFileRoute("/_auth/search")({
       q: z.string().max(MAX_QUERY_LENGTH).optional().catch(undefined),
       feed: z.uuid().optional().catch(undefined),
       category: z.uuid().optional().catch(undefined),
+      uncategorized: z.literal(true).optional().catch(undefined),
       date: z.enum(["today", "7d", "30d", "1y"]).optional().catch(undefined),
       from: z.iso.date().optional().catch(undefined),
       to: z.iso.date().optional().catch(undefined),
       sort: z.enum(["relevance", "newest"]).optional().catch(undefined),
     })
     .transform((params) => {
+      const scopes = [params.category, params.feed, params.uncategorized];
       const scoped =
-        params.category && params.feed
-          ? { ...params, category: undefined, feed: undefined }
+        scopes.filter(Boolean).length > 1
+          ? {
+              ...params,
+              category: undefined,
+              feed: undefined,
+              uncategorized: undefined,
+            }
           : params;
       if (scoped.date) return { ...scoped, from: undefined, to: undefined };
       if (scoped.from && scoped.to && scoped.from > scoped.to) {
@@ -103,6 +110,7 @@ function SearchRoute() {
       limit: PAGE_SIZE,
       feedId: search.feed,
       categoryId: search.category,
+      uncategorized: search.uncategorized,
       sort: search.sort ?? "relevance",
       ...dateRange,
     },

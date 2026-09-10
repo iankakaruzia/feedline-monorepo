@@ -12,6 +12,7 @@ export type SearchFilters = {
   q?: string;
   feed?: string;
   category?: string;
+  uncategorized?: true;
   date?: DatePreset;
   from?: string;
   to?: string;
@@ -67,6 +68,9 @@ export type ActiveFilter = {
   label: string;
 };
 
+/** The name a scope filter goes by, so a chip and a menu cannot disagree. */
+export const UNCATEGORIZED_LABEL = "Uncategorized";
+
 type SourceLookup = {
   feeds: Array<{ feedId: string; title: string; customTitle: string | null }>;
   categories: Array<{ id: string; name: string }>;
@@ -97,6 +101,10 @@ export function describeActiveFilters(
       key: "category",
       label: category?.name ?? "Unknown category",
     });
+  }
+  // It narrows the same axis a category does, so it is the same kind of chip.
+  if (filters.uncategorized) {
+    active.push({ key: "category", label: UNCATEGORIZED_LABEL });
   }
   if (filters.date || filters.from || filters.to) {
     active.push({ key: "date", label: datePresetLabel(filters) });

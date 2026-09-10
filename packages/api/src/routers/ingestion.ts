@@ -196,7 +196,11 @@ export const ingestionRouter = router({
     .query(({ ctx, input }) =>
       refreshRepository.refreshStatus({
         ownerId: ctx.ownerId,
-        scope: { categoryId: input.categoryId, feedId: input.feedId },
+        scope: {
+          categoryId: input.categoryId,
+          feedId: input.feedId,
+          uncategorized: input.uncategorized,
+        },
         since: input.since ? new Date(input.since) : null,
       }),
     ),

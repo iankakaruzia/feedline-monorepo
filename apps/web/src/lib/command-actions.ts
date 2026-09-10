@@ -23,6 +23,7 @@ export type CommandRoute =
 export type CommandTarget =
   | { kind: "route"; to: CommandRoute }
   | { kind: "category"; categoryId: string }
+  | { kind: "uncategorized" }
   | { kind: "feed"; feedId: string }
   | { kind: "layout"; layout: FeedLayout };
 
@@ -80,15 +81,28 @@ export function buildCommandGroups({
   ];
 
   const categories = navigation?.categories ?? [];
-  if (categories.length > 0) {
-    groups.push({
-      value: "Categories",
-      items: categories.map((category) => ({
-        value: `category:${category.id}`,
-        label: category.name,
-        target: { kind: "category", categoryId: category.id },
-      })),
-    });
+  const uncategorizedFeeds = navigation?.uncategorized.feeds ?? [];
+  // Uncategorized sits with the categories because that is where the sidebar
+  // puts it, and it is listed only when it holds something — the same rule that
+  // leaves an empty group out.
+  const categoryItems: CommandAction[] = [
+    ...categories.map((category) => ({
+      value: `category:${category.id}`,
+      label: category.name,
+      target: { kind: "category" as const, categoryId: category.id },
+    })),
+    ...(uncategorizedFeeds.length > 0
+      ? [
+          {
+            value: "uncategorized",
+            label: "Uncategorized",
+            target: { kind: "uncategorized" as const },
+          },
+        ]
+      : []),
+  ];
+  if (categoryItems.length > 0) {
+    groups.push({ value: "Categories", items: categoryItems });
   }
 
   // One map over both lists, so a feed appears once whichever list it came from.
@@ -96,7 +110,7 @@ export function buildCommandGroups({
   for (const category of categories) {
     for (const feed of category.feeds) feeds.set(feed.feedId, feedLabel(feed));
   }
-  for (const feed of navigation?.uncategorized.feeds ?? []) {
+  for (const feed of uncategorizedFeeds) {
     feeds.set(feed.feedId, feedLabel(feed));
   }
 

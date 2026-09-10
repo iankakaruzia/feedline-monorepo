@@ -93,7 +93,7 @@ export function useScopedRefresh(destination: FeedItemDestination) {
   // Switching category re-renders this list rather than remounting it, so the
   // marker has to move with the scope. Left alone, opening a category would
   // offer to show articles that are already in the list it just loaded.
-  const scopeKey = `${destination.categoryId ?? ""}:${destination.feedId ?? ""}`;
+  const scopeKey = `${destination.categoryId ?? ""}:${destination.feedId ?? ""}:${destination.uncategorized ?? ""}`;
   const [scope, setScope] = useState(scopeKey);
   if (scope !== scopeKey) {
     setScope(scopeKey);

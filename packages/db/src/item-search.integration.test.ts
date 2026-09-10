@@ -501,7 +501,7 @@ describe("searchItems validation", () => {
         feedId: primaryFeedId,
         categoryId: frontendCategoryId,
       }),
-    ).rejects.toThrow(/feed or category/i);
+    ).rejects.toThrow(/feed, a category, or uncategorized/i);
   });
 
   it("rejects an empty query", async () => {

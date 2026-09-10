@@ -26,6 +26,37 @@ test("dashboard is the all-items surface and links to feed management", async ({
   ).toBeVisible();
 });
 
+// Uncategorized used to be a <details> disclosure holding its feeds: it had
+// counts but nowhere to go, and its heading could not be a link.
+test("uncategorized is a destination with its own scope and empty state", async ({
+  page,
+}) => {
+  const email = `uncategorized-${Date.now()}@example.com`;
+
+  await page.goto("/login");
+  await signUpAndSkipOnboarding(page, {
+    name: "Uncategorized User",
+    email,
+  });
+
+  const sidebar = page.getByRole("navigation", { name: "Application" });
+  const uncategorized = sidebar.getByRole("link", { name: /Uncategorized/ });
+  await expect(uncategorized).not.toHaveAttribute("aria-current", "page");
+
+  await uncategorized.click();
+  await expect(page).toHaveURL(/uncategorized=true/);
+  await expect(uncategorized).toHaveAttribute("aria-current", "page");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Uncategorized" }),
+  ).toBeVisible();
+  await expect(page.getByText("Nothing is waiting to be filed")).toBeVisible();
+
+  // Its own destination, not a second spelling of All Items.
+  await page.getByRole("link", { name: "View all items" }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page.getByRole("heading", { name: "All Items" })).toBeVisible();
+});
+
 test("a stale feed destination explains the empty scope and supports history", async ({
   page,
 }) => {

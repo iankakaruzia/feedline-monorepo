@@ -40,13 +40,10 @@ export function DigestSection({
 }) {
   const headingId = useId();
   // Reading on from a digest row stays inside the category it came from, so
-  // next and previous walk the same list the link below opens. Uncategorized
-  // is an absence rather than a category and the reading list has no
-  // destination for it, so it falls back to All Items — the narrowest scope
-  // that contains every one of those articles.
+  // next and previous walk the same list the link below opens.
   const destination: FeedItemDestination = section.categoryId
     ? { categoryId: section.categoryId }
-    : {};
+    : { uncategorized: true };
 
   return (
     <section aria-labelledby={headingId}>
@@ -60,22 +57,18 @@ export function DigestSection({
           </span>
           <Link
             className="inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-4 hover:text-primary"
-            search={section.categoryId ? { category: section.categoryId } : {}}
+            search={
+              section.categoryId
+                ? { category: section.categoryId }
+                : { uncategorized: true }
+            }
             to="/dashboard"
           >
-            {section.categoryId ? (
-              <>
-                See all
-                <span className="sr-only">
-                  {" "}
-                  {section.newItemCount} in {section.name}
-                </span>
-              </>
-            ) : (
-              // "See all" would be a promise this link cannot keep, so it says
-              // where it actually goes.
-              "Browse all items"
-            )}
+            See all
+            <span className="sr-only">
+              {" "}
+              {section.newItemCount} in {section.name}
+            </span>
             <ArrowRight aria-hidden="true" size={14} />
           </Link>
         </p>

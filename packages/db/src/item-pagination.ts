@@ -3,20 +3,48 @@ import { z } from "zod";
 export const ITEM_PAGE_SIZE = 25;
 const MAX_ITEM_PAGE_SIZE = 100;
 
+/**
+ * Where a reader is reading. Absent means All Items; otherwise exactly one of the
+ * three is set.
+ *
+ * `uncategorized` is only ever `true` because a false one would be a second
+ * spelling of All Items, and two ways to say the same thing is how a cursor
+ * fingerprint stops matching itself.
+ */
+export const destinationFields = {
+  feedId: z.uuid().optional(),
+  categoryId: z.uuid().optional(),
+  uncategorized: z.literal(true).optional(),
+};
+
+export const AMBIGUOUS_DESTINATION_MESSAGE =
+  "Choose a feed, a category, or uncategorized";
+
+/**
+ * Shared so the rule is stated once. It is applied to four schemas, and a
+ * destination the item list accepts but `refreshStatus` rejects is a bug that
+ * only shows up on one surface.
+ */
+export function hasAtMostOneDestination({
+  feedId,
+  categoryId,
+  uncategorized,
+}: {
+  feedId?: string;
+  categoryId?: string;
+  uncategorized?: true;
+}) {
+  return [feedId, categoryId, uncategorized].filter(Boolean).length <= 1;
+}
+
 export const itemDestinationSchema = z
-  .object({
-    feedId: z.uuid().optional(),
-    categoryId: z.uuid().optional(),
-  })
-  .refine(({ feedId, categoryId }) => !(feedId && categoryId), {
-    message: "Choose a feed or category, not both",
-  });
+  .object(destinationFields)
+  .refine(hasAtMostOneDestination, { message: AMBIGUOUS_DESTINATION_MESSAGE });
 
 export const itemPageInputSchema = z
   .object({
     cursor: z.string().min(1).nullish(),
-    feedId: z.uuid().optional(),
-    categoryId: z.uuid().optional(),
+    ...destinationFields,
     limit: z
       .number()
       .int()
@@ -26,9 +54,7 @@ export const itemPageInputSchema = z
     direction: z.literal("forward").optional(),
   })
   .strict()
-  .refine(({ feedId, categoryId }) => !(feedId && categoryId), {
-    message: "Choose a feed or category, not both",
-  });
+  .refine(hasAtMostOneDestination, { message: AMBIGUOUS_DESTINATION_MESSAGE });
 
 export const itemDetailInputSchema = z
   .object({
@@ -39,13 +65,10 @@ export const itemDetailInputSchema = z
 export const itemNavigationInputSchema = z
   .object({
     itemId: z.uuid(),
-    feedId: z.uuid().optional(),
-    categoryId: z.uuid().optional(),
+    ...destinationFields,
   })
   .strict()
-  .refine(({ feedId, categoryId }) => !(feedId && categoryId), {
-    message: "Choose a feed or category, not both",
-  });
+  .refine(hasAtMostOneDestination, { message: AMBIGUOUS_DESTINATION_MESSAGE });
 
 export const setItemReadStateInputSchema = z
   .object({
@@ -69,12 +92,16 @@ export const itemPageCursorSchema = z.object({
   id: z.uuid(),
   feedId: z.uuid().nullable().default(null),
   categoryId: z.uuid().nullable().default(null),
+  uncategorized: z.boolean().default(false),
 });
 
 export type ItemPageInput = z.infer<typeof itemPageInputSchema>;
 export type ItemPageCursor = z.infer<typeof itemPageCursorSchema>;
 export type ItemNavigationInput = z.infer<typeof itemNavigationInputSchema>;
-export type ItemDestination = Pick<ItemPageInput, "feedId" | "categoryId">;
+export type ItemDestination = Pick<
+  ItemPageInput,
+  "feedId" | "categoryId" | "uncategorized"
+>;
 
 export function encodeItemCursor(value: ItemPageCursor) {
   const payload = JSON.stringify(value);

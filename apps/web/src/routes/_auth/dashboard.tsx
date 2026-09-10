@@ -19,10 +19,15 @@ export const Route = createFileRoute("/_auth/dashboard")({
     .object({
       category: z.uuid().optional(),
       feed: z.uuid().optional(),
+      // Only ever true. A false one would be a second spelling of All Items,
+      // and the server's cursor fingerprint tells the two apart.
+      uncategorized: z.literal(true).optional(),
     })
-    .refine(({ category, feed }) => !(category && feed), {
-      message: "Choose a category or feed, not both",
-    }),
+    .refine(
+      ({ category, feed, uncategorized }) =>
+        [category, feed, uncategorized].filter(Boolean).length <= 1,
+      { message: "Choose a category, a feed, or uncategorized" },
+    ),
   // A reader with nothing to read is sent to onboarding once. Both queries are
   // ones the shell loads anyway, so ensureQueryData warms the cache rather than
   // adding a request. The guard lives here and not in the _auth layout, whose
@@ -78,7 +83,11 @@ function DashboardLayoutRoute() {
     <div className="flex h-[calc(100svh-3.5rem)] min-h-0 overflow-hidden">
       <div className="flex w-88 min-w-0 shrink-0 xl:w-104">
         <FeedItemList
-          destination={{ categoryId: search.category, feedId: search.feed }}
+          destination={{
+            categoryId: search.category,
+            feedId: search.feed,
+            uncategorized: search.uncategorized,
+          }}
           isSplitPane
           selectedItemId={params.itemId}
         />
