@@ -12,6 +12,7 @@ export type SearchFilters = {
   q?: string;
   feed?: string;
   category?: string;
+  uncategorized?: true;
   date?: DatePreset;
   from?: string;
   to?: string;
@@ -97,6 +98,10 @@ export function describeActiveFilters(
       key: "category",
       label: category?.name ?? "Unknown category",
     });
+  }
+  // It narrows the same axis a category does, so it is the same kind of chip.
+  if (filters.uncategorized) {
+    active.push({ key: "category", label: "Uncategorized" });
   }
   if (filters.date || filters.from || filters.to) {
     active.push({ key: "date", label: datePresetLabel(filters) });

@@ -9,6 +9,7 @@ export function appendUniqueItems<T extends { id: string }>(
 export type FeedItemDestination = {
   categoryId?: string;
   feedId?: string;
+  uncategorized?: true;
 };
 
 export function getFeedItemLink(item: {
@@ -51,7 +52,11 @@ export function getScopeDetails(
   navigation: NavigationSnapshot | undefined,
   hasSubscriptions = true,
 ) {
-  if (!destination.categoryId && !destination.feedId) {
+  if (
+    !destination.categoryId &&
+    !destination.feedId &&
+    !destination.uncategorized
+  ) {
     return hasSubscriptions
       ? {
           title: "All Items",
@@ -71,6 +76,21 @@ export function getScopeDetails(
           emptyReason: "no-subscriptions" as EmptyReason,
           isFiltered: false,
         };
+  }
+
+  if (destination.uncategorized) {
+    return {
+      title: "Uncategorized",
+      description: "Items from feeds you have not filed, newest first.",
+      emptyTitle: "Nothing is waiting to be filed",
+      // Nothing is missing here, so it does not apologise the way a vanished
+      // destination does. It is also true for a reader who follows nothing yet,
+      // which "everything is filed" would not be.
+      emptyDescription:
+        "Feeds you add without a category appear here until you file them.",
+      emptyReason: "filtered" as EmptyReason,
+      isFiltered: true,
+    };
   }
 
   if (destination.categoryId) {

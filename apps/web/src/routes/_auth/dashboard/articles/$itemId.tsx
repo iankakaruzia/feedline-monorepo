@@ -26,6 +26,7 @@ function ArticleRoute() {
         itemId,
         categoryId: search.category,
         feedId: search.feed,
+        uncategorized: search.uncategorized,
       },
       { enabled: itemQuery.isSuccess, retry: false },
     ),

@@ -146,6 +146,12 @@ describe("describeActiveFilters", () => {
     ]);
   });
 
+  it("names the uncategorized scope the way a category is named", () => {
+    expect(describeActiveFilters({ uncategorized: true }, sources)).toEqual([
+      { key: "category", label: "Uncategorized" },
+    ]);
+  });
+
   it("stays legible when a filtered feed or category has been removed", () => {
     expect(describeActiveFilters({ feed: "gone" }, sources)).toEqual([
       { key: "feed", label: "Unknown feed" },

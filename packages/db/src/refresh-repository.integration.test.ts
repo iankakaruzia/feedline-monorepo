@@ -365,6 +365,35 @@ describe("refresh status", () => {
     expect(status.newItemCount).toBe(1);
   });
 
+  it("narrows to the uncategorized destination the same way", async () => {
+    const ownerId = await createOwner(1800);
+    const [categoryRow] = await db
+      .insert(category)
+      .values({
+        ownerId,
+        name: "Frontend",
+        normalizedName: "frontend",
+        position: 0,
+      })
+      .returning({ id: category.id });
+    if (!categoryRow) throw new Error("Expected a category");
+    const filed = await createFeed();
+    const unfiled = await createFeed();
+    await subscribe(ownerId, filed, categoryRow.id);
+    await subscribe(ownerId, unfiled);
+    await addItem(filed, new Date("2026-09-07T12:30:00.000Z"));
+    await addItem(unfiled, new Date("2026-09-07T12:30:00.000Z"));
+
+    const status = await repository.refreshStatus({
+      ownerId,
+      scope: { uncategorized: true },
+      since: now,
+    });
+
+    expect(status.feedIds).toEqual([unfiled]);
+    expect(status.newItemCount).toBe(1);
+  });
+
   it("never counts a feed the reader does not follow", async () => {
     const ownerId = await createOwner(1800);
     const strangerFeed = await createFeed();

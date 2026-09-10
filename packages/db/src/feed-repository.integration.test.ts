@@ -992,6 +992,219 @@ describe("feed repository", () => {
     await db.delete(user).where(eq(user.id, otherOwnerId));
   });
 
+  it("reads uncategorized feeds as a destination of their own", async () => {
+    const ownerId = `per73-${randomUUID()}`;
+    const otherOwnerId = `per73-other-${randomUUID()}`;
+    const categoryId = randomUUID();
+    await db.insert(user).values([
+      {
+        id: ownerId,
+        name: "PER-73 owner",
+        email: `${ownerId}@example.test`,
+        emailVerified: true,
+        isAnonymous: false,
+      },
+      {
+        id: otherOwnerId,
+        name: "PER-73 other owner",
+        email: `${otherOwnerId}@example.test`,
+        emailVerified: true,
+        isAnonymous: false,
+      },
+    ]);
+    await db.insert(category).values({
+      id: categoryId,
+      ownerId,
+      name: "Filed",
+      normalizedName: "filed",
+      position: 0,
+    });
+
+    await repository.upsertFeed({
+      ownerId,
+      sourceUrl: `https://example.test/per73-filed-${randomUUID()}.xml`,
+      categoryId,
+      parsedFeed: parsedFeedWithEntries([
+        parsedEntry("per73-filed-a", null, "guid", "Filed A"),
+      ]),
+    });
+    await repository.upsertFeed({
+      ownerId,
+      sourceUrl: `https://example.test/per73-unfiled-${randomUUID()}.xml`,
+      parsedFeed: parsedFeedWithEntries([
+        parsedEntry("per73-unfiled-a", null, "guid", "Unfiled A"),
+        parsedEntry("per73-unfiled-b", null, "guid", "Unfiled B"),
+      ]),
+    });
+    // Another owner's unfiled feed, which is uncategorized for them and
+    // invisible here.
+    await repository.upsertFeed({
+      ownerId: otherOwnerId,
+      sourceUrl: `https://example.test/per73-private-${randomUUID()}.xml`,
+      parsedFeed: parsedFeedWithEntries([
+        parsedEntry("per73-private", null, "guid", "Private"),
+      ]),
+    });
+
+    const page = await repository.listItems(ownerId, { uncategorized: true });
+    expect(page.items.map((item) => item.title).toSorted()).toEqual([
+      "Unfiled A",
+      "Unfiled B",
+    ]);
+    expect(page.itemCount).toBe(2);
+    expect(page.unreadCount).toBe(2);
+
+    const allItems = await repository.listItems(ownerId);
+    expect(allItems.itemCount).toBe(3);
+
+    await db.delete(user).where(eq(user.id, ownerId));
+    await db.delete(user).where(eq(user.id, otherOwnerId));
+  });
+
+  it("reads a feed whose category is being deleted as uncategorized", async () => {
+    const ownerId = `per73-pending-${randomUUID()}`;
+    const categoryId = randomUUID();
+    await db.insert(user).values({
+      id: ownerId,
+      name: "PER-73 pending delete owner",
+      email: `${ownerId}@example.test`,
+      emailVerified: true,
+      isAnonymous: false,
+    });
+    await db.insert(category).values({
+      id: categoryId,
+      ownerId,
+      name: "Going away",
+      normalizedName: "going away",
+      position: 0,
+    });
+    await repository.upsertFeed({
+      ownerId,
+      sourceUrl: `https://example.test/per73-pending-${randomUUID()}.xml`,
+      categoryId,
+      parsedFeed: parsedFeedWithEntries([
+        parsedEntry("per73-pending-a", null, "guid", "Pending A"),
+      ]),
+    });
+
+    // While the category still exists it is a category, not an absence.
+    await expect(
+      repository.listItems(ownerId, { uncategorized: true }),
+    ).resolves.toMatchObject({ itemCount: 0 });
+
+    // The sidebar stops listing a category the moment delete is pressed and
+    // counts its feeds under Uncategorized, so the destination has to hold the
+    // same rows the count above it claims.
+    await db
+      .update(category)
+      .set({ pendingDeleteAt: new Date() })
+      .where(eq(category.id, categoryId));
+
+    const page = await repository.listItems(ownerId, { uncategorized: true });
+    expect(page.items.map((item) => item.title)).toEqual(["Pending A"]);
+    expect(page.itemCount).toBe(1);
+
+    await db.delete(user).where(eq(user.id, ownerId));
+  });
+
+  it("refuses a cursor that crosses between all items and uncategorized", async () => {
+    const ownerId = `per73-cursor-${randomUUID()}`;
+    await db.insert(user).values({
+      id: ownerId,
+      name: "PER-73 cursor owner",
+      email: `${ownerId}@example.test`,
+      emailVerified: true,
+      isAnonymous: false,
+    });
+    await repository.upsertFeed({
+      ownerId,
+      sourceUrl: `https://example.test/per73-cursor-${randomUUID()}.xml`,
+      parsedFeed: parsedFeedWithEntries([
+        parsedEntry("per73-cursor-a", null, "guid", "Cursor A"),
+        parsedEntry("per73-cursor-b", null, "guid", "Cursor B"),
+      ]),
+    });
+
+    const allItems = await repository.listItems(ownerId, { limit: 1 });
+    const uncategorized = await repository.listItems(ownerId, {
+      uncategorized: true,
+      limit: 1,
+    });
+    expect(allItems.nextCursor).not.toBeNull();
+    expect(uncategorized.nextCursor).not.toBeNull();
+
+    // The two destinations happen to hold the same rows here, which is exactly
+    // when a silently-accepted cursor would go unnoticed.
+    await expect(
+      repository.listItems(ownerId, {
+        uncategorized: true,
+        cursor: allItems.nextCursor,
+      }),
+    ).rejects.toThrow("Invalid item cursor");
+    await expect(
+      repository.listItems(ownerId, { cursor: uncategorized.nextCursor }),
+    ).rejects.toThrow("Invalid item cursor");
+
+    await db.delete(user).where(eq(user.id, ownerId));
+  });
+
+  it("marks the uncategorized scope as read and leaves filed feeds alone", async () => {
+    const ownerId = `per73-mark-${randomUUID()}`;
+    const categoryId = randomUUID();
+    await db.insert(user).values({
+      id: ownerId,
+      name: "PER-73 mark all owner",
+      email: `${ownerId}@example.test`,
+      emailVerified: true,
+      isAnonymous: false,
+    });
+    await db.insert(category).values({
+      id: categoryId,
+      ownerId,
+      name: "Filed",
+      normalizedName: "filed",
+      position: 0,
+    });
+    await repository.upsertFeed({
+      ownerId,
+      sourceUrl: `https://example.test/per73-mark-filed-${randomUUID()}.xml`,
+      categoryId,
+      parsedFeed: parsedFeedWithEntries([
+        parsedEntry("per73-mark-filed", null, "guid", "Mark Filed"),
+      ]),
+    });
+    await repository.upsertFeed({
+      ownerId,
+      sourceUrl: `https://example.test/per73-mark-unfiled-${randomUUID()}.xml`,
+      parsedFeed: parsedFeedWithEntries([
+        parsedEntry("per73-mark-unfiled", null, "guid", "Mark Unfiled"),
+      ]),
+    });
+
+    const marked = await repository.markAllAsRead({
+      ownerId,
+      uncategorized: true,
+    });
+    expect(marked.changedCount).toBe(1);
+
+    await expect(
+      repository.listItems(ownerId, { uncategorized: true }),
+    ).resolves.toMatchObject({ unreadCount: 0 });
+    await expect(
+      repository.listItems(ownerId, { categoryId }),
+    ).resolves.toMatchObject({ unreadCount: 1 });
+
+    await repository.undoReadState({
+      ownerId,
+      operationId: marked.operationId ?? "",
+    });
+    await expect(
+      repository.listItems(ownerId, { uncategorized: true }),
+    ).resolves.toMatchObject({ unreadCount: 1 });
+
+    await db.delete(user).where(eq(user.id, ownerId));
+  });
+
   it("returns newer and older items only within the active scope", async () => {
     const ownerId = `per40-navigation-${randomUUID()}`;
     const categoryId = randomUUID();

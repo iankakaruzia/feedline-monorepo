@@ -146,6 +146,18 @@ The landing page's `Try as Guest` action calls the server-owned `POST /api/guest
 
 Guest data is temporary and owned by the verified anonymous Better Auth user. It is never selected by a browser-supplied guest ID. Signing out, expiry, or clearing the session starts a fresh guest identity. Signing up uses Better Auth's anonymous account-linking flow; curated guest feed seeding is documented and implemented separately in PER-46.
 
+## Reading destinations
+
+The item list answers to one destination at a time, carried in the URL: nothing means All Items, `?category=<id>` a category, `?feed=<id>` a feed, and `?uncategorized=true` the feeds you have not filed. Exactly one may be set. The destination is part of the query key and is sealed into the opaque page cursor, so changing it starts a fresh first page and a cursor can never be replayed against a scope it did not come from.
+
+### Uncategorized is a destination, not an absence
+
+It used to be a sidebar disclosure: a heading with counts and nowhere to go, because the query had no way to say "no category". Everything a category has, it now has — its own list and counts, its own empty state, its own mark-all-as-read and refresh scope, an entry in Cmd/K, and a filter in search.
+
+It means **not filed into a category you still have**, which is wider than `category_id is null`. Deleting a category keeps its row for a ten-minute undo window while removing it from the sidebar, and the sidebar has always counted its feeds under Uncategorized during that window. Reading the rule the same way in the query is what keeps the list and the number above it in agreement.
+
+Its empty state says "Nothing is waiting to be filed" rather than apologising. Nothing is missing there — either everything is filed or nothing is followed yet, and both are fine.
+
 ## Reading layouts
 
 Feedline ships three layouts, chosen with the segmented control in the All Items header and stored as one global preference (`user_preference.layout`). The control writes through the same revision-guarded `preferences.update` mutation as the settings page on `/feeds`, so the two stay reconciled.

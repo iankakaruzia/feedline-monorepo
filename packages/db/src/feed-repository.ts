@@ -31,6 +31,7 @@ import {
   type ItemPageCursor,
   itemPageInputSchema,
 } from "./item-pagination";
+import { buildItemScopePredicate } from "./item-scope";
 import {
   buildSearchTerms,
   decodeSearchCursor,
@@ -334,6 +335,7 @@ export function createFeedRepository(database: Database) {
       const destination: ItemDestination = {
         feedId: page.feedId,
         categoryId: page.categoryId,
+        uncategorized: page.uncategorized,
       };
       if (cursor && !cursorMatchesDestination(cursor, destination)) {
         throw new Error("Invalid item cursor");
@@ -408,6 +410,7 @@ export function createFeedRepository(database: Database) {
                 id: lastItem.id,
                 feedId: destination.feedId ?? null,
                 categoryId: destination.categoryId ?? null,
+                uncategorized: destination.uncategorized ?? false,
               })
             : null,
         itemCount: Number(countRows[0]?.itemCount ?? 0),
@@ -437,6 +440,7 @@ export function createFeedRepository(database: Database) {
         buildItemScopePredicate(ownerId, {
           feedId: page.feedId,
           categoryId: page.categoryId,
+          uncategorized: page.uncategorized,
         }),
         sql`${feedItem.searchVector} @@ ${searchQuery}`,
         buildSearchRangePredicate(resolveSearchRange(page)),
@@ -564,6 +568,7 @@ export function createFeedRepository(database: Database) {
       const destination: ItemDestination = {
         feedId: input.feedId,
         categoryId: input.categoryId,
+        uncategorized: input.uncategorized,
       };
       const scope = buildItemScopePredicate(ownerId, destination);
       const [current] = await database
@@ -668,10 +673,12 @@ export function createFeedRepository(database: Database) {
       ownerId: string;
       feedId?: string;
       categoryId?: string;
+      uncategorized?: true;
     }) {
       const destination: ItemDestination = {
         feedId: input.feedId,
         categoryId: input.categoryId,
+        uncategorized: input.uncategorized,
       };
       const runTransaction = () =>
         database.transaction(
@@ -1245,27 +1252,14 @@ function buildAdjacentItemPredicate(
   );
 }
 
-function buildItemScopePredicate(
-  ownerId: string,
-  destination: ItemDestination,
-) {
-  return and(
-    eq(subscription.ownerId, ownerId),
-    destination.feedId
-      ? eq(subscription.feedId, destination.feedId)
-      : destination.categoryId
-        ? eq(subscription.categoryId, destination.categoryId)
-        : undefined,
-  );
-}
-
 function cursorMatchesDestination(
   cursor: ItemPageCursor,
   destination: ItemDestination,
 ) {
   return (
     cursor.feedId === (destination.feedId ?? null) &&
-    cursor.categoryId === (destination.categoryId ?? null)
+    cursor.categoryId === (destination.categoryId ?? null) &&
+    cursor.uncategorized === (destination.uncategorized ?? false)
   );
 }
 

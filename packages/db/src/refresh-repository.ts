@@ -16,6 +16,7 @@ import {
 } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { deriveFeedHealth } from "./feed-health";
+import { buildItemScopePredicate } from "./item-scope";
 import type * as schema from "./schema";
 import {
   feed,
@@ -37,6 +38,7 @@ export type OwnedFeed = { subscriptionId: string; feedId: string };
 export type RefreshScope = {
   categoryId?: string | null;
   feedId?: string | null;
+  uncategorized?: true;
 };
 
 export function createRefreshRepository(database: Database) {
@@ -242,14 +244,13 @@ export function createRefreshRepository(database: Database) {
       // come from the same clock — a browser running slow would otherwise
       // count the same articles forever.
       const asOf = new Date();
-      const scope = and(
-        eq(subscription.ownerId, input.ownerId),
-        input.scope?.feedId
-          ? eq(subscription.feedId, input.scope.feedId)
-          : input.scope?.categoryId
-            ? eq(subscription.categoryId, input.scope.categoryId)
-            : undefined,
-      );
+      // The same predicate the item list is built from, so the control and the
+      // list it sits above can never disagree about which feeds are in scope.
+      const scope = buildItemScopePredicate(input.ownerId, {
+        feedId: input.scope?.feedId ?? undefined,
+        categoryId: input.scope?.categoryId ?? undefined,
+        uncategorized: input.scope?.uncategorized,
+      });
       const rows = await database
         .select({
           feedId: subscription.feedId,

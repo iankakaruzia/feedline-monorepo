@@ -183,7 +183,11 @@ export function ItemTitle({
         data-item-open=""
         onClick={markRead}
         params={{ itemId: itemLink.itemId }}
-        search={{ category: destination.categoryId, feed: destination.feedId }}
+        search={{
+          category: destination.categoryId,
+          feed: destination.feedId,
+          uncategorized: destination.uncategorized,
+        }}
         to={itemLink.to}
       >
         {title}

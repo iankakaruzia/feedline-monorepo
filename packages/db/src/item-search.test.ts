@@ -148,6 +148,22 @@ describe("search cursors", () => {
     ).toThrow("Invalid search cursor");
   });
 
+  // Uncategorized and unscoped can hold the same rows for a reader who has filed
+  // nothing, which is precisely when an offset replayed across them would look
+  // like it worked.
+  it("rejects a cursor once the scope narrows to uncategorized", () => {
+    const cursor = encodeSearchCursor({
+      offset: 25,
+      fingerprint: fingerprintSearchScope(scope),
+    });
+    expect(() =>
+      decodeSearchCursor(
+        cursor,
+        fingerprintSearchScope({ ...scope, uncategorized: true }),
+      ),
+    ).toThrow("Invalid search cursor");
+  });
+
   it("rejects malformed and out-of-window cursors", () => {
     const fingerprint = fingerprintSearchScope(scope);
     expect(() => decodeSearchCursor("not-base64url!", fingerprint)).toThrow(
@@ -201,7 +217,7 @@ describe("searchItemsInputSchema", () => {
   it("rejects a feed and a category together", () => {
     expect(() =>
       searchItemsInputSchema.parse({ query: "postgres", feedId, categoryId }),
-    ).toThrow(/feed or category/i);
+    ).toThrow(/feed, a category, or uncategorized/i);
   });
 
   it("rejects an end date before the start date", () => {
