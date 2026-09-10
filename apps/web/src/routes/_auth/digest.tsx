@@ -17,6 +17,7 @@ import {
 } from "@/lib/digest";
 import { recordIndividualReadSuccessIntent } from "@/lib/read-state";
 import { useBookmarkMutation } from "@/lib/use-bookmark-mutation";
+import { useItemShortcuts } from "@/lib/use-item-shortcuts";
 import { useLayoutPreference } from "@/lib/use-layout-preference";
 import { queryClient, trpc } from "@/utils/trpc";
 
@@ -40,6 +41,8 @@ function DigestRoute() {
   const digestQuery = useQuery(digestOptions);
 
   const bookmark = useBookmarkMutation({ onAnnounce: setActionMessage });
+
+  useItemShortcuts();
 
   const setReadStateMutation = useMutation({
     ...trpc.ingestion.setItemReadState.mutationOptions(),

@@ -1,6 +1,7 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import { AppShell } from "@/components/app-shell";
 import { GuestConversionProvider } from "@/components/guest-conversion-provider";
+import { ShortcutsProvider } from "@/components/shortcuts-provider";
 import { authClient } from "@/lib/auth-client";
 
 export const Route = createFileRoute("/_auth")({
@@ -22,9 +23,11 @@ export const Route = createFileRoute("/_auth")({
 function AuthLayout() {
   return (
     <GuestConversionProvider>
-      <AppShell>
-        <Outlet />
-      </AppShell>
+      <ShortcutsProvider>
+        <AppShell>
+          <Outlet />
+        </AppShell>
+      </ShortcutsProvider>
     </GuestConversionProvider>
   );
 }

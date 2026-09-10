@@ -18,6 +18,7 @@ import {
   type SearchFilters,
 } from "@/lib/search-filters";
 import { useBookmarkMutation } from "@/lib/use-bookmark-mutation";
+import { useItemShortcuts } from "@/lib/use-item-shortcuts";
 import { queryClient, trpc } from "@/utils/trpc";
 
 type SearchResult =
@@ -143,6 +144,8 @@ function SearchRoute() {
     navigate({ search: ({ q, sort }) => ({ q, sort }) });
 
   const bookmark = useBookmarkMutation({ onAnnounce: setActionMessage });
+
+  useItemShortcuts();
 
   const setReadStateMutation = useMutation({
     ...trpc.ingestion.setItemReadState.mutationOptions(),

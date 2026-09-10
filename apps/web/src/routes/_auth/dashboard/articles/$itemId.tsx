@@ -1,10 +1,10 @@
 import { Skeleton } from "@feedline-monorepo/ui/components/skeleton";
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
 import { ArticleReader } from "@/components/article-reader";
-import { shouldToggleBookmark } from "@/lib/bookmark-hotkey";
 import { useBookmarkMutation } from "@/lib/use-bookmark-mutation";
+import { useShortcutSurface } from "@/lib/use-item-shortcuts";
 import { useResolvedLayout } from "@/lib/use-layout-preference";
 import { trpc } from "@/utils/trpc";
 
@@ -15,6 +15,7 @@ export const Route = createFileRoute("/_auth/dashboard/articles/$itemId")({
 function ArticleRoute() {
   const { itemId } = Route.useParams();
   const search = Route.useSearch();
+  const navigate = useNavigate();
   const layout = useResolvedLayout();
   const itemQuery = useQuery(
     trpc.ingestion.item.queryOptions({ itemId }, { retry: false }),
@@ -35,18 +36,30 @@ function ArticleRoute() {
   const article = itemQuery.data;
   const isBookmarked = article?.isBookmarked ?? false;
 
-  // `s` acts on the article that is open, which is unambiguous here and covers the
-  // split pane too, because this route renders in both. List selection is PER-48.
-  useEffect(() => {
-    if (!article) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!shouldToggleBookmark(event)) return;
-      event.preventDefault();
-      bookmark.toggle(article.id, !isBookmarked);
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [article, isBookmarked, bookmark.toggle]);
+  // The reader answers to the same keys as the list, over the one article it is
+  // showing. In split view it does not: the list is right there beside it, and
+  // `j` there means the next row, so the reader leaves those keys to the pane
+  // that has rows and keeps only `s`.
+  const siblings = navigationQuery.data;
+  const goTo = (sibling: { id: string } | null | undefined) => {
+    if (!sibling) return;
+    void navigate({
+      to: "/dashboard/articles/$itemId",
+      params: { itemId: sibling.id },
+      search,
+    });
+  };
+
+  useShortcutSurface(
+    {
+      next: layout.isSplit ? undefined : () => goTo(siblings?.next),
+      previous: layout.isSplit ? undefined : () => goTo(siblings?.previous),
+      toggleBookmark: article
+        ? () => bookmark.toggle(article.id, !isBookmarked)
+        : undefined,
+    },
+    Boolean(article),
+  );
 
   return (
     <div className="mx-auto w-full max-w-(--content-max-width) px-4 py-6 sm:px-6 sm:py-8">

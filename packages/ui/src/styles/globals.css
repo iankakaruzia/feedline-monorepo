@@ -248,8 +248,11 @@
     @apply font-sans;
   }
 
+  /* `relative` is Base UI's requirement, not a layout choice: from iOS 26 Safari
+   * shows content beneath its own chrome, so a dialog backdrop must be absolute
+   * to cover the visual viewport, which needs the body as its containing block. */
   body {
-    @apply bg-background font-sans text-foreground;
+    @apply relative bg-background font-sans text-foreground;
   }
 
   @media (prefers-reduced-motion: reduce) {

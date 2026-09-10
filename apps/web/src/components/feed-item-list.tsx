@@ -26,6 +26,7 @@ import {
 } from "@/lib/read-state";
 import { refreshProgressLabel } from "@/lib/refresh-status";
 import { useBookmarkMutation } from "@/lib/use-bookmark-mutation";
+import { useItemShortcuts } from "@/lib/use-item-shortcuts";
 import { useLayoutPreference } from "@/lib/use-layout-preference";
 import { usePreservedScroll } from "@/lib/use-preserved-scroll";
 import { useScopedRefresh } from "@/lib/use-refresh";
@@ -65,6 +66,8 @@ export function FeedItemList({
   const [actionMessage, setActionMessage] = useState("");
   const paneRef = useRef<HTMLDivElement>(null);
   const refresh = useScopedRefresh(destination);
+
+  useItemShortcuts();
 
   const items =
     itemsQuery.data?.pages.reduce<FeedItem[]>(

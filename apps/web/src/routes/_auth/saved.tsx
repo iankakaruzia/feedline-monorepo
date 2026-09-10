@@ -16,6 +16,7 @@ import { getSavedScopeDetails } from "@/lib/bookmarks";
 import { appendUniqueItems } from "@/lib/feed-items";
 import { recordIndividualReadSuccessIntent } from "@/lib/read-state";
 import { useBookmarkMutation } from "@/lib/use-bookmark-mutation";
+import { useItemShortcuts } from "@/lib/use-item-shortcuts";
 import { useLayoutPreference } from "@/lib/use-layout-preference";
 import { queryClient, trpc } from "@/utils/trpc";
 
@@ -94,6 +95,8 @@ function SavedRoute() {
       }),
     [],
   );
+
+  useItemShortcuts();
 
   // Unsaving from this list makes the row disappear, so this is the one surface where
   // the action needs an undo rather than just an obvious way to repeat it.
