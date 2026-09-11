@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  compareHealth,
   describeHealthTransitions,
   type FeedHealthEntry,
   healthSummaryLine,
@@ -129,6 +130,37 @@ describe("describeHealthTransitions", () => {
         none,
       ),
     ).toBe("1 feed couldn't be refreshed.");
+  });
+});
+
+describe("compareHealth", () => {
+  const entry = (
+    health: FeedHealthEntry["health"],
+    lastCheckedAt: string | null,
+    permanent = false,
+  ) => ({ feedId: "a", health, permanent, lastCheckedAt });
+
+  it("reports a change of state", () => {
+    expect(
+      compareHealth([entry("active", "t1")], [entry("error", "t2")]),
+    ).toEqual({ stateChanged: true, checked: true });
+    expect(
+      compareHealth([entry("error", "t1")], [entry("error", "t1", true)]),
+    ).toEqual({ stateChanged: true, checked: false });
+  });
+
+  // A failing feed can fail again for a new reason, with a new retry time,
+  // and never leave `error`.
+  it("reports a feed checked again without changing state", () => {
+    expect(
+      compareHealth([entry("error", "t1")], [entry("error", "t2")]),
+    ).toEqual({ stateChanged: false, checked: true });
+  });
+
+  it("reports nothing when nothing moved", () => {
+    expect(
+      compareHealth([entry("active", "t1")], [entry("active", "t1")]),
+    ).toEqual({ stateChanged: false, checked: false });
   });
 });
 

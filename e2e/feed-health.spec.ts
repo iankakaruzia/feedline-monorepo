@@ -178,7 +178,7 @@ test.describe("a failing feed's own list", () => {
 
     // The feed comes back on the reader's own retry.
     feeds[0] = { feedId: stubFeedId(1), title: "Feed 1" };
-    await notice.getByRole("button", { name: "Try Feed 1 again" }).click();
+    await notice.getByRole("button", { name: "Try again Feed 1" }).click();
 
     await expect(
       page.getByRole("status").filter({ hasText: "Feed 1: 2 new articles." }),
@@ -211,7 +211,7 @@ test.describe("a failing feed's own list", () => {
     await expect(notice).toContainText("No new articles since");
     await expect(notice).toContainText("It may just publish rarely.");
     await expect(
-      notice.getByRole("button", { name: "Check Feed 1 now" }),
+      notice.getByRole("button", { name: "Check now Feed 1" }),
     ).toBeVisible();
   });
 });
@@ -278,6 +278,37 @@ test.describe("background changes", () => {
     ).toBeVisible();
     await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
   });
+
+  // It never leaves `error`, so nothing is announced, but the reason and the
+  // retry time on screen are the new ones.
+  test("keeps a failing feed's reason current when it fails again differently", async ({
+    page,
+  }) => {
+    const feeds = mixedLibrary();
+    const state = createReaderStub({ feeds, refreshInterval: 900 });
+    await stubReader(page, state);
+    await page.clock.install();
+    await page.goto("/feeds");
+    await expect(page.getByText("Timed out.", { exact: true })).toBeVisible();
+
+    feeds[1] = {
+      ...feeds[1],
+      feedId: stubFeedId(2),
+      title: "Smashing Magazine",
+      errorCategory: "server_error",
+      httpStatus: 503,
+      lastCheckedAt: "2026-09-07T12:30:00.000Z",
+    };
+    await page.clock.fastForward(15 * 60 * 1000);
+
+    await expect(
+      page.getByText("Server error (503).", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText("Timed out.", { exact: true })).toHaveCount(0);
+    await expect(
+      page.getByRole("status").filter({ hasText: announcedChange }),
+    ).toHaveCount(0);
+  });
 });
 
 test.describe("an offline reader", () => {
@@ -285,7 +316,8 @@ test.describe("an offline reader", () => {
     page,
     context,
   }) => {
-    await stubReader(page, createReaderStub());
+    const state = createReaderStub();
+    await stubReader(page, state);
     await page.goto("/dashboard");
     const refresh = page.getByRole("button", { name: "Refresh All Items" });
     await expect(refresh).toBeEnabled();
@@ -297,6 +329,11 @@ test.describe("an offline reader", () => {
     ).toBeVisible();
     await expect(refresh).toBeDisabled();
     await expect(refresh).toHaveAccessibleDescription(/You're offline/);
+    // Still reachable, so the reason is too — and pressing it asks nothing.
+    await refresh.focus();
+    await expect(refresh).toBeFocused();
+    await page.keyboard.press("Enter");
+    expect(state.refreshRequests).toEqual([]);
     await expect(
       page.getByRole("link", { name: "An article that was already here" }),
     ).toBeVisible();

@@ -18,7 +18,6 @@ export function FeedRefreshButton({
   onResult,
   title,
   label = "Refresh",
-  accessibleLabel = `Refresh ${title}`,
 }: {
   feedId: string;
   onResult: (message: string, failed: boolean) => void;
@@ -26,14 +25,16 @@ export function FeedRefreshButton({
   /**
    * For a surface that already has a "Refresh {title}" control nearby — a
    * feed's own list does — so the two are not one name for one action twice.
+   * The accessible name leads with it, so the words on the button are the
+   * words that name it.
    */
   label?: string;
-  accessibleLabel?: string;
 }) {
   const { run, isRefreshing } = useFeedRefreshRunner();
   const online = useOnlineStatus();
 
   async function refresh() {
+    if (!online) return;
     const [outcome] = await run([feedId]);
     if (!outcome) return;
     onResult(
@@ -45,10 +46,12 @@ export function FeedRefreshButton({
   return (
     <button
       aria-busy={isRefreshing}
+      // Offline, it stays focusable so the reason it points to can be reached.
       aria-describedby={online ? undefined : OFFLINE_NOTICE_ID}
-      aria-label={accessibleLabel}
-      className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-md border px-3 text-sm hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-60"
-      disabled={isRefreshing || !online}
+      aria-disabled={online ? undefined : true}
+      aria-label={`${label} ${title}`}
+      className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-md border px-3 text-sm hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+      disabled={isRefreshing}
       onClick={() => void refresh()}
       type="button"
     >

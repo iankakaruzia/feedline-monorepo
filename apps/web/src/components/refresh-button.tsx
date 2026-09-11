@@ -35,14 +35,16 @@ export function RefreshButton({
     <div className="min-w-0">
       <button
         aria-busy={isRefreshing}
-        // The offline notice says why, without renaming the control.
+        // Offline, it stays focusable so the offline notice it points to can
+        // be reached, and says why without renaming the control.
         aria-describedby={online ? undefined : OFFLINE_NOTICE_ID}
+        aria-disabled={online ? undefined : true}
         aria-label={label}
-        className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-md border bg-background font-medium text-sm transition-colors hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-60 ${
+        className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-md border bg-background font-medium text-sm transition-colors hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 ${
           compact ? "min-w-11" : "px-3"
         }`}
-        disabled={disabled || isRefreshing || !online}
-        onClick={onRefresh}
+        disabled={disabled || isRefreshing}
+        onClick={online ? onRefresh : undefined}
         type="button"
       >
         <RefreshCw

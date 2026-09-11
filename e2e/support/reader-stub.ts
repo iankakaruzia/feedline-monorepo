@@ -18,6 +18,7 @@ export type StubFeed = {
   httpStatus?: number | null;
   permanent?: boolean;
   nextRetryAt?: string | null;
+  lastCheckedAt?: string;
   lastSuccessfulFetchAt?: string | null;
 };
 
@@ -81,6 +82,8 @@ export function createReaderStub(
   };
 }
 
+const DEFAULT_CHECK = "2026-09-07T12:00:00.000Z";
+
 function subscriptionRow(feed: StubFeed) {
   const health = feed.health ?? "active";
   return {
@@ -94,7 +97,7 @@ function subscriptionRow(feed: StubFeed) {
     categoryId: null,
     customTitle: null,
     health,
-    lastCheckedAt: "2026-09-07T12:00:00.000Z",
+    lastCheckedAt: feed.lastCheckedAt ?? DEFAULT_CHECK,
     lastSuccessfulFetchAt:
       feed.lastSuccessfulFetchAt === undefined
         ? "2026-09-07T12:00:00.000Z"
@@ -125,6 +128,7 @@ function healthSummary(feeds: StubFeed[]) {
       feedId: feed.feedId,
       health: feed.health ?? "active",
       permanent: (feed.health ?? "active") === "error" && !!feed.permanent,
+      lastCheckedAt: feed.lastCheckedAt ?? DEFAULT_CHECK,
     })),
   };
 }

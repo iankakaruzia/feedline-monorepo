@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import {
+  compareHealth,
   describeHealthTransitions,
   type FeedHealthCounts,
   type FeedHealthEntry,
@@ -63,20 +64,6 @@ function feedTitles() {
   return titles;
 }
 
-function changed(
-  previous: readonly FeedHealthEntry[],
-  next: readonly FeedHealthEntry[],
-) {
-  const before = new Map(previous.map((entry) => [entry.feedId, entry]));
-  return next.some((entry) => {
-    const was = before.get(entry.feedId);
-    return (
-      was !== undefined &&
-      (was.health !== entry.health || was.permanent !== entry.permanent)
-    );
-  });
-}
-
 /**
  * Watches the health of every followed feed for the whole signed-in app, so the
  * sidebar, `/feeds` and a failing feed's list read one answer, and a feed that
@@ -98,11 +85,11 @@ export function FeedHealthProvider({
     refetchInterval: refreshInterval > 0 ? refreshInterval * 1000 : false,
     refetchIntervalInBackground: false,
   });
-  const previous = useRef<readonly FeedHealthEntry[] | undefined>(undefined);
-  const acknowledged = useRef(new Map<string, number>());
-  const [announcement, setAnnouncement] = useState("");
-
   const entries = health.data?.feeds;
+  const previous = useRef<typeof entries>(undefined);
+  const acknowledged = useRef(new Map<string, number>());
+  const [announcement, setAnnouncement] = useState({ id: 0, text: "" });
+
   useEffect(() => {
     if (!entries) return;
     const now = Date.now();
@@ -120,14 +107,19 @@ export function FeedHealthProvider({
       feedTitles(),
       quiet,
     );
-    if (sentence) setAnnouncement(sentence);
-    // A feed that changed state has a new reason, retry time and unread count
-    // to show; refetching them in place is what keeps the badges honest
-    // without moving anything the reader is looking at.
-    if (changed(before, entries)) {
+    // A fresh node per poll — empty when there is nothing to say — so a
+    // sentence that repeats the last one is still a change the region reads.
+    setAnnouncement((current) => ({ id: current.id + 1, text: sentence }));
+    // Refetching in place is what keeps the badges honest without moving
+    // anything the reader is looking at. Any check can move a reason or a
+    // retry time; only a change of state moves counts and markers.
+    const { stateChanged, checked } = compareHealth(before, entries);
+    if (stateChanged || checked) {
       void queryClient.invalidateQueries({
         queryKey: trpc.ingestion.subscriptions.queryKey(),
       });
+    }
+    if (stateChanged) {
       void queryClient.invalidateQueries({
         queryKey: trpc.ingestion.navigation.queryKey(),
       });
@@ -172,7 +164,7 @@ export function FeedHealthProvider({
     <FeedHealthContext.Provider value={value}>
       {children}
       <div aria-live="polite" className="sr-only" role="status">
-        {announcement}
+        <span key={announcement.id}>{announcement.text}</span>
       </div>
     </FeedHealthContext.Provider>
   );

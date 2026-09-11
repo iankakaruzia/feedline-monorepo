@@ -57,6 +57,29 @@ export function describeHealthTransitions(
 }
 
 /**
+ * What moved between two polls, for deciding what to refetch. A change of
+ * state moves unread counts and markers; a check alone can still move a
+ * failing feed's reason and retry time without it ever leaving `error`.
+ */
+export function compareHealth(
+  previous: readonly (FeedHealthEntry & { lastCheckedAt: string | null })[],
+  next: readonly (FeedHealthEntry & { lastCheckedAt: string | null })[],
+) {
+  const before = new Map(previous.map((entry) => [entry.feedId, entry]));
+  let stateChanged = false;
+  let checked = false;
+  for (const entry of next) {
+    const was = before.get(entry.feedId);
+    if (!was) continue;
+    if (was.health !== entry.health || was.permanent !== entry.permanent) {
+      stateChanged = true;
+    }
+    if (was.lastCheckedAt !== entry.lastCheckedAt) checked = true;
+  }
+  return { stateChanged, checked };
+}
+
+/**
  * The one line the sidebar shows about the whole library. Quiet feeds are
  * named as quiet — a feed that publishes twice a year is not a broken one.
  */

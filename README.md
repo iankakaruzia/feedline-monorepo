@@ -426,7 +426,7 @@ Whether a failure is temporary or permanent is the server's verdict, and each fa
 
 ### What survives a failure
 
-Failures never delete articles or clear the last successful fetch. Adding or importing a feed counts as a successful fetch, because it is one, so a feed that fails on its very next check still says when its articles arrived. A failing feed's own list shows a notice above those articles with a Try again button. A quiet feed gets a gentler note: a feed that publishes twice a year is not a broken one.
+Failures never delete articles or clear the last successful fetch. Adding or importing a feed counts as a successful fetch, because it is one: it records when the articles arrived and clears any older failure that fetch disproves. A failing feed's own list shows a notice above those articles with a Try again button. A quiet feed gets a gentler note: a feed that publishes twice a year is not a broken one.
 
 ### Health follows you
 
@@ -436,7 +436,7 @@ When a feed recovers or starts failing in the background, one polite sentence is
 
 ### Offline
 
-Going offline shows what still works, disables refresh with the reason linked to the button, and stops a running refresh rather than failing it. Feeds it never reached are reported as not checked, never as broken. A request that gets no answer is Feedline's problem, not the publisher's, and the copy says so. Background refetch failures keep their last answer on screen and no longer raise a toast per poll.
+Going offline shows what still works, makes refresh unavailable (still focusable, with the reason linked to the button), and stops a running refresh rather than failing it. Feeds it never reached are reported as not checked, never as broken. A request that gets no answer is Feedline's problem, not the publisher's, and the copy says so. Background refetch failures keep their last answer on screen and no longer raise a toast per poll.
 
 ## Digest
 

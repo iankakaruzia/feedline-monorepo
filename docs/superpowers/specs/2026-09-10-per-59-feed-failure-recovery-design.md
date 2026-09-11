@@ -60,6 +60,8 @@ The latest-failure lookup skips `rate_limited` attempts and carries that attempt
 
 The client runner gets a fourth kind of answer, `not_checked`, with a reason: `offline`, `unreachable` or `timed_out`. It is the browser's verdict on its own request and never reaches the server. Its sentences are about Feedline, never about the feed: "3 weren't checked because Feedline didn't answer."
 
+The server has a matching rule of its own. When the refresh job's own bookkeeping throws — a database write, not the publisher — the feed comes back `busy`: nothing was learned and nothing was saved, so it is the same answer as the gateway turning us away. Failures are also not recorded once another run holds the feed's lease, as was already the case for successes.
+
 ### A pool, not a queue of chunks
 
 The runner keeps four single-feed requests in flight and starts the next as soon as one returns. A slow feed now occupies one slot for its ten seconds while the other three keep moving. Four still matches the gateway's global concurrency, for the reason PER-49 gave: the gateway refuses rather than queues.
@@ -72,7 +74,7 @@ Articles land as their feeds finish. A coalescing invalidator refetches items an
 
 ### Offline stops the run instead of failing it
 
-The runner checks `onlineManager` before each dispatch. Going offline mid-run stops dispatching, and the remaining feeds become `not_checked/offline`. The refresh buttons are disabled while offline, and the reason is linked through `aria-describedby` so their accessible names stay stable.
+The runner checks `onlineManager` before each dispatch. Going offline mid-run stops dispatching, and the remaining feeds become `not_checked/offline`. While offline the refresh buttons are `aria-disabled` rather than `disabled`: they stay focusable, so the reason linked through `aria-describedby` can actually be reached, and their accessible names stay stable. Pressing one does nothing.
 
 An offline notice in the app shell says what still works. When the connection returns it says "Back online" once, then hides.
 
@@ -84,7 +86,7 @@ The global error toast stays quiet for background refetches, which keep showing 
 
 - zero-filled counts of `active`, `stale` and `error`
 - how many errors are temporary and how many are permanent
-- each feed's health and permanence
+- each feed's health, permanence and last check. A feed can fail again for a new reason, with a new retry time, without ever leaving `error`, so the last check is what tells the browser its badge may be out of date
 
 The attempt arrays it used to return are dropped. Nothing read them, and the attempts are still recorded in `feed_fetch_attempt` and in the logs.
 
@@ -105,11 +107,11 @@ One polite sentence per poll, and only when something changed:
 
 - **Sidebar.** One line under the Feeds heading: "19 feeds healthy", or "2 feeds need attention" linking to `/feeds#feed-health`. Rows of erroring feeds get an icon and a visually hidden "(couldn't be refreshed)". Stale feeds get no marker, because a feed that publishes rarely is not broken; A List Apart is in the sample data to prove it.
 - **`/feeds`.** Registered and guest views share one summary: an icon, count and label for each state, and errors split into temporary and permanent. The registered view gains the loading and error states the guest view already had. Each row's badge adds a Temporary or Permanent chip and the three sentences from `describeFeedFailure`, and always shows the last successful fetch.
-- **A failing feed's own list.** A notice above the retained articles. For an error it says what happened, when the articles on screen were last fetched, what happens next, and offers "Try again". For a stale feed it is gentler: no new articles since a date, perhaps because the feed publishes rarely, with "Check now". The list header already has "Refresh {feed}", so the notice's button is named for what it offers there instead of repeating one name for one action. The notice is not a live region, since transitions are the provider's to announce. Category and All Items views show nothing extra; the sidebar markers cover them.
+- **A failing feed's own list.** A notice above the retained articles. For an error it says what happened, when the articles on screen were last fetched, what happens next, and offers "Try again". For a stale feed it is gentler: no new articles since a date, perhaps because the feed publishes rarely, with "Check now". The list header already has "Refresh {feed}", so the notice's button is named for what it offers there instead of repeating one name for one action. Its accessible name leads with those same words, "Try again Feed 1", so a voice-control user can say what they see. The notice is not a live region, since transitions are the provider's to announce. Category and All Items views show nothing extra; the sidebar markers cover them.
 
 ### Adding a feed is a successful fetch
 
-The retention tests turned up a gap. Only the refresh job wrote `last_successful_fetch_at`, although subscribing, OPML import and the refresh ingest all fetch and parse a feed before `upsertFeed` stores it. So a feed that failed on its first scheduled check showed its articles under "No successful fetch yet". `upsertFeed` now records the fetch it was handed.
+The retention tests turned up a gap. Only the refresh job wrote `last_successful_fetch_at`, although subscribing, OPML import and the refresh ingest all fetch and parse a feed before `upsertFeed` stores it. So a feed that failed on its first scheduled check showed its articles under "No successful fetch yet". Adding and importing now pass `fetchedAt` to `upsertFeed`, which records the fetch as a success and clears any failure it disproves. Otherwise a shared feed still in error would show a new reader a broken feed that had just answered. The refresh job leaves `fetchedAt` unset, because its lease-guarded completion owns what a refresh learned.
 
 ## What stays the same
 
