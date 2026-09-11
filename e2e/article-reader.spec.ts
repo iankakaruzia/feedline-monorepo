@@ -109,7 +109,20 @@ async function openArticle(page: Page, item: object) {
   await page.goto(`/dashboard/articles/${itemId}`);
 }
 
-async function mockDelayedItem(page: Page) {
+function heldRequest() {
+  let release!: () => void;
+  const held = new Promise<void>((settle) => {
+    release = settle;
+  });
+  return { held, release };
+}
+
+/**
+ * Holds the article request until the test releases it, so the loading state
+ * is observable. A fixed delay would be a race: the page can finish loading
+ * before an assertion about "Loading article…" ever runs.
+ */
+async function mockDelayedItem(page: Page, hold: Promise<unknown>) {
   await page.route("**/trpc/**", async (route) => {
     const procedures =
       new URL(route.request().url()).pathname.split("/trpc/")[1]?.split(",") ??
@@ -118,7 +131,7 @@ async function mockDelayedItem(page: Page) {
       await route.fallback();
       return;
     }
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await hold;
     const responses = procedures.map((procedure) => {
       if (procedure === "ingestion.item") {
         return { result: { data: delayedItem } };
@@ -342,12 +355,16 @@ test("fits narrow viewports without page-level horizontal overflow", async ({
 
 test("announces the article loading state", async ({ page }) => {
   await authenticate(page);
-  await mockDelayedItem(page);
+  const article = heldRequest();
+  await mockDelayedItem(page, article.held);
 
   await page.goto(`/dashboard/articles/${itemId}`);
   await expect(
     page.getByRole("status").filter({ hasText: "Loading article…" }),
   ).toBeVisible();
+
+  article.release();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 });
 
 test("disables loading skeleton animation when reduced motion is preferred", async ({
@@ -355,7 +372,8 @@ test("disables loading skeleton animation when reduced motion is preferred", asy
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await authenticate(page);
-  await mockDelayedItem(page);
+  const article = heldRequest();
+  await mockDelayedItem(page, article.held);
 
   await page.goto(`/dashboard/articles/${itemId}`);
 
@@ -372,6 +390,7 @@ test("disables loading skeleton animation when reduced motion is preferred", asy
       skeletons.map((skeleton) => getComputedStyle(skeleton).animationName),
     );
   expect(animations.every((animation) => animation === "none")).toBe(true);
+  article.release();
 });
 
 test("shows a recoverable error state when the article cannot be loaded", async ({

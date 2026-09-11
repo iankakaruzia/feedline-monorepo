@@ -15,9 +15,15 @@ import {
   subscription,
   userPreference,
 } from "@feedline-monorepo/db/schema/data-model";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { app, feedFetchGateway } from "./app";
+
+// The fetch gateway is one object shared by every refresh runner in the app, so
+// a spy left installed here would answer for whatever test ran next.
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("server health boundary", () => {
   it("responds OK on GET / without calling external publishers", async () => {
@@ -119,7 +125,6 @@ describe("feed subscriptions", () => {
     expect(await otherSubscriptions.json()).toMatchObject({
       result: { data: [] },
     });
-    fetch.mockRestore();
   });
 });
 
