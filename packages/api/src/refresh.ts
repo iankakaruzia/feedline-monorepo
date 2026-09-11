@@ -52,5 +52,8 @@ export type RefreshFeedOutcome =
       feedId: string;
       outcome: "failed";
       errorCategory: string;
+      httpStatus: number | null;
       permanent: boolean;
+      /** When Feedline will try on its own; null when nothing is scheduled. */
+      retryAt: Date | null;
     };

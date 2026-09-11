@@ -572,7 +572,9 @@ describe("refresh job results", () => {
   });
 
   it("reports a permanent failure with the category the reader is shown", async () => {
+    const now = new Date("2026-08-24T00:00:00.000Z");
     const result = await runRefreshJob({
+      now: () => now,
       repository: repositoryFor([claimable("feed-1")]),
       gateway: {
         fetch: async () => ({
@@ -589,7 +591,36 @@ describe("refresh job results", () => {
         feedId: "feed-1",
         outcome: "failed",
         errorCategory: "not_found",
+        httpStatus: 404,
         permanent: true,
+        retryAt: new Date("2026-08-25T00:00:00.000Z"),
+      },
+    ]);
+  });
+
+  it("reports no retry time when nobody wants automatic fetches", async () => {
+    const result = await runRefreshJob({
+      repository: {
+        ...repositoryFor([claimable("feed-1")]),
+        getRefreshDemand: async () => null,
+      },
+      gateway: {
+        fetch: async () => ({
+          ok: false as const,
+          code: "timeout" as const,
+          url: "https://example.test/feed-1.xml",
+        }),
+      },
+    });
+
+    expect(result.results).toEqual([
+      {
+        feedId: "feed-1",
+        outcome: "failed",
+        errorCategory: "timeout",
+        httpStatus: null,
+        permanent: false,
+        retryAt: null,
       },
     ]);
   });

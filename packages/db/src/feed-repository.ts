@@ -788,9 +788,11 @@ export function createFeedRepository(database: Database) {
           categoryId: subscription.categoryId,
           customTitle: subscription.customTitle,
           health: feed.health,
+          lastCheckedAt: feed.lastCheckedAt,
           lastSuccessfulFetchAt: feed.lastSuccessfulFetchAt,
           likelyPermanentFailureAt: feed.likelyPermanentFailureAt,
           failureCount: feed.failureCount,
+          nextRetryAt: feed.retryAt,
         })
         .from(subscription)
         .innerJoin(feed, eq(subscription.feedId, feed.id))
@@ -802,13 +804,16 @@ export function createFeedRepository(database: Database) {
         .selectDistinctOn([feedFetchAttempt.feedId], {
           feedId: feedFetchAttempt.feedId,
           errorCategory: feedFetchAttempt.errorCategory,
-          outcome: feedFetchAttempt.outcome,
+          httpStatus: feedFetchAttempt.httpStatus,
         })
         .from(feedFetchAttempt)
         .where(
           and(
             inArray(feedFetchAttempt.feedId, feedIds),
             sql`${feedFetchAttempt.outcome} not in ('success', 'not_modified')`,
+            // Our own gateway turning a fetch away leaves `health` alone, so
+            // it can never be the reason a feed is in error.
+            sql`${feedFetchAttempt.errorCategory} is distinct from 'rate_limited'`,
           ),
         )
         .orderBy(
@@ -826,6 +831,7 @@ export function createFeedRepository(database: Database) {
           lastSuccessfulFetchAt: row.lastSuccessfulFetchAt,
         }),
         errorCategory: latestFailure.get(row.feedId)?.errorCategory ?? null,
+        httpStatus: latestFailure.get(row.feedId)?.httpStatus ?? null,
       }));
     },
     /**
@@ -903,6 +909,10 @@ export function createFeedRepository(database: Database) {
         throw new Error("Feed source URL must be an absolute HTTP(S) URL");
       }
 
+      // Every caller hands over a feed it has just fetched and parsed, so this
+      // is a successful fetch. Recording it is what lets a feed that fails on
+      // its very next check still say when its articles last arrived.
+      const fetchedAt = new Date();
       return database.transaction(async (tx) => {
         const [savedFeed] = await tx
           .insert(feed)
@@ -918,6 +928,7 @@ export function createFeedRepository(database: Database) {
               input.parsedFeed.iconUrl,
               canonicalUrl,
             ),
+            lastSuccessfulFetchAt: fetchedAt,
             nextFetchAt: new Date(),
           })
           .onConflictDoUpdate({
@@ -934,6 +945,7 @@ export function createFeedRepository(database: Database) {
                 canonicalUrl,
               ),
               updatedAt: new Date(),
+              lastSuccessfulFetchAt: fetchedAt,
               nextFetchAt: new Date(),
             },
           })

@@ -138,7 +138,9 @@ async function processFeed(
         feedId: feed.id,
         outcome: "failed",
         errorCategory: "network",
+        httpStatus: null,
         permanent: false,
+        retryAt: null,
       },
       persisted: false,
     };
@@ -356,7 +358,9 @@ async function finishFailure(
       feedId: feed.id,
       outcome: "failed",
       errorCategory: code,
+      httpStatus: result?.status ?? null,
       permanent: failureClass === "permanent",
+      retryAt,
     },
     persisted,
   );
