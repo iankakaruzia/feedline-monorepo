@@ -46,7 +46,7 @@ PER-25 built the fetch engine, PER-34 put health on `/feeds`, and PER-49 added r
 
 ## Non-goals
 
-- Reclassifying storage errors that are currently recorded as `malformed_feed`. That has its own follow-up issue.
+- Reclassifying storage errors that are currently recorded as `malformed_feed`. That is [PER-74](https://linear.app/ikro-personal/issue/PER-74/stop-recording-storage-failures-during-refresh-as-malformed-feeds).
 - A dedicated health dashboard route. The `/feeds` summary and the sidebar line cover the requirement.
 - Changing classification, backoff, gateway limits or the QStash schedule.
 - Bounding repeated manual refreshes, which is PER-72.

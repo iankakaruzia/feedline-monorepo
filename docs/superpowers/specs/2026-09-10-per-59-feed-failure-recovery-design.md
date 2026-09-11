@@ -47,7 +47,7 @@ The sentence is built from `feed.retry_at`, now exposed as `nextRetryAt`:
 
 | Situation | Sentence |
 | --- | --- |
-| Temporary failure, retry in the future | "Feedline will try again in about 20 minutes." |
+| Temporary failure, retry in the future | "Feedline will try again in 20 minutes." |
 | Retry time already passed | "Feedline will try again shortly." |
 | Permanent failure, still scheduled | The daily check, and what the reader can do about it |
 | No automatic demand | "Automatic checks are off for this feed. Refresh to try again." |
@@ -58,7 +58,7 @@ The latest-failure lookup skips `rate_limited` attempts and carries that attempt
 
 ### "Not checked" is not "failed"
 
-The client runner gets a fourth kind of answer, `not_checked`, with a reason: `offline`, `unreachable` or `timed_out`. It is the browser's verdict on its own request and never reaches the server. Its sentences are about Feedline, never about the feed: "3 weren't checked — Feedline couldn't be reached."
+The client runner gets a fourth kind of answer, `not_checked`, with a reason: `offline`, `unreachable` or `timed_out`. It is the browser's verdict on its own request and never reaches the server. Its sentences are about Feedline, never about the feed: "3 weren't checked because Feedline didn't answer."
 
 ### A pool, not a queue of chunks
 
@@ -117,7 +117,7 @@ Failures still never delete items or clear `last_successful_fetch_at`. That was 
 
 ## Out of scope
 
-An error while storing a parsed feed is still recorded as `malformed_feed`: one try block in `refresh-job.ts` covers parsing, finding the owner and ingesting. Fixing it means deciding whether our own storage failure should mark a shared feed as broken. PER-49 answered that question for the busy gateway, and it deserves the same care here, in its own issue.
+An error while storing a parsed feed is still recorded as `malformed_feed`: one try block in `refresh-job.ts` covers parsing, finding the owner and ingesting. Fixing it means deciding whether our own storage failure should mark a shared feed as broken. PER-49 answered that question for the busy gateway, and it deserves the same care here, in [PER-74](https://linear.app/ikro-personal/issue/PER-74/stop-recording-storage-failures-during-refresh-as-malformed-feeds).
 
 ## Accessibility
 
