@@ -34,24 +34,19 @@ export function FeedHealthNotice({
     : null;
   // The list header already has "Refresh {title}"; this one is named for what
   // it offers here, so the page does not carry one name for one action twice.
-  const refreshButton =
-    feed.health === "error" ? (
-      <FeedRefreshButton
-        accessibleLabel={`Try ${title} again`}
-        feedId={feed.feedId}
-        label="Try again"
-        onResult={(message) => onRefreshResult(message)}
-        title={title}
-      />
-    ) : (
-      <FeedRefreshButton
-        accessibleLabel={`Check ${title} now`}
-        feedId={feed.feedId}
-        label="Check now"
-        onResult={(message) => onRefreshResult(message)}
-        title={title}
-      />
-    );
+  const [label, accessibleLabel] =
+    feed.health === "error"
+      ? ["Try again", `Try ${title} again`]
+      : ["Check now", `Check ${title} now`];
+  const refreshButton = (
+    <FeedRefreshButton
+      accessibleLabel={accessibleLabel}
+      feedId={feed.feedId}
+      label={label}
+      onResult={onRefreshResult}
+      title={title}
+    />
+  );
 
   if (feed.health === "stale") {
     return (

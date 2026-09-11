@@ -31,7 +31,6 @@ export type ReaderStub = {
   refreshInterval: number;
   /** When set, `ingestion.health` fails instead of answering. */
   healthFails: boolean;
-  isGuest: boolean;
   /** Every `since` the client has asked about, in order. */
   markers: string[];
   /** Every refresh request's feed ids, in the order they arrived. */
@@ -41,7 +40,7 @@ export type ReaderStub = {
   tick: number;
 };
 
-export const stubItems = [
+const stubItems = [
   {
     id: "11111111-0000-4000-8000-000000000001",
     feedId: "00000000-0000-4000-8000-000000000001",
@@ -74,7 +73,6 @@ export function createReaderStub(
     newItemCount: 0,
     refreshInterval: 1800,
     healthFails: false,
-    isGuest: false,
     markers: [],
     refreshRequests: [],
     healthRequests: 0,
@@ -244,7 +242,7 @@ export async function stubReader(page: Page, state: ReaderStub) {
           name: "Stub Reader",
           email: "reader@example.com",
           emailVerified: true,
-          isAnonymous: state.isGuest,
+          isAnonymous: false,
         },
       }),
     });
