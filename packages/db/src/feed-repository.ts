@@ -916,8 +916,6 @@ export function createFeedRepository(database: Database) {
         throw new Error("Feed source URL must be an absolute HTTP(S) URL");
       }
 
-      // Recording the fetch is what lets a feed that fails on its very next
-      // check still say when its articles last arrived.
       const fetched = input.fetchedAt
         ? {
             lastSuccessfulFetchAt: input.fetchedAt,

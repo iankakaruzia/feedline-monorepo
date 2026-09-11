@@ -61,9 +61,11 @@ export function describeHealthTransitions(
  * state moves unread counts and markers; a check alone can still move a
  * failing feed's reason and retry time without it ever leaving `error`.
  */
+type CheckedEntry = FeedHealthEntry & { lastCheckedAt: string | null };
+
 export function compareHealth(
-  previous: readonly (FeedHealthEntry & { lastCheckedAt: string | null })[],
-  next: readonly (FeedHealthEntry & { lastCheckedAt: string | null })[],
+  previous: readonly CheckedEntry[],
+  next: readonly CheckedEntry[],
 ) {
   const before = new Map(previous.map((entry) => [entry.feedId, entry]));
   let stateChanged = false;
