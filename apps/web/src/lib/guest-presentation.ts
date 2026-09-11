@@ -13,7 +13,7 @@ export function getGuestPresentation(session: PresentationSession) {
   };
 }
 
-export function getGuestHealthStatus({
+export function getFeedHealthStatus({
   isError,
   isPending,
 }: {

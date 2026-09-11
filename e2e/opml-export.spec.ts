@@ -77,7 +77,15 @@ async function mockFeedsRoute(page: Page, subscriptions: unknown[]) {
         return { result: { data: exportedFile } };
       }
       if (procedure === "ingestion.health") {
-        return { result: { data: { counts: [] } } };
+        return {
+          result: {
+            data: {
+              counts: { active: 0, stale: 0, error: 0 },
+              failing: { temporary: 0, permanent: 0 },
+              feeds: [],
+            },
+          },
+        };
       }
       if (procedure === "ingestion.navigation") {
         return {

@@ -2,18 +2,7 @@ import {
   DEFAULT_REFRESH_INTERVAL_SECONDS,
   getRefreshDemand as demandFromIntervals,
 } from "@feedline-monorepo/feed-ingestion";
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  gt,
-  inArray,
-  isNull,
-  lte,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { deriveFeedHealth } from "./feed-health";
 import { buildItemScopePredicate } from "./item-scope";
@@ -346,65 +335,46 @@ export function createRefreshRepository(database: Database) {
       return Boolean(updated);
     },
 
+    /**
+     * Every followed feed's health, counted and listed. Counts are zero-filled
+     * so a summary never has to guess what a missing state means. The per-feed
+     * list is what lets the browser notice a feed change state, and its last
+     * check what tells it a feed's reason or retry time may have moved.
+     */
     async healthSummary(ownerId: string) {
       const rows = await database
         .select({
+          feedId: feed.id,
           health: feed.health,
+          lastCheckedAt: feed.lastCheckedAt,
           lastSuccessfulFetchAt: feed.lastSuccessfulFetchAt,
+          likelyPermanentFailureAt: feed.likelyPermanentFailureAt,
         })
         .from(feed)
         .innerJoin(subscription, eq(subscription.feedId, feed.id))
-        .where(eq(subscription.ownerId, ownerId));
-      const counts = new Map<string, number>();
-      for (const row of rows) {
+        .where(eq(subscription.ownerId, ownerId))
+        .orderBy(asc(feed.id));
+      const counts = { active: 0, stale: 0, error: 0 };
+      const failing = { temporary: 0, permanent: 0 };
+      const feeds = rows.map((row) => {
         const health = deriveFeedHealth({
           storedHealth: row.health,
           lastSuccessfulFetchAt: row.lastSuccessfulFetchAt,
         });
-        counts.set(health, (counts.get(health) ?? 0) + 1);
-      }
-      const recentAttempts = await database
-        .selectDistinctOn([feedFetchAttempt.feedId], {
-          feedId: feedFetchAttempt.feedId,
-          startedAt: feedFetchAttempt.startedAt,
-          finishedAt: feedFetchAttempt.finishedAt,
-          outcome: feedFetchAttempt.outcome,
-          httpStatus: feedFetchAttempt.httpStatus,
-          durationMs: feedFetchAttempt.durationMs,
-          parsedCount: feedFetchAttempt.parsedCount,
-          insertedCount: feedFetchAttempt.insertedCount,
-          updatedCount: feedFetchAttempt.updatedCount,
-          retryAt: feedFetchAttempt.retryAt,
-          nextFetchAt: feedFetchAttempt.nextFetchAt,
-          errorCategory: feedFetchAttempt.errorCategory,
-        })
-        .from(feedFetchAttempt)
-        .innerJoin(
-          subscription,
-          eq(subscription.feedId, feedFetchAttempt.feedId),
-        )
-        .where(
-          and(
-            eq(subscription.ownerId, ownerId),
-            sql`${feedFetchAttempt.outcome} not in ('success', 'not_modified')`,
-          ),
-        )
-        .orderBy(asc(feedFetchAttempt.feedId), desc(feedFetchAttempt.startedAt))
-        .limit(100);
-      return {
-        counts: [...counts].map(([health, count]) => ({ health, count })),
-        recentAttempts,
-        slowAttempts: recentAttempts.filter(
-          (attempt) => (attempt.durationMs ?? 0) >= 5_000,
-        ),
-        rateLimitedAttempts: recentAttempts.filter(
-          (attempt) => attempt.errorCategory === "rate_limited",
-        ),
-        failedAttempts: recentAttempts.filter(
-          (attempt) =>
-            attempt.outcome !== "success" && attempt.outcome !== "not_modified",
-        ),
-      };
+        const permanent =
+          health === "error" && row.likelyPermanentFailureAt !== null;
+        counts[health] += 1;
+        if (health === "error") {
+          failing[permanent ? "permanent" : "temporary"] += 1;
+        }
+        return {
+          feedId: row.feedId,
+          health,
+          permanent,
+          lastCheckedAt: row.lastCheckedAt,
+        };
+      });
+      return { counts, failing, feeds };
     },
   };
 }

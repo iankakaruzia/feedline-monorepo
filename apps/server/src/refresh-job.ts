@@ -133,15 +133,10 @@ async function processFeed(
     return await processFeedWithLease(feed, deps, () => leaseLost);
   } catch (error) {
     deps.onError?.(sanitizeRefreshError(error), feed.id, "refresh");
-    return {
-      result: {
-        feedId: feed.id,
-        outcome: "failed",
-        errorCategory: "network",
-        permanent: false,
-      },
-      persisted: false,
-    };
+    // Our own bookkeeping threw. Nothing was learned about the feed and nothing
+    // was saved, so this is the same answer as the gateway turning us away —
+    // not a failure to pin on the publisher, and no claim about its schedule.
+    return { result: { feedId: feed.id, outcome: "busy" }, persisted: false };
   } finally {
     if (renewal) clearInterval(renewal);
   }
@@ -181,13 +176,21 @@ async function processFeedWithLease(
     });
   } catch (error) {
     deps.onError?.(sanitizeRefreshError(error), feed.id, correlationId);
-    return finishFailure(feed, deps, startedAt, correlationId, "network");
+    return finishFailure(
+      feed,
+      deps,
+      leaseLost,
+      startedAt,
+      correlationId,
+      "network",
+    );
   }
 
   if (!result.ok) {
     return finishFailure(
       feed,
       deps,
+      leaseLost,
       startedAt,
       correlationId,
       result.code,
@@ -285,6 +288,7 @@ async function processFeedWithLease(
     return finishFailure(
       feed,
       deps,
+      leaseLost,
       startedAt,
       correlationId,
       "malformed_feed",
@@ -296,11 +300,17 @@ async function processFeedWithLease(
 async function finishFailure(
   feed: ClaimedFeed,
   deps: RefreshJobDependencies,
+  leaseLost: () => boolean,
   startedAt: Date,
   correlationId: string,
   code: FetchFailureCode | "malformed_feed",
   result?: { status?: number; retryAfterMs?: number | null },
 ): Promise<FeedRun> {
+  // As on the success path: once another run owns the feed, this run's
+  // failure is not the one to record — the reader would be shown its reason
+  // beside the other run's verdict.
+  if (leaseLost()) return leaseLostRun(feed.id);
+
   // `rate_limited` is our own gateway refusing a slot — an upstream 429 comes
   // back as `http_status`. We never reached the publisher, so this says nothing
   // about the feed, and `feed.health` is shared by every subscriber: marking it
@@ -356,7 +366,9 @@ async function finishFailure(
       feedId: feed.id,
       outcome: "failed",
       errorCategory: code,
+      httpStatus: result?.status ?? null,
       permanent: failureClass === "permanent",
+      retryAt,
     },
     persisted,
   );

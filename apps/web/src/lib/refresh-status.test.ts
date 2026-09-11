@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  feedFailureReason,
   feedRefreshMessage,
   newItemsLabel,
   refreshProgressLabel,
@@ -76,10 +75,36 @@ describe("refresh summary", () => {
           feedId: "c",
           outcome: "failed",
           errorCategory: "not_found",
+          httpStatus: 404,
           permanent: true,
+          retryAt: null,
         },
       ]),
-    ).toBe("Checked 3 feeds. Nothing new. 1 was busy. 1 could not be reached.");
+    ).toBe(
+      "Checked 3 feeds. Nothing new. 1 was busy. 1 couldn't be refreshed.",
+    );
+  });
+
+  // A request that never came back says nothing about the feeds in it.
+  it("does not count a feed it never managed to ask about", () => {
+    expect(
+      refreshSummaryMessage([
+        { feedId: "a", outcome: "unchanged" },
+        { feedId: "b", outcome: "not_checked", reason: "offline" },
+        { feedId: "c", outcome: "not_checked", reason: "offline" },
+      ]),
+    ).toBe(
+      "Checked 1 feed. Nothing new. 2 weren't checked because you're offline.",
+    );
+  });
+
+  it("blames Feedline, not the feeds, when it could not answer", () => {
+    expect(
+      refreshSummaryMessage([
+        { feedId: "a", outcome: "not_checked", reason: "unreachable" },
+        { feedId: "b", outcome: "not_checked", reason: "timed_out" },
+      ]),
+    ).toBe("2 weren't checked because Feedline didn't answer.");
   });
 });
 
@@ -108,48 +133,34 @@ describe("a single feed's result", () => {
     );
   });
 
-  it("carries the reason a failing feed failed", () => {
+  it("carries the reason a failing feed failed and what happens next", () => {
     expect(
       feedRefreshMessage({
         feedId,
         outcome: "failed",
         errorCategory: "not_found",
+        httpStatus: 404,
         permanent: true,
+        retryAt: null,
       }),
-    ).toBe("Permanent 404 failure. This feed may no longer be available.");
-  });
-});
-
-describe("failure reasons", () => {
-  it.each([
-    ["timeout", false, "Temporary timeout. Automatic retry is scheduled."],
-    [
-      "network",
-      false,
-      "Temporary network failure. Automatic retry is scheduled.",
-    ],
-    [
-      "not_found",
-      true,
-      "Permanent 404 failure. This feed may no longer be available.",
-    ],
-    [
-      "redirect_policy",
-      true,
-      "Permanent policy failure. Check the feed URL or access policy.",
-    ],
-  ])("explains %s", (category, permanent, expected) => {
-    expect(feedFailureReason(category, permanent)).toBe(expected);
-  });
-
-  // A feed can be in error with no failing attempt row left to name it, and
-  // "Error" with no explanation is worse than a general one.
-  it("still explains a failure with no category", () => {
-    expect(feedFailureReason(null, false)).toBe(
-      "Temporary feed failure. Automatic retry is scheduled.",
+    ).toBe(
+      "Not found (404). The feed's address returned 404 Not Found. It may have moved or shut down. Automatic checks are off for this feed. Refresh to try again.",
     );
-    expect(feedFailureReason(null, true)).toBe(
-      "Permanent policy failure. Check the feed URL or access policy.",
+  });
+
+  it.each([
+    ["offline", "Not checked. You're offline."],
+    [
+      "unreachable",
+      "Not checked. Feedline couldn't be reached. Try again in a moment.",
+    ],
+    [
+      "timed_out",
+      "Not checked. Feedline took too long to answer. Try again in a moment.",
+    ],
+  ] as const)("says a %s feed was not checked", (reason, expected) => {
+    expect(feedRefreshMessage({ feedId, outcome: "not_checked", reason })).toBe(
+      expected,
     );
   });
 });

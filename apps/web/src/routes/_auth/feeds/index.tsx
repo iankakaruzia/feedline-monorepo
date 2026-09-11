@@ -4,8 +4,10 @@ import { Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { ExportOpmlButton } from "@/components/export-opml-button";
+import { FeedHealthBadge } from "@/components/feed-health-badge";
+import { FeedHealthSummary } from "@/components/feed-health-summary";
 import { FeedRefreshButton } from "@/components/feed-refresh-button";
-import { FeedHealth, GuestFeedsView } from "@/components/guest-feeds-view";
+import { GuestFeedsView } from "@/components/guest-feeds-view";
 import { getGuestPresentation } from "@/lib/guest-presentation";
 import type { FeedLayout } from "@/lib/layout-preference";
 import { LAYOUT_OPTIONS } from "@/lib/layout-preference";
@@ -52,11 +54,9 @@ function RouteComponent() {
 function GuestFeedsRoute() {
   const location = useLocation();
   const subscriptions = useQuery(trpc.ingestion.subscriptions.queryOptions());
-  const health = useQuery(trpc.ingestion.health.queryOptions());
 
   return (
     <GuestFeedsView
-      health={health}
       returnTo={buildCurrentReturnPath(location)}
       subscriptions={subscriptions}
     />
@@ -136,7 +136,6 @@ function RegisteredFeedsView() {
 
   const privateData = useQuery(trpc.privateData.queryOptions());
   const subscriptions = useQuery(trpc.ingestion.subscriptions.queryOptions());
-  const health = useQuery(trpc.ingestion.health.queryOptions());
   const subscriptionOptions = trpc.ingestion.subscribe.mutationOptions();
   const subscriptionMutation = useMutation({
     mutationKey: subscriptionOptions.mutationKey,
@@ -813,26 +812,7 @@ function RegisteredFeedsView() {
             Add a feed URL and we will check it before saving.
           </p>
         </div>
-        {health.data ? (
-          <section
-            aria-labelledby="feed-health-summary"
-            className="rounded-md border p-3"
-          >
-            <h3 id="feed-health-summary" className="font-medium text-sm">
-              Feed health
-            </h3>
-            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-              {(["active", "stale", "error"] as const).map((healthName) => (
-                <span key={healthName}>
-                  {health.data.counts.find(
-                    (entry) => entry.health === healthName,
-                  )?.count ?? 0}{" "}
-                  {healthName}
-                </span>
-              ))}
-            </div>
-          </section>
-        ) : null}
+        <FeedHealthSummary />
         <label className="grid gap-2 text-sm" htmlFor="feed-url">
           Feed URL
         </label>
@@ -931,12 +911,7 @@ function RegisteredFeedsView() {
                   >
                     {feed.canonicalUrl}
                   </a>
-                  <FeedHealth
-                    health={feed.health}
-                    lastSuccessfulFetchAt={feed.lastSuccessfulFetchAt}
-                    errorCategory={feed.errorCategory}
-                    likelyPermanentFailureAt={feed.likelyPermanentFailureAt}
-                  />
+                  <FeedHealthBadge feed={feed} />
                   <FeedRefreshButton
                     feedId={feed.feedId}
                     onResult={reportFeedRefresh}

@@ -572,7 +572,9 @@ describe("refresh job results", () => {
   });
 
   it("reports a permanent failure with the category the reader is shown", async () => {
+    const now = new Date("2026-08-24T00:00:00.000Z");
     const result = await runRefreshJob({
+      now: () => now,
       repository: repositoryFor([claimable("feed-1")]),
       gateway: {
         fetch: async () => ({
@@ -589,9 +591,99 @@ describe("refresh job results", () => {
         feedId: "feed-1",
         outcome: "failed",
         errorCategory: "not_found",
+        httpStatus: 404,
         permanent: true,
+        retryAt: new Date("2026-08-25T00:00:00.000Z"),
       },
     ]);
+  });
+
+  it("reports no retry time when nobody wants automatic fetches", async () => {
+    const result = await runRefreshJob({
+      repository: {
+        ...repositoryFor([claimable("feed-1")]),
+        getRefreshDemand: async () => null,
+      },
+      gateway: {
+        fetch: async () => ({
+          ok: false as const,
+          code: "timeout" as const,
+          url: "https://example.test/feed-1.xml",
+        }),
+      },
+    });
+
+    expect(result.results).toEqual([
+      {
+        feedId: "feed-1",
+        outcome: "failed",
+        errorCategory: "timeout",
+        httpStatus: null,
+        permanent: false,
+        retryAt: null,
+      },
+    ]);
+  });
+
+  // A throw here comes from our own bookkeeping, not from the publisher, so it
+  // must neither blame the feed nor claim its automatic checks are off.
+  it("reports its own failure to record a result as busy, not as the feed failing", async () => {
+    const result = await runRefreshJob({
+      repository: {
+        ...repositoryFor([claimable("feed-1")]),
+        recordAttempt: async () => {
+          throw new Error("database unavailable");
+        },
+      },
+      gateway: {
+        fetch: async () => ({
+          ok: false as const,
+          code: "timeout" as const,
+          url: "https://example.test/feed-1.xml",
+        }),
+      },
+    });
+
+    expect(result.results).toEqual([{ feedId: "feed-1", outcome: "busy" }]);
+  });
+
+  it("does not record a failure once another run owns the lease", async () => {
+    const attempts: unknown[] = [];
+    const completed: unknown[] = [];
+    let release!: () => void;
+    const fetched = new Promise<void>((settle) => {
+      release = settle;
+    });
+    const result = runRefreshJob({
+      leaseMs: 1_000,
+      repository: {
+        ...repositoryFor([claimable("feed-1")]),
+        renewLease: async () => false,
+        recordAttempt: async (input) => void attempts.push(input),
+        complete: async (input) => void completed.push(input),
+      },
+      gateway: {
+        fetch: async () => {
+          await fetched;
+          return {
+            ok: false as const,
+            code: "server_error" as const,
+            status: 503,
+            url: "https://example.test/feed-1.xml",
+          };
+        },
+      },
+    });
+
+    // Let the renewal find the lease gone before the fetch comes back.
+    await new Promise((settle) => setTimeout(settle, 1_100));
+    release();
+
+    await expect(result).resolves.toMatchObject({
+      results: [{ feedId: "feed-1", outcome: "in_progress" }],
+    });
+    expect(attempts).toEqual([]);
+    expect(completed).toEqual([]);
   });
 
   it("does not report a feed whose failure could not be persisted", async () => {

@@ -1,15 +1,23 @@
-import type { RefreshFeedOutcome } from "@feedline-monorepo/api/refresh";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { onlineManager, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { queryClient, trpc } from "@/utils/trpc";
+import { useFeedHealth } from "@/components/feed-health-provider";
+import { queryClient, trpc, trpcClient } from "@/utils/trpc";
+import { coalesce } from "./coalesce";
 import type { FeedItemDestination } from "./feed-items";
-import { chunkEntries } from "./feed-selection";
+import { runPool } from "./refresh-pool";
 import {
-  REFRESH_CHUNK_SIZE,
+  REFRESH_CONCURRENCY,
+  type RefreshOutcome,
   type RefreshProgress,
   refreshSummaryMessage,
 } from "./refresh-status";
+
+/**
+ * How long the browser waits on one feed. The server gives up on a publisher
+ * after ten seconds; the rest is room for a Render Free instance waking up.
+ */
+const REFRESH_REQUEST_TIMEOUT_MS = 45_000;
 
 const REFRESHED_QUERY_KEYS = [
   trpc.ingestion.items.pathKey(),
@@ -19,50 +27,95 @@ const REFRESHED_QUERY_KEYS = [
   trpc.ingestion.refreshStatus.pathKey(),
 ];
 
+/** Articles from a feed that has finished land while slower ones still run. */
+const landArticles = coalesce(() =>
+  Promise.all([
+    queryClient.invalidateQueries({
+      queryKey: trpc.ingestion.items.pathKey(),
+    }),
+    queryClient.invalidateQueries({
+      queryKey: trpc.ingestion.navigation.queryKey(),
+    }),
+  ]),
+);
+
 /**
- * Sends feeds to the server four at a time and accumulates the answers, so the
- * progress bar counts real work and each request stays short. A whole chunk
- * failing is a transport problem, not a verdict on those feeds, but the reader
- * still needs to be told they were not checked.
+ * Asks about one feed. A request that never gets an answer is a verdict on
+ * the connection, not on the feed, so it comes back as `not_checked` rather
+ * than as a failure the reader would pin on the publisher.
+ */
+async function refreshFeed(feedId: string): Promise<RefreshOutcome> {
+  const signal = AbortSignal.timeout(REFRESH_REQUEST_TIMEOUT_MS);
+  try {
+    const { results } = await trpcClient.ingestion.refresh.mutate(
+      { feedIds: [feedId] },
+      { signal },
+    );
+    return results[0] ?? { feedId, outcome: "in_progress" };
+  } catch {
+    const reason = !onlineManager.isOnline()
+      ? "offline"
+      : signal.aborted
+        ? "timed_out"
+        : "unreachable";
+    return { feedId, outcome: "not_checked", reason };
+  }
+}
+
+/**
+ * Keeps four single-feed requests in flight, starting the next as each one
+ * returns, so a feed that takes its full timeout holds one slot and never the
+ * feeds queued behind it. Going offline stops the run rather than failing it:
+ * the feeds it never reached are reported as not checked.
  */
 export function useFeedRefreshRunner() {
   const [progress, setProgress] = useState<RefreshProgress | null>(null);
   const running = useRef(false);
-  const refreshChunk = useMutation(trpc.ingestion.refresh.mutationOptions());
+  const { acknowledge } = useFeedHealth();
 
   const run = useCallback(
-    async (feedIds: string[]): Promise<RefreshFeedOutcome[]> => {
+    async (feedIds: string[]): Promise<RefreshOutcome[]> => {
       if (feedIds.length === 0 || running.current) return [];
       running.current = true;
+      // Whatever these feeds do next is this refresh's to announce.
+      acknowledge(feedIds);
       setProgress({ completed: 0, total: feedIds.length });
-      const outcomes: RefreshFeedOutcome[] = [];
+      let outcomes: RefreshOutcome[] = [];
       try {
-        for (const chunk of chunkEntries(feedIds, REFRESH_CHUNK_SIZE)) {
-          try {
-            const result = await refreshChunk.mutateAsync({ feedIds: chunk });
-            outcomes.push(...result.results);
-          } catch {
-            for (const feedId of chunk) {
-              outcomes.push({
-                feedId,
-                outcome: "failed",
-                errorCategory: "network",
-                permanent: false,
-              });
-            }
-          }
-          setProgress({ completed: outcomes.length, total: feedIds.length });
-        }
+        const { results, skipped } = await runPool(feedIds, {
+          concurrency: REFRESH_CONCURRENCY,
+          shouldContinue: () => onlineManager.isOnline(),
+          worker: refreshFeed,
+          onResult: (outcome) => {
+            setProgress((current) =>
+              current
+                ? { ...current, completed: current.completed + 1 }
+                : current,
+            );
+            if (outcome.outcome === "updated") void landArticles();
+          },
+        });
+        outcomes = [
+          ...results,
+          ...skipped.map(
+            (feedId): RefreshOutcome => ({
+              feedId,
+              outcome: "not_checked",
+              reason: "offline",
+            }),
+          ),
+        ];
       } finally {
         running.current = false;
         setProgress(null);
       }
+      acknowledge(feedIds);
       for (const queryKey of REFRESHED_QUERY_KEYS) {
         void queryClient.invalidateQueries({ queryKey });
       }
       return outcomes;
     },
-    [refreshChunk],
+    [acknowledge],
   );
 
   return { run, progress, isRefreshing: progress !== null };

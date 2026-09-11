@@ -92,6 +92,13 @@ export type UpsertFeedInput = {
   parsedFeed: ParsedFeed;
   categoryId?: string | null;
   customTitle?: string | null;
+  /**
+   * When adding or importing fetched this feed. That fetch happened outside
+   * the refresh job, so it is recorded here as a success and clears whatever
+   * failure it disproves. The refresh job leaves it unset: its lease-guarded
+   * completion owns what a refresh learned.
+   */
+  fetchedAt?: Date;
 };
 
 export type UpsertFeedResult = {
@@ -788,9 +795,11 @@ export function createFeedRepository(database: Database) {
           categoryId: subscription.categoryId,
           customTitle: subscription.customTitle,
           health: feed.health,
+          lastCheckedAt: feed.lastCheckedAt,
           lastSuccessfulFetchAt: feed.lastSuccessfulFetchAt,
           likelyPermanentFailureAt: feed.likelyPermanentFailureAt,
           failureCount: feed.failureCount,
+          nextRetryAt: feed.retryAt,
         })
         .from(subscription)
         .innerJoin(feed, eq(subscription.feedId, feed.id))
@@ -802,13 +811,16 @@ export function createFeedRepository(database: Database) {
         .selectDistinctOn([feedFetchAttempt.feedId], {
           feedId: feedFetchAttempt.feedId,
           errorCategory: feedFetchAttempt.errorCategory,
-          outcome: feedFetchAttempt.outcome,
+          httpStatus: feedFetchAttempt.httpStatus,
         })
         .from(feedFetchAttempt)
         .where(
           and(
             inArray(feedFetchAttempt.feedId, feedIds),
             sql`${feedFetchAttempt.outcome} not in ('success', 'not_modified')`,
+            // Our own gateway turning a fetch away leaves `health` alone, so
+            // it can never be the reason a feed is in error.
+            sql`${feedFetchAttempt.errorCategory} is distinct from 'rate_limited'`,
           ),
         )
         .orderBy(
@@ -826,6 +838,7 @@ export function createFeedRepository(database: Database) {
           lastSuccessfulFetchAt: row.lastSuccessfulFetchAt,
         }),
         errorCategory: latestFailure.get(row.feedId)?.errorCategory ?? null,
+        httpStatus: latestFailure.get(row.feedId)?.httpStatus ?? null,
       }));
     },
     /**
@@ -903,6 +916,15 @@ export function createFeedRepository(database: Database) {
         throw new Error("Feed source URL must be an absolute HTTP(S) URL");
       }
 
+      const fetched = input.fetchedAt
+        ? {
+            lastSuccessfulFetchAt: input.fetchedAt,
+            health: "active" as const,
+            failureCount: 0,
+            likelyPermanentFailureAt: null,
+            retryAt: null,
+          }
+        : {};
       return database.transaction(async (tx) => {
         const [savedFeed] = await tx
           .insert(feed)
@@ -918,6 +940,7 @@ export function createFeedRepository(database: Database) {
               input.parsedFeed.iconUrl,
               canonicalUrl,
             ),
+            ...fetched,
             nextFetchAt: new Date(),
           })
           .onConflictDoUpdate({
@@ -934,6 +957,7 @@ export function createFeedRepository(database: Database) {
                 canonicalUrl,
               ),
               updatedAt: new Date(),
+              ...fetched,
               nextFetchAt: new Date(),
             },
           })

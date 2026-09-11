@@ -15,9 +15,15 @@ import {
   subscription,
   userPreference,
 } from "@feedline-monorepo/db/schema/data-model";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { app, feedFetchGateway } from "./app";
+
+// The fetch gateway is one object shared by every refresh runner in the app, so
+// a spy left installed here would answer for whatever test ran next.
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("server health boundary", () => {
   it("responds OK on GET / without calling external publishers", async () => {
@@ -119,7 +125,6 @@ describe("feed subscriptions", () => {
     expect(await otherSubscriptions.json()).toMatchObject({
       result: { data: [] },
     });
-    fetch.mockRestore();
   });
 });
 
@@ -1462,6 +1467,138 @@ describe("manual refresh", () => {
     const outcomes = body[0]?.result.data.results ?? [];
     expect(outcomes).toHaveLength(5);
     expect(outcomes.every((entry) => entry.outcome === "unchanged")).toBe(true);
+  });
+
+  async function readFeed(feedId: string) {
+    const row = await db.query.feed.findFirst({
+      where: (fields, operators) => operators.eq(fields.id, feedId),
+    });
+    if (!row) throw new Error("Expected a feed");
+    return row;
+  }
+
+  async function itemTitles(feedId: string) {
+    const rows = await db.query.feedItem.findMany({
+      where: (fields, operators) => operators.eq(fields.feedId, feedId),
+    });
+    return rows.map((row) => row.title).sort();
+  }
+
+  function contentFor(url: string, title: string, guid: string) {
+    return {
+      ok: true as const,
+      kind: "content" as const,
+      status: 200,
+      finalUrl: url,
+      canonicalUrl: null,
+      body: rss(title, guid),
+      contentType: "application/rss+xml",
+      etag: null,
+      lastModified: null,
+      retryAfterMs: null,
+    };
+  }
+
+  it("keeps a failing feed's articles and last success, then recovers", async () => {
+    const cookie = await registerReader();
+    const url = `https://example.com/flaky-${randomUUID()}.xml`;
+    const feedId = await subscribeTo(cookie, url, "Flaky Feed");
+    const before = await readFeed(feedId);
+    // Adding the feed fetched it, and that counts.
+    expect(before.lastSuccessfulFetchAt).not.toBeNull();
+
+    vi.spyOn(feedFetchGateway, "fetch").mockResolvedValueOnce({
+      ok: false,
+      code: "server_error",
+      status: 503,
+      url,
+    });
+    const failed = await refresh(cookie, [feedId]);
+
+    expect(await failed.json()).toMatchObject([
+      {
+        result: {
+          data: {
+            results: [
+              {
+                feedId,
+                outcome: "failed",
+                errorCategory: "server_error",
+                httpStatus: 503,
+                permanent: false,
+              },
+            ],
+          },
+        },
+      },
+    ]);
+    const broken = await readFeed(feedId);
+    expect(broken.health).toBe("error");
+    expect(broken.lastSuccessfulFetchAt).toEqual(before.lastSuccessfulFetchAt);
+    expect(await itemTitles(feedId)).toEqual(["seed"]);
+
+    vi.spyOn(feedFetchGateway, "fetch").mockResolvedValueOnce(
+      contentFor(url, "Flaky Feed", "back"),
+    );
+    await refresh(cookie, [feedId]);
+
+    const recovered = await readFeed(feedId);
+    expect(recovered).toMatchObject({ health: "active", failureCount: 0 });
+    expect(await itemTitles(feedId)).toEqual(["back", "seed"]);
+  });
+
+  it("keeps a permanently failing feed's articles through repeated failures", async () => {
+    const cookie = await registerReader();
+    const url = `https://example.com/gone-${randomUUID()}.xml`;
+    const feedId = await subscribeTo(cookie, url, "Gone Feed");
+    const gone = { ok: false, code: "not_found", status: 404, url } as const;
+    vi.spyOn(feedFetchGateway, "fetch")
+      .mockResolvedValueOnce(gone)
+      .mockResolvedValueOnce(gone);
+
+    await refresh(cookie, [feedId]);
+    const second = await refresh(cookie, [feedId]);
+
+    expect(await second.json()).toMatchObject([
+      {
+        result: {
+          data: { results: [{ feedId, outcome: "failed", permanent: true }] },
+        },
+      },
+    ]);
+    const row = await readFeed(feedId);
+    expect(row.failureCount).toBe(2);
+    expect(row.likelyPermanentFailureAt).not.toBeNull();
+    expect(row.lastSuccessfulFetchAt).not.toBeNull();
+    expect(await itemTitles(feedId)).toEqual(["seed"]);
+  });
+
+  it("answers for a healthy feed even when its neighbour times out", async () => {
+    const cookie = await registerReader();
+    const slowUrl = `https://example.com/slow-${randomUUID()}.xml`;
+    const healthyUrl = `https://example.com/healthy-${randomUUID()}.xml`;
+    const slowId = await subscribeTo(cookie, slowUrl, "Slow Feed");
+    const healthyId = await subscribeTo(cookie, healthyUrl, "Healthy Feed");
+    const fetchByUrl = async ({ url }: { url: string }) =>
+      url === slowUrl
+        ? ({ ok: false, code: "timeout", url } as const)
+        : contentFor(healthyUrl, "Healthy Feed", "fresh");
+    vi.spyOn(feedFetchGateway, "fetch")
+      .mockImplementationOnce(fetchByUrl)
+      .mockImplementationOnce(fetchByUrl);
+
+    const response = await refresh(cookie, [slowId, healthyId]);
+    const body = (await response.json()) as Array<{
+      result: { data: { results: Array<{ feedId: string; outcome: string }> } };
+    }>;
+
+    expect(body[0]?.result.data.results).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ feedId: slowId, outcome: "failed" }),
+        expect.objectContaining({ feedId: healthyId, outcome: "updated" }),
+      ]),
+    );
+    expect(await itemTitles(healthyId)).toEqual(["fresh", "seed"]);
   });
 
   it("refuses to refresh a feed the reader does not follow", async () => {
