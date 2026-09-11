@@ -380,9 +380,11 @@ The old per-feed retry marked a feed due and answered "the feed will be checked 
 
 `ingestion.refresh` marks the named feeds due and runs the ingestion job on them inside the request. It is the same job the schedule runs, with `feedIds` set, so conditional requests, leases, backoff and the `feed_fetch_attempt` record all behave identically. Marking due clears `retry_at` on purpose: a feed in a 24-hour permanent-failure backoff is exactly the one you press refresh on.
 
-### Four at a time
+### Four in flight, one feed each
 
-One request that refreshed nineteen feeds would run for most of a minute against the Render Free profile, and its progress bar could only be an animation. So the browser sends four per request and accumulates, sharing `chunkEntries` with OPML import and onboarding. The progress bar counts real work, and the server keeps no state between chunks.
+One request that refreshed nineteen feeds would run for most of a minute against the Render Free profile, and its progress bar could only be an animation. So the browser keeps four single-feed requests in flight and starts the next as each one returns. The progress bar counts real work, and the server keeps no state between requests.
+
+Four matches the fetch gateway's global concurrency, which refuses rather than queues. One feed per request is what keeps a slow feed from holding others back: it occupies one slot for its ten-second deadline while the other three keep moving. `ingestion.refresh` travels on its own unbatched link, since calls sharing a batch would share one response and wait for the slowest.
 
 ### Five outcomes, because they mean different things
 
@@ -411,6 +413,30 @@ The marker it counts against is issued by the server, never the browser. Arrival
 A guest owns the curated nineteen and their fetches coalesce through the same lease as anyone else's, so `refresh` and `refreshStatus` are `protectedProcedure` — the same reasoning OPML export records. Someone evaluating Feedline who will never create an account still sees the feature work.
 
 The interval stays account-only. It is a durable choice about background work on an identity that dies with the browser session, so guests run on the 30-minute default and the account invitation says what signing up adds.
+
+## When feeds fail
+
+A failing feed says what happened in plain words, whether it is expected to pass, when its articles last arrived, and what Feedline will do next. It never costs you the feeds that work. The full design is in [`docs/superpowers/specs/2026-09-10-per-59-feed-failure-recovery-design.md`](docs/superpowers/specs/2026-09-10-per-59-feed-failure-recovery-design.md).
+
+### One vocabulary
+
+`describeFeedFailure` in `packages/feed-ingestion` names every fetch failure — timed out, couldn't connect, not found (404), gone (410), server error (5xx), rate limited (429), access denied (401/403), unreadable feed, and each way an address can break Feedline's fetch policy. The server and the browser both use it, so the badge, the refresh result and the notice cannot drift apart.
+
+Whether a failure is temporary or permanent is the server's verdict, and each failure carries a Temporary or Permanent label. What happens next comes from `feed.retry_at`, so a reader on manual only is told to refresh rather than promised a retry that is not coming.
+
+### What survives a failure
+
+Failures never delete articles or clear the last successful fetch. Adding or importing a feed counts as a successful fetch, because it is one, so a feed that fails on its very next check still says when its articles arrived. A failing feed's own list shows a notice above those articles with a Try again button. A quiet feed gets a gentler note: a feed that publishes twice a year is not a broken one.
+
+### Health follows you
+
+The app shell polls `ingestion.health` on your refresh cadence, and not at all on manual only. The sidebar carries one line — "19 feeds healthy", or "2 feeds need attention" linking to the summary on `/feeds` — and marks each erroring feed with an icon and hidden text. Stale feeds get no marker.
+
+When a feed recovers or starts failing in the background, one polite sentence is announced: nothing on first load, nothing about going stale, and nothing about feeds you just refreshed yourself, since that refresh already said what happened. Two feeds are named; more are counted.
+
+### Offline
+
+Going offline shows what still works, disables refresh with the reason linked to the button, and stops a running refresh rather than failing it. Feeds it never reached are reported as not checked, never as broken. A request that gets no answer is Feedline's problem, not the publisher's, and the copy says so. Background refetch failures keep their last answer on screen and no longer raise a toast per poll.
 
 ## Digest
 
