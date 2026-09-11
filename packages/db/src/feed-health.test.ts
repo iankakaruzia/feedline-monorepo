@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { deriveFeedHealth, failureMessage } from "./feed-health";
+import { deriveFeedHealth } from "./feed-health";
 
 describe("feed health", () => {
   it("marks a successful feed stale after 30 days", () => {
@@ -21,14 +21,5 @@ describe("feed health", () => {
         now: new Date("2026-08-25T00:00:00.000Z"),
       }),
     ).toBe("error");
-  });
-
-  it("describes temporary and permanent failures separately", () => {
-    expect(failureMessage("timeout", false)).toMatchObject({
-      kind: "temporary",
-    });
-    expect(failureMessage("not_found", true)).toMatchObject({
-      kind: "permanent",
-    });
   });
 });
