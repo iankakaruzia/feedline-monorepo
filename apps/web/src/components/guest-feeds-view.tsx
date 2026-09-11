@@ -1,19 +1,13 @@
-import type { AppRouter } from "@feedline-monorepo/api/routers/index";
 import { Link } from "@tanstack/react-router";
-import type { inferRouterOutputs } from "@trpc/server";
-import { AlertCircle, CheckCircle2, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { ExportOpmlButton } from "@/components/export-opml-button";
-import { FeedRefreshButton } from "@/components/feed-refresh-button";
 import {
-  getGuestHealthStatus,
-  getGuestSubscriptionsStatus,
-} from "@/lib/guest-presentation";
-import { feedFailureReason } from "@/lib/refresh-status";
-
-type RouterOutputs = inferRouterOutputs<AppRouter>;
-type Subscriptions = RouterOutputs["ingestion"]["subscriptions"];
-type Health = RouterOutputs["ingestion"]["health"];
+  FeedHealthBadge,
+  type SubscriptionRow,
+} from "@/components/feed-health-badge";
+import { FeedHealthSummary } from "@/components/feed-health-summary";
+import { FeedRefreshButton } from "@/components/feed-refresh-button";
+import { getGuestSubscriptionsStatus } from "@/lib/guest-presentation";
 
 type QueryResult<T> = {
   data: T | undefined;
@@ -21,60 +15,17 @@ type QueryResult<T> = {
   isPending: boolean;
 };
 
-export function FeedHealth({
-  health,
-  lastSuccessfulFetchAt,
-  errorCategory,
-  likelyPermanentFailureAt,
-}: {
-  health: "active" | "stale" | "error";
-  lastSuccessfulFetchAt: Date | string | null;
-  errorCategory: string | null;
-  likelyPermanentFailureAt: Date | string | null;
-}) {
-  const details =
-    health === "active"
-      ? { label: "Active", className: "text-emerald-600", Icon: CheckCircle2 }
-      : health === "stale"
-        ? { label: "Stale", className: "text-amber-600", Icon: TriangleAlert }
-        : { label: "Error", className: "text-destructive", Icon: AlertCircle };
-  const failure =
-    health === "error"
-      ? feedFailureReason(errorCategory, likelyPermanentFailureAt !== null)
-      : null;
-
-  return (
-    <div className="mt-2 grid gap-1 text-xs">
-      <span
-        className={`flex items-center gap-1 font-medium ${details.className}`}
-      >
-        <details.Icon aria-hidden="true" size={14} />
-        <span>{details.label}</span>
-      </span>
-      <span className="text-muted-foreground">
-        {lastSuccessfulFetchAt
-          ? `Last successful fetch: ${formatDate(lastSuccessfulFetchAt)}`
-          : "No successful fetch yet"}
-      </span>
-      {failure ? <span className="text-destructive">{failure}</span> : null}
-    </div>
-  );
-}
-
 export function GuestFeedsView({
   subscriptions,
-  health,
   returnTo,
 }: {
-  subscriptions: QueryResult<Subscriptions>;
-  health: QueryResult<Health> & { refetch: () => Promise<unknown> };
+  subscriptions: QueryResult<SubscriptionRow[]>;
   returnTo: string;
 }) {
   const [refreshResult, setRefreshResult] = useState<{
     message: string;
     failed: boolean;
   } | null>(null);
-  const healthStatus = getGuestHealthStatus(health);
   const subscriptionsStatus = getGuestSubscriptionsStatus({
     isError: subscriptions.isError,
     isPending: subscriptions.isPending,
@@ -104,45 +55,7 @@ export function GuestFeedsView({
           </p>
         </div>
 
-        {health.data ? (
-          <section
-            aria-labelledby="guest-feed-health-summary"
-            className="rounded-md border p-3"
-          >
-            <h3 className="font-medium text-sm" id="guest-feed-health-summary">
-              Feed health
-            </h3>
-            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-              {(["active", "stale", "error"] as const).map((healthName) => (
-                <span key={healthName}>
-                  {health.data?.counts.find(
-                    (entry) => entry.health === healthName,
-                  )?.count ?? 0}{" "}
-                  {healthName}
-                </span>
-              ))}
-            </div>
-          </section>
-        ) : null}
-        {healthStatus.kind === "loading" ? (
-          <p aria-live={healthStatus.ariaLive} role={healthStatus.role}>
-            {healthStatus.message}
-          </p>
-        ) : null}
-        {healthStatus.kind === "error" ? (
-          <div className="flex flex-wrap items-center gap-3">
-            {/* Only the message is announced; a control inside the alert
-                would be re-announced on every retry render. */}
-            <p role={healthStatus.role}>{healthStatus.message}</p>
-            <button
-              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border px-3 text-sm"
-              onClick={() => void health.refetch()}
-              type="button"
-            >
-              {healthStatus.actionLabel}
-            </button>
-          </div>
-        ) : null}
+        <FeedHealthSummary />
 
         {subscriptionsStatus.kind === "loading" ? (
           <p
@@ -192,12 +105,7 @@ export function GuestFeedsView({
                   >
                     {feed.canonicalUrl}
                   </a>
-                  <FeedHealth
-                    errorCategory={feed.errorCategory}
-                    health={feed.health}
-                    lastSuccessfulFetchAt={feed.lastSuccessfulFetchAt}
-                    likelyPermanentFailureAt={feed.likelyPermanentFailureAt}
-                  />
+                  <FeedHealthBadge feed={feed} />
                   <FeedRefreshButton
                     feedId={feed.feedId}
                     onResult={(message, failed) =>
@@ -247,11 +155,4 @@ export function GuestFeedsView({
       </aside>
     </div>
   );
-}
-
-function formatDate(value: Date | string) {
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(value));
 }

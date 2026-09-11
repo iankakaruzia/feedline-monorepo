@@ -233,9 +233,13 @@ test("dashboard preferences persist through reload and announce success", async 
   await page.goto("/feeds");
 
   await page.getByLabel("Layout").selectOption("split");
-  await expect(page.getByRole("status")).toContainText("Preferences saved");
+  await expect(
+    page.getByRole("status").filter({ hasText: "Preferences saved" }),
+  ).toBeVisible();
   await page.getByLabel("Timezone").selectOption("America/Los_Angeles");
-  await expect(page.getByRole("status")).toContainText("Preferences saved");
+  await expect(
+    page.getByRole("status").filter({ hasText: "Preferences saved" }),
+  ).toBeVisible();
 
   await page.reload();
   await expect(page.getByLabel("Layout")).toHaveValue("split");
@@ -259,9 +263,11 @@ test("dashboard preferences reconcile changes made in another tab", async ({
   await expect(secondTab.getByLabel("Layout")).toHaveValue("standard");
 
   await page.getByLabel("Layout").selectOption("compact");
-  await expect(secondTab.getByRole("status")).toContainText(
-    "Preferences changed in another tab or device",
-  );
+  await expect(
+    secondTab
+      .getByRole("status")
+      .filter({ hasText: "Preferences changed in another tab or device" }),
+  ).toBeVisible();
   await expect(secondTab.getByLabel("Layout")).toHaveValue("compact");
   await secondTab.close();
 });
@@ -280,14 +286,18 @@ test("dashboard preferences roll back offline failures and support retry", async
 
   await page.route("**/trpc/preferences.update*", (route) => route.abort());
   await page.getByLabel("Layout").selectOption("split");
-  await expect(page.getByRole("status")).toContainText(
-    "Previous values were restored",
-  );
+  await expect(
+    page
+      .getByRole("status")
+      .filter({ hasText: "Previous values were restored" }),
+  ).toBeVisible();
   await expect(page.getByLabel("Layout")).toHaveValue("standard");
 
   await page.unroute("**/trpc/preferences.update*");
   await page.getByRole("button", { name: "Retry save" }).click();
-  await expect(page.getByRole("status")).toContainText("Preferences saved");
+  await expect(
+    page.getByRole("status").filter({ hasText: "Preferences saved" }),
+  ).toBeVisible();
   await expect(page.getByLabel("Layout")).toHaveValue("split");
 });
 

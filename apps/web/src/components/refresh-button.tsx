@@ -1,9 +1,11 @@
 import { RefreshCw } from "lucide-react";
 
+import { OFFLINE_NOTICE_ID } from "@/components/offline-notice";
 import {
   type RefreshProgress,
   refreshProgressLabel,
 } from "@/lib/refresh-status";
+import { useOnlineStatus } from "@/lib/use-online-status";
 
 /**
  * The name stays "Refresh" for the whole interaction — renaming it mid-press
@@ -27,16 +29,19 @@ export function RefreshButton({
   progress: RefreshProgress | null;
 }) {
   const isRefreshing = progress !== null;
+  const online = useOnlineStatus();
 
   return (
     <div className="min-w-0">
       <button
         aria-busy={isRefreshing}
+        // The offline notice says why, without renaming the control.
+        aria-describedby={online ? undefined : OFFLINE_NOTICE_ID}
         aria-label={label}
         className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-md border bg-background font-medium text-sm transition-colors hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-60 ${
           compact ? "min-w-11" : "px-3"
         }`}
-        disabled={disabled || isRefreshing}
+        disabled={disabled || isRefreshing || !online}
         onClick={onRefresh}
         type="button"
       >

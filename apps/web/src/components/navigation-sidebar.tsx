@@ -1,6 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import {
+  AlertCircle,
   Bookmark,
+  CheckCircle2,
   ChevronDown,
   LayoutDashboard,
   PanelLeftClose,
@@ -9,6 +11,8 @@ import {
   Search,
   Sparkles,
 } from "lucide-react";
+import { useFeedHealth } from "@/components/feed-health-provider";
+import { healthSummaryLine } from "@/lib/feed-health";
 
 type NavigationFeed = {
   subscriptionId: string;
@@ -200,6 +204,7 @@ export function NavigationSidebar({
               {navigation ? countLabel(navigation.total.unreadCount) : "—"}
             </span>
           </div>
+          <HealthSummaryLink collapsed={collapsed} onNavigate={onNavigate} />
           <NavigationTree
             navigation={navigation}
             navigationError={navigationError}
@@ -300,6 +305,54 @@ function NavigationTree({
   );
 }
 
+/**
+ * The whole library's health in one line. Feeds that need attention link to
+ * the summary on `/feeds`; a healthy library is stated quietly, not linked.
+ */
+function HealthSummaryLink({
+  collapsed,
+  onNavigate,
+}: {
+  collapsed: boolean;
+  onNavigate: () => void;
+}) {
+  const { counts } = useFeedHealth();
+  const line = counts ? healthSummaryLine(counts) : null;
+  if (!line) return null;
+
+  if (line.tone === "healthy") {
+    return (
+      <p
+        className="flex items-center gap-2 px-3 pb-2 text-sidebar-foreground/60 text-xs data-[collapsed=true]:lg:sr-only"
+        data-collapsed={collapsed}
+      >
+        <CheckCircle2 aria-hidden="true" className="text-success" size={14} />
+        {line.text}
+      </p>
+    );
+  }
+  return (
+    <Link
+      className="mb-2 flex min-h-11 items-center gap-2 rounded-md px-3 font-medium text-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+      hash="feed-health"
+      onClick={onNavigate}
+      to="/feeds"
+    >
+      <AlertCircle
+        aria-hidden="true"
+        className="shrink-0 text-error"
+        size={16}
+      />
+      <span
+        className="min-w-0 truncate data-[collapsed=true]:lg:sr-only"
+        data-collapsed={collapsed}
+      >
+        {line.text}
+      </span>
+    </Link>
+  );
+}
+
 function NavigationFeedList({
   feeds,
   collapsed,
@@ -309,6 +362,8 @@ function NavigationFeedList({
   collapsed: boolean;
   onNavigate: () => void;
 }) {
+  const { byFeedId } = useFeedHealth();
+
   return (
     <ul className="ml-4 border-sidebar-border border-l pl-2">
       {feeds.length > 0 ? (
@@ -321,10 +376,22 @@ function NavigationFeedList({
               onClick={onNavigate}
             >
               <span
-                className="min-w-0 truncate data-[collapsed=true]:lg:sr-only"
+                className="flex min-w-0 items-center gap-1.5 data-[collapsed=true]:lg:sr-only"
                 data-collapsed={collapsed}
               >
-                {feed.customTitle ?? feed.title}
+                <span className="min-w-0 truncate">
+                  {feed.customTitle ?? feed.title}
+                </span>
+                {byFeedId.get(feed.feedId)?.health === "error" ? (
+                  <>
+                    <AlertCircle
+                      aria-hidden="true"
+                      className="shrink-0 text-error"
+                      size={13}
+                    />
+                    <span className="sr-only">(couldn't be refreshed)</span>
+                  </>
+                ) : null}
               </span>
               <CountLabel
                 count={feed.unreadCount}

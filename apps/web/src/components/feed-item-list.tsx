@@ -7,6 +7,7 @@ import { Inbox, LoaderCircle, RssIcon, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/empty-state";
+import { FeedHealthNotice } from "@/components/feed-health-notice";
 import { FeedItemRow, ROW_INTRINSIC_SIZE } from "@/components/feed-item-row";
 import { useGuestConversion } from "@/components/guest-conversion-provider";
 import { LayoutSwitcher } from "@/components/layout-switcher";
@@ -380,6 +381,13 @@ export function FeedItemList({
           onShow={refresh.showNewItems}
         />
       )}
+
+      {destination.feedId ? (
+        <FeedHealthNotice
+          feedId={destination.feedId}
+          onRefreshResult={setActionMessage}
+        />
+      ) : null}
 
       {isLoadingList ? <FeedListSkeleton variant={rowVariant} /> : null}
 

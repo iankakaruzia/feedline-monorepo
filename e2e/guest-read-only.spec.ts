@@ -126,38 +126,15 @@ test("guest feed management is refused by the server and the prompt stays access
       )
       .toBe(true);
 
-    await page.route(
-      (url) => url.pathname.includes("ingestion.health"),
-      (route) =>
-        route.fulfill({
-          body: "{}",
-          contentType: "application/json",
-          status: 500,
-        }),
-    );
+    // A guest reads the same health summary as everyone else; its failure
+    // states are covered in feed-health.spec.
     await page
       .getByRole("navigation", { name: "Application" })
       .getByRole("link", { name: "Feeds", exact: true })
       .click();
-
-    // The query client retries with backoff before it surfaces the failure.
-    const retry = page.getByRole("button", { name: "Try again" });
     await expect(
-      page
-        .getByRole("alert")
-        .filter({ hasText: "Unable to load feed health." }),
-    ).toBeVisible({ timeout: 30_000 });
-    await expect(retry).toBeVisible();
-    expect(
-      await retry.evaluate(
-        (element) =>
-          element.closest('[role="alert"]') === null &&
-          element.closest("[aria-live]") === null,
-      ),
-    ).toBe(true);
-    const retryBox = await retry.boundingBox();
-    expect(retryBox?.height ?? 0).toBeGreaterThanOrEqual(44);
-    expect(retryBox?.width ?? 0).toBeGreaterThanOrEqual(44);
+      page.getByRole("region", { name: "Feed health" }),
+    ).toContainText(/\d+ active/);
   } finally {
     await context.close();
     await db.$client.query("DELETE FROM \"user\" WHERE id = COALESCE($1, '')", [

@@ -103,7 +103,7 @@ One polite sentence per poll, and only when something changed:
 
 ### Where health shows
 
-- **Sidebar.** One line under the Feeds heading: "19 feeds healthy", or "2 feeds need attention" linking to `/feeds#feed-health`. Rows of erroring feeds get an icon and a visually hidden ", couldn't be refreshed". Stale feeds get no marker, because a feed that publishes rarely is not broken; A List Apart is in the sample data to prove it.
+- **Sidebar.** One line under the Feeds heading: "19 feeds healthy", or "2 feeds need attention" linking to `/feeds#feed-health`. Rows of erroring feeds get an icon and a visually hidden "(couldn't be refreshed)". Stale feeds get no marker, because a feed that publishes rarely is not broken; A List Apart is in the sample data to prove it.
 - **`/feeds`.** Registered and guest views share one summary: an icon, count and label for each state, and errors split into temporary and permanent. The registered view gains the loading and error states the guest view already had. Each row's badge adds a Temporary or Permanent chip and the three sentences from `describeFeedFailure`, and always shows the last successful fetch.
 - **A failing feed's own list.** A notice above the retained articles. For an error it says what happened, when the articles on screen were last fetched, what happens next, and offers a Refresh button. For a stale feed it is gentler: no new articles since a date, and the feed still answers. The notice is not a live region, since transitions are the provider's to announce. Category and All Items views show nothing extra; the sidebar markers cover them.
 

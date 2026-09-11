@@ -32,7 +32,9 @@ test("manages categories with keyboard-accessible controls", async ({
   await page.getByLabel("New category name").fill("Work");
   await page.getByRole("button", { name: "Create category" }).click();
   await page.getByRole("button", { name: "Move up Work" }).click();
-  await expect(page.getByRole("status")).toContainText("Preferences saved");
+  await expect(
+    page.getByRole("status").filter({ hasText: "Preferences saved" }),
+  ).toBeVisible();
 
   await page.getByRole("button", { name: "Delete Read later" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();

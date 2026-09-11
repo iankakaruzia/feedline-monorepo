@@ -1,5 +1,10 @@
-import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
+
+import {
+  createReaderStub,
+  stubFeedId,
+  stubReader,
+} from "./support/reader-stub";
 
 /**
  * Refresh is stubbed at the tRPC boundary so these specs are about the reader's
@@ -7,206 +12,14 @@ import { expect, test } from "@playwright/test";
  * — rather than about reaching real publishers.
  */
 
-const feedIds = Array.from(
-  { length: 6 },
-  (_, index) => `00000000-0000-4000-8000-00000000000${index + 1}`,
-);
-
-type MockState = {
-  /** What each refresh chunk answers with, keyed by feed id. */
-  outcome: (feedId: string) => Record<string, unknown>;
-  newItemCount: number;
-  refreshInterval: number;
-  /** Every `since` the client has asked about, in order. */
-  markers: string[];
-  refreshRequests: string[][];
-  /** Hands out a fresh, strictly increasing server marker per response. */
-  tick: number;
-};
-
-function subscription(feedId: string, title: string) {
-  return {
-    id: `subscription-${feedId}`,
-    feedId,
-    title,
-    description: null,
-    canonicalUrl: `https://example.test/${title}.xml`,
-    siteUrl: null,
-    iconUrl: null,
-    categoryId: null,
-    customTitle: null,
-    health: "active",
-    lastSuccessfulFetchAt: "2026-09-07T12:00:00.000Z",
-    likelyPermanentFailureAt: null,
-    failureCount: 0,
-    errorCategory: null,
-  };
-}
-
-const items = [
-  {
-    id: "11111111-0000-4000-8000-000000000001",
-    feedId: feedIds[0],
-    title: "An article that was already here",
-    summary: "Unchanged by anything a refresh does.",
-    itemUrl: "https://example.test/article",
-    publishedAt: "2026-09-07T10:00:00.000Z",
-    receivedAt: "2026-09-07T10:00:00.000Z",
-    sourceTitle: "Feed One",
-    iconUrl: null,
-    hasContent: false,
-    isRead: false,
-    isBookmarked: false,
-  },
-];
-
-async function mockRefreshRoutes(page: Page, state: MockState) {
-  await page.route("**/api/auth/get-session", async (route) => {
-    await route.fulfill({
-      contentType: "application/json",
-      body: JSON.stringify({
-        session: {
-          id: "session-refresh",
-          userId: "user-refresh",
-          expiresAt: "2099-01-01T00:00:00.000Z",
-        },
-        user: {
-          id: "user-refresh",
-          name: "Refresh User",
-          email: "refresh@example.com",
-          emailVerified: true,
-          isAnonymous: false,
-        },
-      }),
-    });
-  });
-
-  await page.route("**/trpc/**", async (route) => {
-    const url = new URL(route.request().url());
-    const procedures = url.pathname.split("/trpc/")[1]?.split(",") ?? [];
-    const rawInput =
-      route.request().method() === "POST"
-        ? route.request().postData()
-        : url.searchParams.get("input");
-    const input = rawInput
-      ? (JSON.parse(rawInput) as Record<string, unknown>)
-      : {};
-
-    const responses = procedures.map((procedure, index) => {
-      const entry = (input[String(index)] ?? {}) as Record<string, unknown>;
-
-      if (procedure === "ingestion.refresh") {
-        const requested = entry.feedIds as string[];
-        state.refreshRequests.push(requested);
-        return {
-          result: { data: { results: requested.map(state.outcome) } },
-        };
-      }
-      if (procedure === "ingestion.refreshStatus") {
-        if (typeof entry.since === "string") state.markers.push(entry.since);
-        state.tick += 1;
-        return {
-          result: {
-            data: {
-              feedIds,
-              lastUpdatedAt: "2026-09-07T12:00:00.000Z",
-              // The marker is the server's to issue, never the browser's.
-              asOf: new Date(
-                Date.UTC(2026, 8, 7, 12, 0, state.tick),
-              ).toISOString(),
-              newItemCount: entry.since === undefined ? 0 : state.newItemCount,
-            },
-          },
-        };
-      }
-      if (procedure === "ingestion.items") {
-        return {
-          result: {
-            data: {
-              items,
-              nextCursor: null,
-              itemCount: items.length,
-              unreadCount: items.length,
-            },
-          },
-        };
-      }
-      if (procedure === "ingestion.subscriptions") {
-        return {
-          result: {
-            data: feedIds.map((feedId, position) =>
-              subscription(feedId, `Feed ${position + 1}`),
-            ),
-          },
-        };
-      }
-      if (procedure === "ingestion.health") {
-        return { result: { data: { counts: [] } } };
-      }
-      if (procedure === "ingestion.navigation") {
-        return {
-          result: {
-            data: {
-              categories: [],
-              uncategorized: {
-                itemCount: items.length,
-                unreadCount: items.length,
-                feeds: feedIds.map((feedId, position) => ({
-                  subscriptionId: `subscription-${feedId}`,
-                  feedId,
-                  title: `Feed ${position + 1}`,
-                  itemCount: 1,
-                  unreadCount: 1,
-                })),
-              },
-              total: { itemCount: items.length, unreadCount: items.length },
-              saved: { count: 0 },
-            },
-          },
-        };
-      }
-      if (procedure === "preferences.get") {
-        return {
-          result: {
-            data: {
-              layout: "standard",
-              refreshInterval: state.refreshInterval,
-              timezone: "UTC",
-              revision: 0,
-              categories: [],
-              onboardingCompletedAt: "2026-09-01T00:00:00.000Z",
-            },
-          },
-        };
-      }
-      return { result: { data: null } };
-    });
-
-    await route.fulfill({
-      contentType: "application/json",
-      body: JSON.stringify(responses),
-    });
-  });
-}
-
-function createState(overrides: Partial<MockState> = {}): MockState {
-  return {
-    outcome: (feedId) => ({ feedId, outcome: "updated", newItemCount: 2 }),
-    newItemCount: 0,
-    refreshInterval: 1800,
-    markers: [],
-    refreshRequests: [],
-    tick: 0,
-    ...overrides,
-  };
-}
+const feedIds = Array.from({ length: 6 }, (_, index) => stubFeedId(index + 1));
 
 test.describe("manual refresh", () => {
-  test("sends feeds in chunks and announces what came back", async ({
+  test("asks about each feed and announces what came back", async ({
     page,
   }) => {
-    const state = createState();
-    await mockRefreshRoutes(page, state);
+    const state = createReaderStub();
+    await stubReader(page, state);
     await page.goto("/dashboard");
 
     await page.getByRole("button", { name: "Refresh All Items" }).click();
@@ -216,20 +29,20 @@ test.describe("manual refresh", () => {
         hasText: "Checked 6 feeds. 12 new articles.",
       }),
     ).toBeVisible();
-    // Six feeds, four at a time.
-    expect(state.refreshRequests).toEqual([
-      feedIds.slice(0, 4),
-      feedIds.slice(4),
+    // One feed per request, so a slow one never holds the others back.
+    expect(state.refreshRequests.map((request) => request.length)).toEqual([
+      1, 1, 1, 1, 1, 1,
     ]);
+    expect(state.refreshRequests.flat().sort()).toEqual(feedIds);
   });
 
   test("reports a refresh another run already holds instead of claiming one", async ({
     page,
   }) => {
-    const state = createState({
+    const state = createReaderStub({
       outcome: (feedId) => ({ feedId, outcome: "in_progress" }),
     });
-    await mockRefreshRoutes(page, state);
+    await stubReader(page, state);
     await page.goto("/dashboard");
 
     await page.getByRole("button", { name: "Refresh All Items" }).click();
@@ -244,8 +57,8 @@ test.describe("manual refresh", () => {
   test("keeps the reader's place while feeds are being checked", async ({
     page,
   }) => {
-    const state = createState();
-    await mockRefreshRoutes(page, state);
+    const state = createReaderStub();
+    await stubReader(page, state);
     await page.goto("/dashboard");
 
     const article = page.getByRole("link", {
@@ -264,15 +77,17 @@ test.describe("manual refresh", () => {
   });
 
   test("names a failing feed's reason rather than a code", async ({ page }) => {
-    const state = createState({
+    const state = createReaderStub({
       outcome: (feedId) => ({
         feedId,
         outcome: "failed",
         errorCategory: "not_found",
+        httpStatus: 404,
         permanent: true,
+        retryAt: null,
       }),
     });
-    await mockRefreshRoutes(page, state);
+    await stubReader(page, state);
     await page.goto("/feeds");
 
     await page.getByRole("button", { name: "Refresh Feed 1" }).click();
@@ -280,7 +95,7 @@ test.describe("manual refresh", () => {
     await expect(
       page.getByRole("alert").filter({
         hasText:
-          "Feed 1: Permanent 404 failure. This feed may no longer be available.",
+          "Feed 1: Not found (404). The feed's address returned 404 Not Found. It may have moved or shut down. Automatic checks are off for this feed. Refresh to try again.",
       }),
     ).toBeVisible();
   });
@@ -290,15 +105,17 @@ test.describe("manual refresh", () => {
   test("does not blame the add-feed field for a refresh failure", async ({
     page,
   }) => {
-    const state = createState({
+    const state = createReaderStub({
       outcome: (feedId) => ({
         feedId,
         outcome: "failed",
         errorCategory: "timeout",
+        httpStatus: null,
         permanent: false,
+        retryAt: null,
       }),
     });
-    await mockRefreshRoutes(page, state);
+    await stubReader(page, state);
     await page.goto("/feeds");
 
     await page.getByRole("button", { name: "Refresh Feed 1" }).click();
@@ -311,8 +128,8 @@ test.describe("manual refresh", () => {
   });
 
   test("refreshes one feed from the feed list", async ({ page }) => {
-    const state = createState();
-    await mockRefreshRoutes(page, state);
+    const state = createReaderStub();
+    await stubReader(page, state);
     await page.goto("/feeds");
 
     await page.getByRole("button", { name: "Refresh Feed 2" }).click();
@@ -326,8 +143,8 @@ test.describe("manual refresh", () => {
 
 test.describe("new items", () => {
   test("waits to be asked before changing the list", async ({ page }) => {
-    const state = createState({ newItemCount: 3 });
-    await mockRefreshRoutes(page, state);
+    const state = createReaderStub({ newItemCount: 3 });
+    await stubReader(page, state);
     await page.goto("/dashboard");
 
     const banner = page.getByRole("status").filter({
@@ -354,8 +171,8 @@ test.describe("new items", () => {
   test("starts counting again when the reader changes scope", async ({
     page,
   }) => {
-    const state = createState({ newItemCount: 3 });
-    await mockRefreshRoutes(page, state);
+    const state = createReaderStub({ newItemCount: 3 });
+    await stubReader(page, state);
     await page.goto("/dashboard");
     await expect(
       page.getByRole("status").filter({ hasText: "3 new articles" }),
@@ -377,8 +194,8 @@ test.describe("new items", () => {
   test("takes a fresh marker after a refresh, not the cached one", async ({
     page,
   }) => {
-    const state = createState();
-    await mockRefreshRoutes(page, state);
+    const state = createReaderStub();
+    await stubReader(page, state);
     await page.goto("/dashboard");
     await expect.poll(() => state.markers.length).toBeGreaterThan(0);
     const beforeRefresh = state.markers.at(-1);
@@ -399,7 +216,7 @@ test.describe("new items", () => {
   });
 
   test("says nothing when nothing has arrived", async ({ page }) => {
-    await mockRefreshRoutes(page, createState());
+    await stubReader(page, createReaderStub());
     await page.goto("/dashboard");
 
     await expect(page.getByRole("button", { name: "Show" })).toHaveCount(0);
@@ -408,7 +225,7 @@ test.describe("new items", () => {
 
 test.describe("refresh interval", () => {
   test("offers every cadence the reader can choose", async ({ page }) => {
-    await mockRefreshRoutes(page, createState({ refreshInterval: 900 }));
+    await stubReader(page, createReaderStub({ refreshInterval: 900 }));
     await page.goto("/feeds");
 
     const select = page.getByLabel("Refresh interval");
@@ -422,8 +239,8 @@ test.describe("refresh interval", () => {
   });
 
   test("does not poll when the reader chose manual only", async ({ page }) => {
-    const state = createState({ refreshInterval: 0 });
-    await mockRefreshRoutes(page, state);
+    const state = createReaderStub({ refreshInterval: 0 });
+    await stubReader(page, state);
     await page.clock.install();
     await page.goto("/dashboard");
 
@@ -431,10 +248,12 @@ test.describe("refresh interval", () => {
       page.getByRole("button", { name: "Refresh All Items" }),
     ).toBeEnabled();
     const asked = state.markers.length;
+    const askedHealth = state.healthRequests;
 
     await page.clock.fastForward(60 * 60 * 1000);
 
     expect(state.markers.length).toBe(asked);
+    expect(state.healthRequests).toBe(askedHealth);
   });
 });
 
@@ -442,13 +261,14 @@ test.describe("reduced motion", () => {
   test.use({ reducedMotion: "reduce" });
 
   test("carries progress in text, not in a spinning icon", async ({ page }) => {
-    const state = createState();
-    // Hold the chunks open so progress is observable.
-    await mockRefreshRoutes(page, state);
-    await page.route("**/trpc/ingestion.refresh**", async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, 400));
-      await route.fallback();
+    const state = createReaderStub({
+      // Hold the requests open so progress is observable.
+      outcome: async (feedId) => {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        return { feedId, outcome: "unchanged" };
+      },
     });
+    await stubReader(page, state);
     await page.goto("/dashboard");
 
     await page.getByRole("button", { name: "Refresh All Items" }).click();

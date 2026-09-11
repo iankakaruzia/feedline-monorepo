@@ -6,6 +6,7 @@ import { GettingStartedChecklist } from "@/components/getting-started-checklist"
 import { GuestConversionPrompt } from "@/components/guest-conversion-prompt";
 import { ModeToggle } from "@/components/mode-toggle";
 import { NavigationSidebar } from "@/components/navigation-sidebar";
+import { OfflineNotice } from "@/components/offline-notice";
 import { useShortcuts } from "@/components/shortcuts-provider";
 import UserMenu from "@/components/user-menu";
 import { trpc } from "@/utils/trpc";
@@ -78,6 +79,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
         </div>
       </header>
+      <OfflineNotice />
       <GuestConversionPrompt />
       {/* Mutually exclusive with the prompt above: a guest cannot onboard. */}
       <GettingStartedChecklist />

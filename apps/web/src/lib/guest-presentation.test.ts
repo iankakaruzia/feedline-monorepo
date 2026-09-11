@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  getGuestHealthStatus,
+  getFeedHealthStatus,
   getGuestPresentation,
   getGuestSubscriptionsStatus,
 } from "./guest-presentation";
@@ -48,7 +48,7 @@ describe("guest presentation", () => {
 
 describe("guest feed health status", () => {
   it("provides an accessible loading message", () => {
-    expect(getGuestHealthStatus({ isError: false, isPending: true })).toEqual({
+    expect(getFeedHealthStatus({ isError: false, isPending: true })).toEqual({
       ariaLive: "polite",
       kind: "loading",
       message: "Loading feed health…",
@@ -57,7 +57,7 @@ describe("guest feed health status", () => {
   });
 
   it("provides an actionable error message", () => {
-    expect(getGuestHealthStatus({ isError: true, isPending: false })).toEqual({
+    expect(getFeedHealthStatus({ isError: true, isPending: false })).toEqual({
       actionLabel: "Try again",
       kind: "error",
       message: "Unable to load feed health.",

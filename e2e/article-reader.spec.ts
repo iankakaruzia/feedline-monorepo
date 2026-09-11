@@ -345,7 +345,9 @@ test("announces the article loading state", async ({ page }) => {
   await mockDelayedItem(page);
 
   await page.goto(`/dashboard/articles/${itemId}`);
-  await expect(page.getByRole("status")).toContainText("Loading article…");
+  await expect(
+    page.getByRole("status").filter({ hasText: "Loading article…" }),
+  ).toBeVisible();
 });
 
 test("disables loading skeleton animation when reduced motion is preferred", async ({
