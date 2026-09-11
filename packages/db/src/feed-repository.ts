@@ -92,6 +92,13 @@ export type UpsertFeedInput = {
   parsedFeed: ParsedFeed;
   categoryId?: string | null;
   customTitle?: string | null;
+  /**
+   * When adding or importing fetched this feed. That fetch happened outside
+   * the refresh job, so it is recorded here as a success and clears whatever
+   * failure it disproves. The refresh job leaves it unset: its lease-guarded
+   * completion owns what a refresh learned.
+   */
+  fetchedAt?: Date;
 };
 
 export type UpsertFeedResult = {
@@ -909,10 +916,17 @@ export function createFeedRepository(database: Database) {
         throw new Error("Feed source URL must be an absolute HTTP(S) URL");
       }
 
-      // Every caller hands over a feed it has just fetched and parsed, so this
-      // is a successful fetch. Recording it is what lets a feed that fails on
-      // its very next check still say when its articles last arrived.
-      const fetchedAt = new Date();
+      // Recording the fetch is what lets a feed that fails on its very next
+      // check still say when its articles last arrived.
+      const fetched = input.fetchedAt
+        ? {
+            lastSuccessfulFetchAt: input.fetchedAt,
+            health: "active" as const,
+            failureCount: 0,
+            likelyPermanentFailureAt: null,
+            retryAt: null,
+          }
+        : {};
       return database.transaction(async (tx) => {
         const [savedFeed] = await tx
           .insert(feed)
@@ -928,7 +942,7 @@ export function createFeedRepository(database: Database) {
               input.parsedFeed.iconUrl,
               canonicalUrl,
             ),
-            lastSuccessfulFetchAt: fetchedAt,
+            ...fetched,
             nextFetchAt: new Date(),
           })
           .onConflictDoUpdate({
@@ -945,7 +959,7 @@ export function createFeedRepository(database: Database) {
                 canonicalUrl,
               ),
               updatedAt: new Date(),
-              lastSuccessfulFetchAt: fetchedAt,
+              ...fetched,
               nextFetchAt: new Date(),
             },
           })

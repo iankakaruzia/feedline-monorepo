@@ -1546,12 +1546,10 @@ describe("manual refresh", () => {
     const cookie = await registerReader();
     const url = `https://example.com/gone-${randomUUID()}.xml`;
     const feedId = await subscribeTo(cookie, url, "Gone Feed");
-    vi.spyOn(feedFetchGateway, "fetch").mockResolvedValue({
-      ok: false,
-      code: "not_found",
-      status: 404,
-      url,
-    });
+    const gone = { ok: false, code: "not_found", status: 404, url } as const;
+    vi.spyOn(feedFetchGateway, "fetch")
+      .mockResolvedValueOnce(gone)
+      .mockResolvedValueOnce(gone);
 
     await refresh(cookie, [feedId]);
     const second = await refresh(cookie, [feedId]);
@@ -1576,11 +1574,13 @@ describe("manual refresh", () => {
     const healthyUrl = `https://example.com/healthy-${randomUUID()}.xml`;
     const slowId = await subscribeTo(cookie, slowUrl, "Slow Feed");
     const healthyId = await subscribeTo(cookie, healthyUrl, "Healthy Feed");
-    vi.spyOn(feedFetchGateway, "fetch").mockImplementation(async ({ url }) =>
+    const fetchByUrl = async ({ url }: { url: string }) =>
       url === slowUrl
-        ? { ok: false, code: "timeout", url }
-        : contentFor(healthyUrl, "Healthy Feed", "fresh"),
-    );
+        ? ({ ok: false, code: "timeout", url } as const)
+        : contentFor(healthyUrl, "Healthy Feed", "fresh");
+    vi.spyOn(feedFetchGateway, "fetch")
+      .mockImplementationOnce(fetchByUrl)
+      .mockImplementationOnce(fetchByUrl);
 
     const response = await refresh(cookie, [slowId, healthyId]);
     const body = (await response.json()) as Array<{

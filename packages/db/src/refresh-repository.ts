@@ -337,14 +337,16 @@ export function createRefreshRepository(database: Database) {
 
     /**
      * Every followed feed's health, counted and listed. Counts are zero-filled
-     * so a summary never has to guess what a missing state means, and the
-     * per-feed list is what lets the browser notice a feed change state.
+     * so a summary never has to guess what a missing state means. The per-feed
+     * list is what lets the browser notice a feed change state, and its last
+     * check what tells it a feed's reason or retry time may have moved.
      */
     async healthSummary(ownerId: string) {
       const rows = await database
         .select({
           feedId: feed.id,
           health: feed.health,
+          lastCheckedAt: feed.lastCheckedAt,
           lastSuccessfulFetchAt: feed.lastSuccessfulFetchAt,
           likelyPermanentFailureAt: feed.likelyPermanentFailureAt,
         })
@@ -365,7 +367,12 @@ export function createRefreshRepository(database: Database) {
         if (health === "error") {
           failing[permanent ? "permanent" : "temporary"] += 1;
         }
-        return { feedId: row.feedId, health, permanent };
+        return {
+          feedId: row.feedId,
+          health,
+          permanent,
+          lastCheckedAt: row.lastCheckedAt,
+        };
       });
       return { counts, failing, feeds };
     },

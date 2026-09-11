@@ -111,6 +111,73 @@ describe("subscription health", () => {
   });
 });
 
+describe("adding a feed that was failing", () => {
+  const parsedFeed = {
+    format: "rss2" as const,
+    title: "PER-59 feed",
+    description: null,
+    siteUrl: null,
+    iconUrl: null,
+    entries: [],
+    diagnostics: [],
+  };
+
+  // Adding a feed fetched it just now, so a shared row still carrying an
+  // older failure would show the new reader an error for a feed that works.
+  it("clears the failure the fetch it was added with disproves", async () => {
+    const ownerId = await createOwner();
+    const feedId = await followFeed(await createOwner(), {
+      health: "error",
+      failureCount: 3,
+      retryAt: new Date(Date.now() + DAY_MS),
+      likelyPermanentFailureAt: new Date(),
+    });
+    const [existing] = await db
+      .select({ canonicalUrl: feed.canonicalUrl })
+      .from(feed)
+      .where(inArray(feed.id, [feedId]));
+
+    await feeds.upsertFeed({
+      ownerId,
+      sourceUrl: existing?.canonicalUrl ?? "",
+      parsedFeed,
+      fetchedAt: new Date(),
+    });
+
+    const [row] = await feeds.listSubscriptions(ownerId);
+    expect(row).toMatchObject({
+      feedId,
+      health: "active",
+      failureCount: 0,
+      likelyPermanentFailureAt: null,
+      nextRetryAt: null,
+    });
+  });
+
+  // The refresh job owns what a refresh learned, behind its lease; storing
+  // its articles is not the moment to decide the feed is healthy.
+  it("leaves failure state to the refresh job when it stores articles", async () => {
+    const ownerId = await createOwner();
+    const feedId = await followFeed(ownerId, {
+      health: "error",
+      failureCount: 2,
+    });
+    const [existing] = await db
+      .select({ canonicalUrl: feed.canonicalUrl })
+      .from(feed)
+      .where(inArray(feed.id, [feedId]));
+
+    await feeds.upsertFeed({
+      ownerId,
+      sourceUrl: existing?.canonicalUrl ?? "",
+      parsedFeed,
+    });
+
+    const [row] = await feeds.listSubscriptions(ownerId);
+    expect(row).toMatchObject({ health: "error", failureCount: 2 });
+  });
+});
+
 describe("health summary", () => {
   it("counts every state, including the ones at zero", async () => {
     const ownerId = await createOwner();
@@ -140,10 +207,30 @@ describe("health summary", () => {
     expect(summary.failing).toEqual({ temporary: 1, permanent: 1 });
     expect(summary.feeds).toEqual(
       expect.arrayContaining([
-        { feedId: active, health: "active", permanent: false },
-        { feedId: stale, health: "stale", permanent: false },
-        { feedId: temporary, health: "error", permanent: false },
-        { feedId: permanent, health: "error", permanent: true },
+        {
+          feedId: active,
+          health: "active",
+          permanent: false,
+          lastCheckedAt: null,
+        },
+        {
+          feedId: stale,
+          health: "stale",
+          permanent: false,
+          lastCheckedAt: null,
+        },
+        {
+          feedId: temporary,
+          health: "error",
+          permanent: false,
+          lastCheckedAt: null,
+        },
+        {
+          feedId: permanent,
+          health: "error",
+          permanent: true,
+          lastCheckedAt: null,
+        },
       ]),
     );
     expect(summary.feeds).toHaveLength(4);

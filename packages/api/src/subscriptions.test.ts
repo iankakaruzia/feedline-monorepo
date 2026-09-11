@@ -62,6 +62,8 @@ describe("subscription service", () => {
       ownerId: "owner-1",
       sourceUrl: "https://example.com/feed.xml",
       parsedFeed,
+      // The validating fetch is a successful fetch, and the feed is told so.
+      fetchedAt: expect.any(Date),
     });
   });
 

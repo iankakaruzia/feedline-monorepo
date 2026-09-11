@@ -49,6 +49,7 @@ type Repository = {
     sourceUrl: string;
     parsedFeed: ParsedFeed;
     categoryId?: string | null;
+    fetchedAt?: Date;
   }): Promise<{
     feedId: string;
     subscriptionCreated: boolean;
@@ -106,6 +107,7 @@ export function createSubscriptionService(deps: {
         sourceUrl,
         parsedFeed: parsed,
         categoryId: input.categoryId ?? null,
+        fetchedAt: new Date(),
       });
       const canonicalUrl = sourceUrl;
       return {
